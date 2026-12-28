@@ -15,6 +15,15 @@ npm run dev
 npm run build
 ```
 
+## GitHub Pages で公開する（ダウンロード不要・スマホ即プレイ）
+1. GitHub で新しいリポジトリを作成し、このプロジェクトを `main` ブランチへプッシュします。
+   ```bash
+   git remote add origin https://github.com/<あなたのユーザー名>/<リポジトリ名>.git
+   git push -u origin main
+   ```
+2. GitHub のリポジトリ画面で **Settings → Pages** を開き、**Build and deployment > Source** を **GitHub Actions** に変更します。
+3. `.github/workflows/deploy.yml` により自動でビルド＆公開され、`https://<あなたのユーザー名>.github.io/<リポジトリ名>/` からPC・スマホどちらでもすぐ遊べます（スマホの「ホーム画面に追加」でフルスクリーン起動にも対応）。
+
 ## Android / iOS ネイティブ化手順（Capacitor）
 Android Studio（Android）または Xcode（iOS / macOS）がある環境で以下を実行します。
 ```bash
