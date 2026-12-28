@@ -43,6 +43,7 @@ export interface ProtocolDef {
   id: ProtocolId;
   tag: string;
   name: string;
+  shortName: string;
   description: string;
   maxStacks: number;
 }

@@ -78,6 +78,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     id: 'multishot',
     tag: 'WEAPON',
     name: 'スプリット・パルス',
+    shortName: 'マルチ弾',
     description: '通常ショットの発射弾数 +1（拡散発射）',
     maxStacks: 4
   },
@@ -85,6 +86,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     id: 'pierce',
     tag: 'WEAPON',
     name: 'レール貫通弾',
+    shortName: '貫通弾',
     description: '弾丸が敵を貫通する回数 +1、弾速アップ',
     maxStacks: 4
   },
@@ -92,6 +94,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     id: 'chain',
     tag: 'ARC',
     name: 'チェーンライトニング',
+    shortName: '電撃連鎖',
     description: '命中時に近くの敵へ電撃が連鎖する（連鎖数 +1）',
     maxStacks: 4
   },
@@ -99,6 +102,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     id: 'drone',
     tag: 'SUPPORT',
     name: 'ビット・ドローン展開',
+    shortName: 'ドローン',
     description: '自動迎撃する小型ネオンドローンを +1機 配備',
     maxStacks: 3
   },
@@ -106,6 +110,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     id: 'overclock',
     tag: 'SYSTEM',
     name: 'クロック・ブースト',
+    shortName: 'クロック',
     description: 'このラン中の連射速度 +22%・攻撃力 +15%',
     maxStacks: 5
   },
@@ -113,6 +118,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     id: 'crit',
     tag: 'WEAPON',
     name: 'クリティカル解析',
+    shortName: '会心強化',
     description: 'クリティカル率 +15%、クリティカル倍率アップ',
     maxStacks: 4
   },
@@ -120,6 +126,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     id: 'repair',
     tag: 'RECOVERY',
     name: 'ナノリペア実行',
+    shortName: 'リペア',
     description: 'HPを最大値の40%即時回復し、最大HP +15%',
     maxStacks: 99
   },
@@ -127,6 +134,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     id: 'vampiric',
     tag: 'RECOVERY',
     name: 'データ吸収',
+    shortName: 'HP吸収',
     description: '敵を撃破するたびにHPを微量回復（効果重複）',
     maxStacks: 3
   },
@@ -134,6 +142,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     id: 'emp_boost',
     tag: 'SKILL',
     name: 'EMPキャパシタ',
+    shortName: 'スキル強化',
     description: 'スキル(EMP/OVERDRIVE)のクールダウン -18%、威力+30%',
     maxStacks: 4
   }

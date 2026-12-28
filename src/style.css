@@ -307,8 +307,13 @@ body,
 }
 
 .action-btn:disabled {
-  opacity: 0.55;
+  opacity: 0.72;
   cursor: not-allowed;
+}
+
+.action-btn:disabled .action-btn-title,
+.action-btn:disabled .action-btn-sub {
+  opacity: 0.22;
 }
 
 .action-btn-title {
@@ -527,6 +532,8 @@ body,
   font-family: var(--font-pixel);
   font-size: 10px;
   color: var(--lime);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .upgrade-desc {

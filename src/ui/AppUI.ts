@@ -419,7 +419,7 @@ export class AppUI {
       for (const def of PROTOCOL_DEFS) {
         const st = hud.protocolStacks[def.id] ?? 0;
         if (st > 0) {
-          chips.push(`<span class="buff-chip">${def.name.slice(0, 6)} x${st}</span>`);
+          chips.push(`<span class="buff-chip">${def.shortName} x${st}</span>`);
         }
       }
       const html = chips.join('');
