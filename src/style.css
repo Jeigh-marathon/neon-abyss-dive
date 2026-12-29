@@ -743,7 +743,7 @@ body,
   position: relative;
   width: 880px;
   min-width: 880px;
-  height: 350px;
+  height: 470px;
   margin: auto;
   background: radial-gradient(circle at 55.6% 50%, rgba(255, 42, 85, 0.1), #02040a 68%);
 }

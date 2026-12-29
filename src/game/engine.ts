@@ -163,6 +163,8 @@ export class GameEngine {
   private skill3Cd = 0;
 
   private skill2Active = 0;
+  private skill2VariantActive: 0 | 1 | 2 = 0;
+  private skill2TickTimer = 0;
   private evadeTimer = 0;
   private parryTimer = 0;
   private parryVariantActive: 0 | 1 | 2 = 0;
@@ -582,6 +584,8 @@ export class GameEngine {
     this.skill2Cd = 0;
     this.skill3Cd = 0;
     this.skill2Active = 0;
+    this.skill2VariantActive = 0;
+    this.skill2TickTimer = 0;
     this.evadeTimer = 0;
     this.parryTimer = 0;
     this.parryVariantActive = 0;
@@ -984,57 +988,126 @@ export class GameEngine {
   }
 
   // =========================================================
-  // SKILL 2 (DRIVE / STORM / NANO REPAIR)
+  // SWAPPABLE SKILL 2 (DRIVE / STORM / REPAIR + VARIANTS!)
   // =========================================================
   public triggerSkill2(): void {
     if (this.mode !== 'playing' || this.skill2Cd > 0) return;
 
     this.skill2Cd = this.getSkill2MaxCd();
     this.applySkillCastBonuses();
+    const supVar = this.getVariant('sup');
+    const defSupLv = this.getDefaultLv('sup');
+    this.skill2VariantActive = supVar;
+    this.skill2TickTimer = 0.25;
 
     if (this.activeChar === 'striker') {
       const exDrive = this.getStack('ex_striker_drive');
-      this.skill2Active = 5.0 + exDrive * 1.4;
-      audio.overdrive();
-      this.shockwaves.push({
-        x: this.playerX,
-        y: this.playerY,
-        radius: 12,
-        maxRadius: 115,
-        color: '#39ff14',
-        life: 0.3
-      });
-      this.addFloatingText(this.playerX, this.playerY - 40, 'OVERDRIVE!!', '#39ff14', 1.2);
+      if (supVar === 1) {
+        // [1: Peaky] BERSERK OVERCLOCK
+        const br = this.getBranchStats('sup', 1);
+        const hpCostPct = Math.max(0.06, 0.16 - br.p1 * 0.004);
+        this.hp = Math.max(1, this.hp - Math.floor(this.hp * hpCostPct));
+        this.skill2Active = 5.4 + br.p1 * 0.08 + exDrive * 1.4;
+        audio.overdrive();
+        this.screenShake = Math.max(this.screenShake, 8 + br.vfxTier * 3);
+        if (br.vfxTier >= 2) this.triggerScreenFlash('#ff3b5c', 0.2);
+        this.spawnMultiShockwaves(this.playerX, this.playerY, 150 + br.vfxTier * 30, '#ff3b5c', 1 + br.vfxTier);
+        this.addFloatingText(this.playerX, this.playerY - 42, 'BERSERK OVERCLOCK!!', '#ff3b5c', 1.3);
+      } else if (supVar === 2) {
+        // [2: Stable] TACTICAL SUPPORT FIELD
+        const br = this.getBranchStats('sup', 2);
+        this.skill2Active = 5.8 + br.p1 * 0.1 + exDrive * 1.4;
+        const shieldPct = 0.18 + br.p1 * 0.012 + Math.max(0, br.vLv - 1) * 0.01;
+        this.grantHealingOrShield(Math.round(this.maxHp * shieldPct), true);
+        this.grantHealingOrShield(Math.round(this.maxHp * 0.08), false);
+        audio.levelUp();
+        this.spawnMultiShockwaves(this.playerX, this.playerY, 145 + br.vfxTier * 28, '#00f0ff', 1 + br.vfxTier);
+        this.addFloatingText(this.playerX, this.playerY - 42, 'TACTICAL FIELD +SHIELD!', '#00f0ff', 1.2);
+      } else {
+        // [0: Default] OVERDRIVE
+        const defTier = this.getDefaultCreditVfxTier(1);
+        this.skill2Active = 5.0 + defSupLv * 0.06 + exDrive * 1.4;
+        audio.overdrive();
+        this.spawnMultiShockwaves(this.playerX, this.playerY, 115 + defTier * 22, '#39ff14', 1 + Math.min(2, defTier));
+        this.addFloatingText(this.playerX, this.playerY - 40, 'OVERDRIVE!!', '#39ff14', 1.2);
+      }
     } else if (this.activeChar === 'phantom') {
-      this.skill2Active = 5.2;
       this.bladeStormTickTimer = 0.05;
-      audio.overdrive();
-      this.shockwaves.push({
-        x: this.playerX,
-        y: this.playerY,
-        radius: 14,
-        maxRadius: 120,
-        color: '#ff2a85',
-        life: 0.3
-      });
-      this.addFloatingText(this.playerX, this.playerY - 40, 'BLADE STORM!!', '#ff2a85', 1.2);
+      if (supVar === 1) {
+        // [1: Peaky] SHADOW-X CLONE STORM
+        const br = this.getBranchStats('sup', 1);
+        this.skill2Active = 5.4 + br.p1 * 0.08;
+        audio.overdrive();
+        this.screenShake = Math.max(this.screenShake, 8 + br.vfxTier * 3);
+        if (br.vfxTier >= 2) this.triggerScreenFlash('#ff2a85', 0.18);
+        this.spawnFullScreenSlashes(3 + br.vfxTier * 2, '#ff2a85', '#c77dff');
+        this.spawnMultiShockwaves(this.playerX, this.playerY, 150 + br.vfxTier * 30, '#c77dff', 1 + br.vfxTier);
+        this.addFloatingText(this.playerX, this.playerY - 42, 'SHADOW-X STORM!!', '#c77dff', 1.3);
+      } else if (supVar === 2) {
+        // [2: Stable] VAMP-AURA
+        const br = this.getBranchStats('sup', 2);
+        this.skill2Active = 6.0 + br.p1 * 0.1;
+        const shieldPct = 0.16 + br.p1 * 0.011 + Math.max(0, br.vLv - 1) * 0.008;
+        this.grantHealingOrShield(Math.round(this.maxHp * shieldPct), true);
+        for (const e of this.enemies) {
+          e.slowTimer = Math.max(e.slowTimer, 3.0);
+          e.weakenTimer = Math.max(e.weakenTimer, 4.0);
+        }
+        audio.levelUp();
+        this.spawnMultiShockwaves(this.playerX, this.playerY, 165 + br.vfxTier * 30, '#ff2a85', 1 + br.vfxTier);
+        this.addFloatingText(this.playerX, this.playerY - 42, 'VAMP AURA +SHIELD!', '#ff2a85', 1.2);
+      } else {
+        // [0: Default] BLADE STORM
+        const defTier = this.getDefaultCreditVfxTier(1);
+        this.skill2Active = 5.2 + defSupLv * 0.06;
+        audio.overdrive();
+        this.spawnMultiShockwaves(this.playerX, this.playerY, 120 + defTier * 22, '#ff2a85', 1 + Math.min(2, defTier));
+        this.addFloatingText(this.playerX, this.playerY - 40, 'BLADE STORM!!', '#ff2a85', 1.2);
+      }
     } else if (this.activeChar === 'architect') {
-      const healAmount = Math.round(
-        this.maxHp * 0.36 * (1 + (this.calcSkillPowerMultiplier() - 1) * 0.22)
-      );
-      this.grantHealingOrShield(healAmount, false);
-      this.skill2Active = 4.0;
-      this.repairHoTTimer = 0.5;
-      audio.levelUp();
-      this.shockwaves.push({
-        x: this.playerX,
-        y: this.playerY,
-        radius: 12,
-        maxRadius: 110,
-        color: '#39ff14',
-        life: 0.32
-      });
-      this.addFloatingText(this.playerX, this.playerY - 42, `REPAIR +${healAmount}!`, '#39ff14', 1.25);
+      if (supVar === 1) {
+        // [1: Peaky] OVERHEAT MELTDOWN
+        const br = this.getBranchStats('sup', 1);
+        this.skill2Active = 5.5 + br.p1 * 0.08;
+        this.grantHealingOrShield(Math.round(this.maxHp * 0.12), false);
+        if (br.p2 > 0) {
+          this.grantHealingOrShield(Math.round(this.maxHp * (0.14 + br.p2 * 0.008)), true);
+        }
+        audio.overdrive();
+        this.screenShake = Math.max(this.screenShake, 10 + br.vfxTier * 3);
+        if (br.vfxTier >= 2) this.triggerScreenFlash('#ff7b00', 0.22);
+        this.spawnMultiShockwaves(this.playerX, this.playerY, 170 + br.vfxTier * 35, '#ff7b00', 1 + br.vfxTier);
+        this.addFloatingText(this.playerX, this.playerY - 44, 'CORE OVERHEAT!!', '#ff7b00', 1.3);
+      } else if (supVar === 2) {
+        // [2: Stable] NANO SANCTUARY
+        const br = this.getBranchStats('sup', 2);
+        this.skill2Active = 6.0 + br.p1 * 0.1;
+        this.repairHoTTimer = 0.5;
+        const vBonus = 1 + Math.max(0, br.vLv - 1) * 0.04;
+        const healAmount = Math.round(this.maxHp * (0.3 + br.p1 * 0.015) * vBonus);
+        const shieldAmount = Math.round(this.maxHp * (0.24 + br.p1 * 0.015) * vBonus);
+        this.grantHealingOrShield(healAmount, false);
+        this.grantHealingOrShield(shieldAmount, true);
+        for (const e of this.enemies) {
+          e.weakenTimer = Math.max(e.weakenTimer, 5.0);
+        }
+        audio.levelUp();
+        this.spawnMultiShockwaves(this.playerX, this.playerY, 175 + br.vfxTier * 30, '#39ff14', 1 + br.vfxTier);
+        this.addFloatingText(this.playerX, this.playerY - 44, `SANCTUARY +${healAmount}!`, '#39ff14', 1.25);
+      } else {
+        // [0: Default] NANO REPAIR
+        const defTier = this.getDefaultCreditVfxTier(1);
+        const defMult = 1 + defSupLv * 0.05;
+        const healAmount = Math.round(
+          this.maxHp * 0.36 * defMult * (1 + (this.calcSkillPowerMultiplier() - 1) * 0.16)
+        );
+        this.grantHealingOrShield(healAmount, false);
+        this.skill2Active = 4.0 + defSupLv * 0.06;
+        this.repairHoTTimer = 0.5;
+        audio.levelUp();
+        this.spawnMultiShockwaves(this.playerX, this.playerY, 115 + defTier * 20, '#39ff14', 1 + Math.min(2, defTier));
+        this.addFloatingText(this.playerX, this.playerY - 42, `REPAIR +${healAmount}!`, '#39ff14', 1.25);
+      }
     }
 
     this.emitHud();
@@ -1364,8 +1437,8 @@ export class GameEngine {
       const overflow = amount - missing;
       const hasOverheal =
         this.activeChar === 'architect' &&
-        this.getVariant('bot') === 2 &&
-        this.getBranchStats('bot', 2).p2 > 0;
+        ((this.getVariant('bot') === 2 && this.getBranchStats('bot', 2).p2 > 0) ||
+          (this.getVariant('sup') === 2 && this.getBranchStats('sup', 2).p2 > 0));
       if (hasOverheal && overflow > 0) {
         this.shield = Math.min(this.maxHp * 1.5, this.shield + overflow);
       }
@@ -1506,7 +1579,24 @@ export class GameEngine {
     if (this.overclockBuff > 0) mult *= 1.55;
 
     if (this.activeChar === 'striker' && this.skill2Active > 0) {
-      mult *= 1.25 + this.getStack('ex_striker_drive') * 0.35;
+      if (this.skill2VariantActive === 1) {
+        const br = this.getBranchStats('sup', 1);
+        mult *=
+          (1.85 + Math.max(0, br.vLv - 1) * 0.04 + br.p1 * 0.04) *
+          (1 + this.getStack('ex_striker_drive') * 0.25);
+      } else if (this.skill2VariantActive === 2) {
+        const br = this.getBranchStats('sup', 2);
+        mult *=
+          (1.3 + Math.max(0, br.vLv - 1) * 0.025) *
+          (1 + this.getStack('ex_striker_drive') * 0.25);
+      } else {
+        mult *=
+          1.25 + this.getDefaultLv('sup') * 0.025 + this.getStack('ex_striker_drive') * 0.35;
+      }
+    }
+    if (this.activeChar === 'architect' && this.skill2Active > 0 && this.skill2VariantActive === 1) {
+      const br = this.getBranchStats('sup', 1);
+      mult *= 1.75 + Math.max(0, br.vLv - 1) * 0.04 + br.p1 * 0.04;
     }
     if (this.activeChar === 'architect' && this.guardTimer > 0) {
       if (this.getStack('ex_titan_guard') > 0) {
@@ -1547,8 +1637,17 @@ export class GameEngine {
     chance += this.getStack('boss_shatter_spine') * 0.15;
 
     if (this.flashCritBuff > 0) chance += 0.45;
+    if (this.activeChar === 'striker' && this.skill2Active > 0 && this.skill2VariantActive === 1) {
+      chance += 0.45;
+    }
     if (this.activeChar === 'phantom') {
-      if (this.skill2Active > 0) chance += 0.3;
+      if (this.skill2Active > 0) {
+        chance += this.skill2VariantActive === 1 ? 0.45 : 0.3;
+        if (this.skill2VariantActive === 1) {
+          const br = this.getBranchStats('sup', 1);
+          mult += 0.4 + br.p1 * 0.04;
+        }
+      }
       if (this.parryCritBuff > 0) chance = 1.0;
     }
 
@@ -1608,10 +1707,15 @@ export class GameEngine {
     if (s3 >= 1) speedMult += 0.16;
 
     if (this.activeChar === 'striker' && this.skill2Active > 0) {
-      speedMult *= 1.85;
+      speedMult *=
+        this.skill2VariantActive === 1 ? 2.1 : this.skill2VariantActive === 2 ? 1.55 : 1.85;
     }
     if (this.activeChar === 'phantom' && this.skill2Active > 0) {
-      speedMult *= 1.4;
+      speedMult *=
+        this.skill2VariantActive === 1 ? 1.75 : this.skill2VariantActive === 2 ? 1.3 : 1.4;
+    }
+    if (this.activeChar === 'architect' && this.skill2Active > 0 && this.skill2VariantActive === 1) {
+      speedMult *= 1.35;
     }
     if (this.overclockBuff > 0) {
       speedMult *= 1.3;
@@ -1639,6 +1743,15 @@ export class GameEngine {
             ? 0.8
             : 0.75;
       remain *= 1 - guardCut;
+    }
+
+    if (
+      this.activeChar === 'architect' &&
+      this.skill2Active > 0 &&
+      this.skill2VariantActive === 2 &&
+      this.getBranchStats('sup', 2).p2 > 0
+    ) {
+      remain *= 0.75;
     }
 
     return 1 - remain;
@@ -1675,12 +1788,21 @@ export class GameEngine {
 
   private getSkill2MaxCd(): number {
     const def = getCharacterDef(this.activeChar);
-    // Default Skill 1 mastery privilege ALSO reduces Skill 2 (DRIVE/STORM/REPAIR) cooldown up to -42%!
-    const dedicatedCdrFactor =
-      this.getVariant('mid') === 0
-        ? Math.max(0.58, 1 - this.getDefaultLv('mid') * 0.014)
-        : 1.0;
-    return Math.max(6.2, def.skill2Cd * dedicatedCdrFactor * this.calcSkillCooldownFactor());
+    const supVar = this.getVariant('sup');
+    let base = def.skill2Cd;
+    let dedicatedCdrFactor = 1.0;
+
+    if (supVar === 1 || supVar === 2) {
+      const vDef = getVariantDef(def, supVar === 1 ? 'sup_v1' : 'sup_v2');
+      if (vDef.cdOverride) base = vDef.cdOverride;
+      // Variant CDR is strictly gated to specialized outer node p2 (max -30%)
+      const br = this.getBranchStats('sup', supVar);
+      dedicatedCdrFactor = Math.max(0.7, 1 - br.p2 * 0.012);
+    } else {
+      // Default Skill 2 mastery privilege: superior dedicated CDR up to -42% at Lv.30!
+      dedicatedCdrFactor = Math.max(0.58, 1 - this.getDefaultLv('sup') * 0.014);
+    }
+    return Math.max(6.2, base * dedicatedCdrFactor * this.calcSkillCooldownFactor());
   }
 
   private getSkill3MaxCd(): number {
@@ -1727,7 +1849,33 @@ export class GameEngine {
     if (this.skill1Cd > 0) this.skill1Cd = Math.max(0, this.skill1Cd - rawDt);
     if (this.skill2Cd > 0) this.skill2Cd = Math.max(0, this.skill2Cd - rawDt);
     if (this.skill3Cd > 0) this.skill3Cd = Math.max(0, this.skill3Cd - rawDt);
-    if (this.skill2Active > 0) this.skill2Active = Math.max(0, this.skill2Active - rawDt);
+    if (this.skill2Active > 0) {
+      this.skill2Active = Math.max(0, this.skill2Active - rawDt);
+      // Titan Overheat Meltdown p2 finale explosion when buff finishes!
+      if (
+        this.skill2Active <= 0 &&
+        this.activeChar === 'architect' &&
+        this.skill2VariantActive === 1 &&
+        this.getBranchStats('sup', 1).p2 > 0
+      ) {
+        const br = this.getBranchStats('sup', 1);
+        const finaleDmg = Math.round(
+          this.calcAttackDamage() *
+            4.5 *
+            this.calcSkillPowerMultiplier() *
+            (1 + Math.max(0, br.vLv - 1) * 0.075) *
+            (1 + br.p2 * 0.12)
+        );
+        audio.emp();
+        this.screenShake = Math.max(this.screenShake, 16);
+        this.triggerScreenFlash('#ff7b00', 0.28);
+        this.spawnMultiShockwaves(this.playerX + 40, this.playerY, 340, '#ff7b00', 3);
+        for (const e of [...this.enemies]) {
+          this.damageEnemy(e, finaleDmg, true, '#ff7b00');
+        }
+        this.addFloatingText(this.playerX + 16, this.playerY - 46, 'MELTDOWN FINALE!!', '#ff7b00', 1.35);
+      }
+    }
     if (this.evadeTimer > 0) this.evadeTimer = Math.max(0, this.evadeTimer - rawDt);
 
     if (this.parryTimer > 0) {
@@ -1781,10 +1929,69 @@ export class GameEngine {
       }
     }
     if (this.activeChar === 'architect' && this.skill2Active > 0) {
-      this.repairHoTTimer -= dt;
-      if (this.repairHoTTimer <= 0) {
-        this.repairHoTTimer = 0.5;
-        this.grantHealingOrShield(Math.max(2, Math.round(this.maxHp * 0.03)), false);
+      if (this.skill2VariantActive !== 1) {
+        this.repairHoTTimer -= dt;
+        if (this.repairHoTTimer <= 0) {
+          this.repairHoTTimer = 0.5;
+          const pct =
+            this.skill2VariantActive === 2
+              ? 0.036 + this.getBranchStats('sup', 2).p1 * 0.002
+              : 0.03 + this.getDefaultLv('sup') * 0.001;
+          this.grantHealingOrShield(Math.max(2, Math.round(this.maxHp * pct)), false);
+        }
+      } else if (this.enemies.length > 0) {
+        // Titan Overheat periodic scorching nova pulse!
+        this.skill2TickTimer -= dt;
+        if (this.skill2TickTimer <= 0) {
+          this.skill2TickTimer = 0.95;
+          const br = this.getBranchStats('sup', 1);
+          const novaDmg = Math.round(
+            this.calcAttackDamage() *
+              1.65 *
+              this.calcSkillPowerMultiplier() *
+              (1 + Math.max(0, br.vLv - 1) * 0.075) *
+              (1 + br.p1 * 0.1)
+          );
+          this.spawnMultiShockwaves(this.playerX, this.playerY, 210 + br.vfxTier * 30, '#ff7b00', 1 + Math.min(2, br.vfxTier));
+          for (const e of [...this.enemies]) {
+            if (e.x <= this.playerX + 260 + br.vfxTier * 35) {
+              this.damageEnemy(e, novaDmg, true, '#ff7b00');
+            }
+          }
+        }
+      }
+    }
+
+    // Striker Tactical Field (sup_v2) periodic heal + orbital laser support!
+    if (this.activeChar === 'striker' && this.skill2Active > 0 && this.skill2VariantActive === 2) {
+      this.skill2TickTimer -= dt;
+      if (this.skill2TickTimer <= 0) {
+        this.skill2TickTimer = 0.85;
+        const br = this.getBranchStats('sup', 2);
+        this.grantHealingOrShield(Math.max(2, Math.round(this.maxHp * 0.02)), false);
+        if (this.enemies.length > 0 && br.p2 > 0) {
+          const satDmg = Math.round(
+            this.calcAttackDamage() *
+              1.4 *
+              this.calcSkillPowerMultiplier() *
+              (1 + Math.max(0, br.vLv - 1) * 0.075) *
+              (1 + br.p2 * 0.1)
+          );
+          const targets = this.enemies.slice(0, 2 + Math.floor(br.p2 / 10));
+          for (const t of targets) {
+            this.beamEffects.push({
+              x1: t.x,
+              y1: 0,
+              x2: t.x,
+              y2: t.y,
+              width: 9 + br.vfxTier * 3,
+              color: '#00f0ff',
+              vfxTier: br.vfxTier,
+              life: 0.2
+            });
+            this.damageEnemy(t, satDmg, true, '#00f0ff');
+          }
+        }
       }
     }
 
@@ -2487,6 +2694,24 @@ export class GameEngine {
     const isCrit = Math.random() < critChance;
     const baseAttack = this.calcAttackDamage() * (isCrit ? critMult : 1);
 
+    // Striker Berserk Overclock p2: linked homing plasma orbs on weapon fire!
+    if (
+      this.activeChar === 'striker' &&
+      this.skill2Active > 0 &&
+      this.skill2VariantActive === 1
+    ) {
+      const br = this.getBranchStats('sup', 1);
+      if (br.p2 > 0 && Math.random() < Math.min(0.75, 0.25 + br.p2 * 0.02)) {
+        this.spawnHomingMissile(
+          this.playerX + 12,
+          this.playerY - 18,
+          Math.round(this.calcAttackDamage() * (1.2 + br.p2 * 0.06)),
+          '#ff3b5c',
+          br.vfxTier
+        );
+      }
+    }
+
     // ---------------------------------------------------------
     // 1. STRIKER PRIMARIES
     // ---------------------------------------------------------
@@ -2887,15 +3112,76 @@ export class GameEngine {
   }
 
   private updateBladeStorm(dt: number): void {
-    const radius = 68;
+    const supVar = this.skill2VariantActive;
+    const br =
+      supVar === 1
+        ? this.getBranchStats('sup', 1)
+        : supVar === 2
+          ? this.getBranchStats('sup', 2)
+          : { vLv: 1, p1: 0, p2: 0, total: 0, vfxTier: this.getDefaultCreditVfxTier(1) };
+
+    const radius = supVar === 2 ? 105 + br.vfxTier * 15 : supVar === 1 ? 82 + br.vfxTier * 12 : 68;
     this.bladeStormTickTimer -= dt;
     if (this.bladeStormTickTimer <= 0) {
-      this.bladeStormTickTimer = 0.24;
-      const dmg = Math.round(this.calcAttackDamage() * 0.72 * this.calcSkillPowerMultiplier());
+      this.bladeStormTickTimer = supVar === 1 ? 0.17 : 0.24;
+      const baseScale =
+        supVar === 1
+          ? 0.95 * (1 + Math.max(0, br.vLv - 1) * 0.075) * (1 + br.p1 * 0.1)
+          : supVar === 2
+            ? 0.78 * (1 + Math.max(0, br.vLv - 1) * 0.075) * (1 + br.p1 * 0.08)
+            : 0.72 * (1 + this.getDefaultLv('sup') * 0.05);
+      const dmg = Math.round(this.calcAttackDamage() * baseScale * this.calcSkillPowerMultiplier());
       for (const e of [...this.enemies]) {
         if (Math.hypot(e.x - this.playerX, e.y - this.playerY) < radius + e.width * 0.5) {
-          this.damageEnemy(e, dmg, true, '#ff2a85');
+          this.damageEnemy(e, dmg, true, supVar === 1 ? '#c77dff' : '#ff2a85');
+          if (supVar === 2) {
+            this.grantHealingOrShield(Math.max(2, Math.round(this.maxHp * 0.015)), false);
+            e.slowTimer = Math.max(e.slowTimer, 1.5);
+          }
         }
+      }
+
+      // Vamp-Aura p2 slices nearby enemy bullets!
+      if (supVar === 2 && br.p2 > 0) {
+        this.projectiles = this.projectiles.filter((p) => {
+          if (p.fromPlayer) return true;
+          if (Math.hypot(p.x - this.playerX, p.y - this.playerY) < radius + 24) {
+            this.spawnBurst(p.x, p.y, '#00f0ff', 3);
+            return false;
+          }
+          return true;
+        });
+      }
+    }
+
+    // Shadow-X p2 fires periodic piercing cross sword waves across the screen!
+    if (supVar === 1 && br.p2 > 0 && this.enemies.length > 0) {
+      this.skill2TickTimer -= dt;
+      if (this.skill2TickTimer <= 0) {
+        this.skill2TickTimer = 0.75;
+        const wDmg = Math.round(
+          this.calcAttackDamage() *
+            1.45 *
+            this.calcSkillPowerMultiplier() *
+            (1 + Math.max(0, br.vLv - 1) * 0.075) *
+            (1 + br.p2 * 0.1)
+        );
+        this.projectiles.push({
+          x: this.playerX + 26,
+          y: this.playerY - 8,
+          vx: 580,
+          vy: 0,
+          radius: 18 + br.vfxTier * 3,
+          damage: wDmg,
+          fromPlayer: true,
+          color: '#ffd43b',
+          pierceLeft: 6,
+          chainCount: 0,
+          isSlash: true,
+          vfxTier: br.vfxTier,
+          life: 0.9,
+          hitIds: new Set<number>()
+        });
       }
     }
   }

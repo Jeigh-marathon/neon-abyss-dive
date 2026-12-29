@@ -23,8 +23,8 @@ export type CreditNodeId =
   | 'def_3';
 
 export type CreditNodeTier = 'red' | 'blue' | 'cyan';
-export type TreeRow = 0 | 1 | 2; // 0: top (Primary), 1: mid (Skill 1), 2: bot (Skill 3: Evade/Parry/Guard)
-export type SlotKey = 'top' | 'mid' | 'bot';
+export type TreeRow = 0 | 1 | 2 | 3; // 0: top (Primary), 1: mid (Skill 1), 2: sup (Skill 2), 3: bot (Skill 3)
+export type SlotKey = 'top' | 'mid' | 'sup' | 'bot';
 
 export interface CreditNodeDef {
   id: CreditNodeId;
@@ -53,6 +53,8 @@ export type VariantNodeId =
   | 'top_v2'
   | 'mid_v1'
   | 'mid_v2'
+  | 'sup_v1'
+  | 'sup_v2'
   | 'bot_v1'
   | 'bot_v2';
 
@@ -65,6 +67,10 @@ export type SpecialUpgradeNodeId =
   | 'mid_v1_p2'
   | 'mid_v2_p1'
   | 'mid_v2_p2'
+  | 'sup_v1_p1'
+  | 'sup_v1_p2'
+  | 'sup_v2_p1'
+  | 'sup_v2_p2'
   | 'bot_v1_p1'
   | 'bot_v1_p2'
   | 'bot_v2_p1'
@@ -140,6 +146,7 @@ export interface CharacterDef {
   skill1: CharacterSkillInfo;
   skill1Desc: string;
   skill2: CharacterSkillInfo;
+  skill2Desc: string;
   skill3: CharacterSkillInfo;
   skill3Desc: string;
   baseHp: number;

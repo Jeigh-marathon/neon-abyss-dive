@@ -274,8 +274,10 @@ export const CHARACTERS: CharacterDef[] = [
       'クセのない標準パルス連射。特徴はシンプルだが、[初期]ノードを極限強化すると専用連射速度が最大+60%まで伸び、DRIVEと合わさって圧倒的弾幕になる！',
     skill1: { code: 'EMP', name: 'EMP ブラスト（初期）', sub: '全体雷撃+弾消去', colorClass: 'skill-emp' },
     skill1Desc:
-      '画面内の敵弾をすべて消去し全体へ電撃を与える標準技。[初期]ノードを極めるとスキル1だけでなくDRIVE（技2）のCTも最大-42%短縮される優位性を持つ！',
-    skill2: { code: 'DRIVE', name: 'オーバードライブ', sub: '連射＆火力強化', colorClass: 'skill-overdrive' },
+      '画面内の敵弾をすべて消去し全体へ電撃を与える標準技。[初期]ノードを極めると威力+210%＆専用CT最大-42%短縮へ成長する！',
+    skill2: { code: 'DRIVE', name: 'オーバードライブ（初期）', sub: '連射＆火力強化', colorClass: 'skill-overdrive' },
+    skill2Desc:
+      '一定時間、連射速度と攻撃力を引き上げる標準補助スキル。[初期]ノードを極めると効果延長＆専用CT最大-42%短縮で高稼働ループを目指せる！',
     skill3: { code: 'EVADE', name: 'フェイズ回避（初期）', sub: '無敵回避スキル', colorClass: 'dash' },
     skill3Desc:
       '無敵ステップで攻撃をかわす標準回避。他スキルよりCT短縮の伸び代が高く、[初期]ノードをLv.30まで極めれば専用CT-45%で超高速連続回避ビルドに到達可能！',
@@ -337,9 +339,35 @@ export const CHARACTERS: CharacterDef[] = [
         15.0
       ),
       makeVariantDef(
+        'sup_v1',
+        'sup',
+        2,
+        1,
+        '① 特化型・極限バースト // スキル2(補助)',
+        'バーサーク・オーバークロック',
+        'BERSERK',
+        'HP消費+超火力暴走',
+        10,
+        '開放時点でHPを消費して攻撃力+85%・会心率+45%・超連射の狂戦士モードへ激変！極限強化するほど射撃に連動して追尾プラズマ弾が乱れ飛ぶ！',
+        17.5
+      ),
+      makeVariantDef(
+        'sup_v2',
+        'sup',
+        2,
+        2,
+        '② 安定型・戦術フィールド // スキル2(補助)',
+        'タクティカル・サポートフィールド',
+        'TACTICAL',
+        '連射+盾+援護砲',
+        10,
+        '開放時点で連射強化と同時に厚いシールド付与＆HP微回復＆自動援護レーザーを展開する万能サポートへ激変！極限強化で全敵へ定期レーザー掃射！',
+        19.0
+      ),
+      makeVariantDef(
         'bot_v1',
         'bot',
-        2,
+        3,
         1,
         '① アクション特化 // 回避技',
         '刹那フラッシュ・カウンター',
@@ -352,7 +380,7 @@ export const CHARACTERS: CharacterDef[] = [
       makeVariantDef(
         'bot_v2',
         'bot',
-        2,
+        3,
         2,
         '② 絶対安定バリア // 回避技',
         'イージス・ブリンク',
@@ -417,8 +445,34 @@ export const CHARACTERS: CharacterDef[] = [
         (lv) => `DOME最終威力 x${(1 + lv * 0.075).toFixed(2)} / 専用CT短縮 -${(lv * 1.2).toFixed(1)}%`
       ),
       ...makeBranchUpgrades(
-        'bot',
+        'sup',
         2,
+        1,
+        '狂戦士リミッター解除 I',
+        'バーサーク中の攻撃力倍率・持続時間を段階強化し、HP消費リスクも緩和。Lv.10で専用CT減付きの極限II解放。',
+        '演出進化: 自機から真紅＆黄金のオーバークロック放電オーラが噴き上がる！',
+        (lv) => `暴走攻撃力さらに +${lv * 4}% / 持続 +${(lv * 0.08).toFixed(2)}s`,
+        'カオス・リミットブレイク II 【専用CT減】',
+        '専用CT短縮を解放しつつ、バーサーク中の攻撃に連動して追尾プラズマ弾を自動追加発射！',
+        '演出極限: 発動時に真紅の閃光衝撃波＋攻撃ごとに黄金＆紅蓮の追尾プラズマ弾が乱舞！',
+        (lv) => `専用CT短縮 -${(lv * 1.2).toFixed(1)}% / 連動追尾弾発生率 ${25 + lv * 2}%`
+      ),
+      ...makeBranchUpgrades(
+        'sup',
+        2,
+        2,
+        '戦術サポート炉 I',
+        'タクティカルフィールドの獲得シールド量・HP回復・持続時間を強化。Lv.10で専用CT減付きの極限II解放。',
+        '演出進化: シアン＆ライムの二重戦術サポートリングが自機周囲に展開！',
+        (lv) => `獲得シールド +${(lv * 1.2).toFixed(1)}%HP / 持続 +${(lv * 0.1).toFixed(2)}s`,
+        'オービタル援護衛星 II 【専用CT減】',
+        '専用CT短縮を解放しつつ、展開中は定期的に全敵へ自動援護レーザーを照射！',
+        '演出極限: 上空の衛星軌道からシアン＆ゴールドの援護ビームが連続投下される！',
+        (lv) => `専用CT短縮 -${(lv * 1.2).toFixed(1)}% / 衛星援護レーザー威力 +${lv * 10}%`
+      ),
+      ...makeBranchUpgrades(
+        'bot',
+        3,
         1,
         '刹那サンダー増幅 I',
         'ジャスト回避時の落雷カウンター威力と会心バフ時間を強化。Lv.10で専用CT短縮付きの極限II解放。',
@@ -431,7 +485,7 @@ export const CHARACTERS: CharacterDef[] = [
       ),
       ...makeBranchUpgrades(
         'bot',
-        2,
+        3,
         2,
         'イージス光子翼 I',
         'ブリンク時の獲得バリア量を段階強化。Lv.10で専用CT短縮付きの極限II解放。',
@@ -462,8 +516,10 @@ export const CHARACTERS: CharacterDef[] = [
       '素早く斬りつける標準プラズマ刀。シンプルだが、[初期]ノードを極限強化すると連斬速度が最大+60%まで加速し超高速の斬撃嵐へ到達する！',
     skill1: { code: 'SLASH', name: 'ヴォイドスラッシュ（初期）', sub: '前方強斬+弾切り', colorClass: 'skill-emp' },
     skill1Desc:
-      '前方の敵弾を切り払いつつ斬る標準技。[初期]ノードを極めるとSLASHだけでなくSTORM（技2）のCTも最大-42%短縮される回転率優位を持つ！',
-    skill2: { code: 'STORM', name: 'ブレードストーム', sub: '回転刃+速度UP', colorClass: 'skill-overdrive' },
+      '前方の敵弾を切り払いつつ斬る標準技。[初期]ノードを極めると威力+210%＆専用CT最大-42%短縮へ成長する！',
+    skill2: { code: 'STORM', name: 'ブレードストーム（初期）', sub: '回転刃+速度UP', colorClass: 'skill-overdrive' },
+    skill2Desc:
+      '周囲に回転刃を纏い攻撃速度と会心率を高める標準補助スキル。[初期]ノードを極めると回転刃威力＆専用CT最大-42%短縮！',
     skill3: { code: 'PARRY', name: 'サイバーパリィ（初期）', sub: '受け流し反撃', colorClass: 'dash' },
     skill3Desc:
       '敵の攻撃を0ダメージで受け流す標準パリィ。[初期]ノードをLv.30まで極めると専用CTが最大-45%短縮され、ほぼ切れ目なくパリィを張れる達人仕様へ化ける！',
@@ -525,9 +581,35 @@ export const CHARACTERS: CharacterDef[] = [
         12.0
       ),
       makeVariantDef(
+        'sup_v1',
+        'sup',
+        2,
+        1,
+        '① 特化型・極限影分身 // スキル2(補助)',
+        '影分身・千刃乱舞',
+        'SHADOW-X',
+        '超速度+会心倍率UP',
+        10,
+        '開放時点で影分身を展開し攻撃速度・会心倍率を爆上げ＆超高速の全方位斬撃嵐を放つ火力特化バフへ激変！極限強化で貫通クロス剣気が定期炸裂！',
+        16.5
+      ),
+      makeVariantDef(
+        'sup_v2',
+        'sup',
+        2,
+        2,
+        '② 安定型・吸血剣域 // スキル2(補助)',
+        '紅蓮吸血オーラ',
+        'VAMP-AURA',
+        '広範囲吸収+盾+減速',
+        10,
+        '開放時点で回転刃が広範囲化し、ヒットごとにHP吸収＋発動時バリア＋敵スロウ＆弱体化を与える鉄壁インファイト補助へ激変！',
+        18.0
+      ),
+      makeVariantDef(
         'bot_v1',
         'bot',
-        2,
+        3,
         1,
         '① 極限アクション見切り // パリィ技',
         '心眼・無明一閃返し',
@@ -540,7 +622,7 @@ export const CHARACTERS: CharacterDef[] = [
       makeVariantDef(
         'bot_v2',
         'bot',
-        2,
+        3,
         2,
         '② 長時間・不発保証 // パリィ技',
         '剛剣・金剛受け流し',
@@ -605,8 +687,34 @@ export const CHARACTERS: CharacterDef[] = [
         (lv) => `WARD最終威力 x${(1 + lv * 0.075).toFixed(2)} / 専用CT短縮 -${(lv * 1.2).toFixed(1)}%`
       ),
       ...makeBranchUpgrades(
-        'bot',
+        'sup',
         2,
+        1,
+        '影分身・加速剣舞 I',
+        '影分身中の千刃乱舞ダメージ・会心倍率・持続時間を段階強化。Lv.10で専用CT減付きの極限II解放。',
+        '演出進化: 真紅と紫の多重シャドウ残像と高速閃光ラインが敵陣を切り刻む！',
+        (lv) => `千刃威力 +${lv * 10}% / 会心倍率さらに +${lv * 4}%`,
+        '無限影刃・次元嵐 II 【専用CT減】',
+        '専用CT短縮を解放しつつ、効果中は一定間隔で画面端まで貫くクロス剣気を自動射出！',
+        '演出極限: 黄金＆真紅の貫通クロス剣気ウェーブが戦場全体を縦断し続ける！',
+        (lv) => `専用CT短縮 -${(lv * 1.2).toFixed(1)}% / 貫通クロス剣気威力 +${lv * 10}%`
+      ),
+      ...makeBranchUpgrades(
+        'sup',
+        2,
+        2,
+        '紅蓮吸血陣 I',
+        '吸血オーラのダメージ・HP吸収量・初期バリア・持続時間を強化。Lv.10で専用CT減付きの極限II解放。',
+        '演出進化: 二重の紅蓮＆シアン回転刃リングが広がり周囲の敵を弱体化！',
+        (lv) => `オーラ威力 +${lv * 8}% / 獲得バリア +${(lv * 1.1).toFixed(1)}%HP`,
+        '不滅の斬弾剣域 II 【専用CT減】',
+        '専用CT短縮を解放しつつ、展開中は周囲の敵弾を定期的に切り消す絶対防御剣域へ進化！',
+        '演出極限: 回転刃が周囲の敵弾を自動で斬り払いながらHPを吸収し続ける！',
+        (lv) => `専用CT短縮 -${(lv * 1.2).toFixed(1)}% / 自動弾消し＆吸収量大幅UP`
+      ),
+      ...makeBranchUpgrades(
+        'bot',
+        3,
         1,
         '心眼・極限反撃 I',
         '無明一閃返しのカウンター威力を引き上げる。Lv.10で専用CT短縮＆全CT還元強化の極限II解放。',
@@ -619,7 +727,7 @@ export const CHARACTERS: CharacterDef[] = [
       ),
       ...makeBranchUpgrades(
         'bot',
-        2,
+        3,
         2,
         '金剛受け流し強化 I',
         '剛剣パリィの反撃ダメージと獲得シールドを強化。Lv.10で専用CT短縮付きの極限II解放。',
@@ -650,8 +758,10 @@ export const CHARACTERS: CharacterDef[] = [
       '着弾爆発を起こす標準重キャノン。[初期]ノードを極限強化すると重砲ながら専用連射速度が最大+60%まで向上し、爆風弾幕を切れ目なく叩き込める！',
     skill1: { code: 'SLAM', name: 'ショックスラム（初期）', sub: '重砲撃+スタン', colorClass: 'skill-emp' },
     skill1Desc:
-      '敵群をスタンさせる標準重砲撃。[初期]ノードを極めるとSLAMだけでなくREPAIR（HP回復・技2）のCTも最大-42%短縮される破格の持久力優位を持つ！',
-    skill2: { code: 'REPAIR', name: 'ナノリペア', sub: 'HP回復+再生', colorClass: 'skill-overdrive' },
+      '敵群をスタンさせる標準重砲撃。[初期]ノードを極めると威力+210%＆専用CT最大-42%短縮へ成長する！',
+    skill2: { code: 'REPAIR', name: 'ナノリペア（初期）', sub: 'HP回復+再生', colorClass: 'skill-overdrive' },
+    skill2Desc:
+      'HPを即時大回復しさらに継続再生する標準回復スキル。[初期]ノードを極めると回復量大幅UP＆専用CT最大-42%短縮の不沈耐久へ！',
     skill3: { code: 'GUARD', name: 'アイアンガード（初期）', sub: '75%軽減+反射', colorClass: 'dash' },
     skill3Desc:
       '75%ダメージカット＆反射の標準防御陣。[初期]ノードをLv.30まで極めれば専用CTが-45%短縮され、ほぼ常時ダメージカットを維持する不沈要塞へ到達可能！',
@@ -713,9 +823,35 @@ export const CHARACTERS: CharacterDef[] = [
         13.5
       ),
       makeVariantDef(
+        'sup_v1',
+        'sup',
+        2,
+        1,
+        '① 特化型・炉心暴走 // スキル2(補助)',
+        '炉心暴走・メルトダウン',
+        'OVERHEAT',
+        '超火力+灼熱ノヴァ',
+        10,
+        '開放時点で回復を抑える代わり、攻撃力+75%＆毎秒周囲へ灼熱ノヴァ波動を放つ超攻撃型へ激変！極限強化で終了時に全敵へメルトダウン大爆発！',
+        16.0
+      ),
+      makeVariantDef(
+        'sup_v2',
+        'sup',
+        2,
+        2,
+        '② 安定型・ナノ要塞 // スキル2(補助)',
+        'ナノ要塞・サンクチュアリ',
+        'SANCTUARY',
+        '回復+極厚盾+敵弱体',
+        10,
+        '開放時点で即時HP回復＋極厚オーバーシールド＋6秒継続再生＋敵攻撃力ダウン波動を展開する究極の安定要塞サポートへ激変！',
+        18.0
+      ),
+      makeVariantDef(
         'bot_v1',
         'bot',
-        2,
+        3,
         1,
         '① ジャストガード特化 // 防御技',
         'リベンジ・カウンター装甲',
@@ -728,7 +864,7 @@ export const CHARACTERS: CharacterDef[] = [
       makeVariantDef(
         'bot_v2',
         'bot',
-        2,
+        3,
         2,
         '② 長時間・再生要塞 // 防御技',
         'イモータル・フォートレス',
@@ -793,8 +929,34 @@ export const CHARACTERS: CharacterDef[] = [
         (lv) => `BASTION最終威力 x${(1 + lv * 0.075).toFixed(2)} / 専用CT短縮 -${(lv * 1.2).toFixed(1)}%`
       ),
       ...makeBranchUpgrades(
-        'bot',
+        'sup',
         2,
+        1,
+        '炉心臨界ブースター I',
+        'メルトダウン中の攻撃力上昇・灼熱ノヴァダメージ・持続時間を段階強化。Lv.10で専用CT減付きの極限II解放。',
+        '演出進化: 毎秒放たれる灼熱ノヴァ衝撃波がオレンジ＆紅蓮の二重爆炎へ進化！',
+        (lv) => `暴走火力さらに +${lv * 4}% / ノヴァ威力 +${lv * 10}%`,
+        'スーパーメルト・フィニッシュ II 【専用CT減】',
+        '専用CT短縮を解放しつつ、発動時にシールド付与＆暴走終了時に全敵へ超巨大メルトダウン爆発！',
+        '演出極限: 終了時に画面を揺らす3重メガ爆炎＆全敵へ特大フィニッシュダメージ！',
+        (lv) => `専用CT短縮 -${(lv * 1.2).toFixed(1)}% / 終了大爆発威力 +${lv * 12}%`
+      ),
+      ...makeBranchUpgrades(
+        'sup',
+        2,
+        2,
+        'サンクチュアリ再生炉 I',
+        'サンクチュアリの即時回復・獲得シールド量・継続回復を段階強化。Lv.10で専用CT減付きの極限II解放。',
+        '演出進化: エメラルド＆ゴールドの二重ナノ要塞ドームが展開し敵を弱体化！',
+        (lv) => `回復＆シールド +${(lv * 1.5).toFixed(1)}%HP / 持続 +${(lv * 0.1).toFixed(2)}s`,
+        '不落要塞・絶対領域 II 【専用CT減】',
+        '専用CT短縮を解放しつつ、展開中は追加25%ダメージカット＆過剰回復をシールドへ転換！',
+        '演出極限: 黄金の絶対領域フィールドを展開し、無敵級の安定要塞モードへ昇華！',
+        (lv) => `専用CT短縮 -${(lv * 1.2).toFixed(1)}% / 展開中さらに被ダメ軽減＆過剰回復シールド化`
+      ),
+      ...makeBranchUpgrades(
+        'bot',
+        3,
         1,
         'リベンジ増幅鏡 I',
         'リベンジ装甲のカウンターレーザー威力を強化。Lv.10で専用CT短縮付きの極限II解放。',
@@ -807,7 +969,7 @@ export const CHARACTERS: CharacterDef[] = [
       ),
       ...makeBranchUpgrades(
         'bot',
-        2,
+        3,
         2,
         'ナノ再生要塞装甲 I',
         'イモータルガード中のHP再生量・持続時間を段階強化。Lv.10で専用CT短縮付きの極限II解放。',
@@ -906,7 +1068,10 @@ export function getDefaultSlotStatText(slot: SlotKey, lv: number): string {
     return `初期武器威力 +${lv * 6}% / 専用連射速度 +${lv * 2}% (最大+60%)`;
   }
   if (slot === 'mid') {
-    return `初期技1威力 +${lv * 7}% / 【初期特権】技1＆技2 専用CT短縮 -${(lv * 1.4).toFixed(1)}% (最大-42%)`;
+    return `初期スキル1威力 +${lv * 7}% / 【初期特権】専用CT短縮 -${(lv * 1.4).toFixed(1)}% (最大-42%)`;
+  }
+  if (slot === 'sup') {
+    return `初期スキル2効果 +${lv * 5}%・持続延長 / 【初期特権】専用CT短縮 -${(lv * 1.4).toFixed(1)}% (最大-42%)`;
   }
   return `初期防御技効果 +${lv * 4}% / 【初期特権】専用CT短縮 -${(lv * 1.5).toFixed(1)}% (最大-45%)`;
 }
@@ -1009,6 +1174,23 @@ export function getActiveSkill1Info(
   return charDef.skill1;
 }
 
+export function getActiveSkill2Info(
+  charDef: CharacterDef,
+  tree: CharacterTreeState
+): CharacterSkillInfo {
+  const eq = tree.equippedVariants.sup;
+  if (eq === 1 || eq === 2) {
+    const v = getVariantDef(charDef, eq === 1 ? 'sup_v1' : 'sup_v2');
+    return {
+      code: v.buttonCode,
+      name: v.name,
+      sub: v.buttonSub,
+      colorClass: charDef.skill2.colorClass
+    };
+  }
+  return charDef.skill2;
+}
+
 export function getActiveSkill3Info(
   charDef: CharacterDef,
   tree: CharacterTreeState
@@ -1056,6 +1238,7 @@ export function createDefaultCharTree(): CharacterTreeState {
     defaultLevels: {
       top: 0,
       mid: 0,
+      sup: 0,
       bot: 0
     },
     unlockedVariants: [],
@@ -1064,12 +1247,15 @@ export function createDefaultCharTree(): CharacterTreeState {
       top_v2: 0,
       mid_v1: 0,
       mid_v2: 0,
+      sup_v1: 0,
+      sup_v2: 0,
       bot_v1: 0,
       bot_v2: 0
     },
     equippedVariants: {
       top: 0,
       mid: 0,
+      sup: 0,
       bot: 0
     },
     specialLevels: {
@@ -1081,6 +1267,10 @@ export function createDefaultCharTree(): CharacterTreeState {
       mid_v1_p2: 0,
       mid_v2_p1: 0,
       mid_v2_p2: 0,
+      sup_v1_p1: 0,
+      sup_v1_p2: 0,
+      sup_v2_p1: 0,
+      sup_v2_p2: 0,
       bot_v1_p1: 0,
       bot_v1_p2: 0,
       bot_v2_p1: 0,

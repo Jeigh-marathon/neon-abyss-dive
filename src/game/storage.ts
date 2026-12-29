@@ -22,12 +22,14 @@ const DEFAULT_UPGRADES: Record<UpgradeId, number> = {
 };
 
 const CHAR_IDS: CharacterId[] = ['striker', 'phantom', 'architect'];
-const SLOTS: SlotKey[] = ['top', 'mid', 'bot'];
+const SLOTS: SlotKey[] = ['top', 'mid', 'sup', 'bot'];
 const VARIANT_IDS: VariantNodeId[] = [
   'top_v1',
   'top_v2',
   'mid_v1',
   'mid_v2',
+  'sup_v1',
+  'sup_v2',
   'bot_v1',
   'bot_v2'
 ];
@@ -40,6 +42,10 @@ const SPECIAL_UPGRADE_IDS: SpecialUpgradeNodeId[] = [
   'mid_v1_p2',
   'mid_v2_p1',
   'mid_v2_p2',
+  'sup_v1_p1',
+  'sup_v1_p2',
+  'sup_v2_p1',
+  'sup_v2_p2',
   'bot_v1_p1',
   'bot_v1_p2',
   'bot_v2_p1',

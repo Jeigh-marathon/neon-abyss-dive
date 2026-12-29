@@ -7,6 +7,7 @@ import {
   calcSpecialUpgradeBulk,
   calcVariantUpgradeBulk,
   getActiveSkill1Info,
+  getActiveSkill2Info,
   getActiveSkill3Info,
   getCharacterDef,
   getCreditNodeCost,
@@ -52,7 +53,8 @@ type SelectedTreeTarget =
 
 const SLOT_LABELS: Record<SlotKey, string> = {
   top: '基本攻撃',
-  mid: 'スキル1',
+  mid: 'スキル1(攻)',
+  sup: 'スキル2(補)',
   bot: '回避/防御技'
 };
 
@@ -194,6 +196,7 @@ export class AppUI {
     const spriteUrl = getSpriteDataUrl(getCharacterSprites(save.selectedChar).run1, 4);
     const priName = getEquippedPrimaryName(charDef, tree);
     const s1 = getActiveSkill1Info(charDef, tree);
+    const s2 = getActiveSkill2Info(charDef, tree);
     const s3 = getActiveSkill3Info(charDef, tree);
 
     this.root.innerHTML = `
@@ -222,6 +225,7 @@ export class AppUI {
             <div class="char-kit-tags">
               <span class="kit-chip">通常: ${priName}</span>
               <span class="kit-chip">技1: ${s1.code}</span>
+              <span class="kit-chip">技2: ${s2.code}</span>
               <span class="kit-chip">技3: ${s3.code}</span>
             </div>
           </div>
@@ -422,15 +426,16 @@ export class AppUI {
     const spriteUrl = getSpriteDataUrl(getCharacterSprites(this.viewingChar).run1, 4);
 
     const W = 880;
-    const H = 370;
+    const H = 470;
     const centerX = 490;
-    const centerY = 185;
-    const rowY = [66, 185, 304];
-    const slots: SlotKey[] = ['top', 'mid', 'bot'];
+    const centerY = 235;
+    const leftRowY = [66, 178, 290, 402]; // 4 left rows: top, mid (Skill 1), sup (Skill 2), bot (Skill 3)
+    const rightRowY = [95, 235, 375]; // 3 right credit rows: ATK, SKL, DEF
+    const slots: SlotKey[] = ['top', 'mid', 'sup', 'bot'];
 
     const defNodeX = 378;
     const variantX = 286;
-    const branchOffsetY = 25;
+    const branchOffsetY = 24;
     const pwr1X = 176;
     const pwr2X = 66;
 
@@ -439,9 +444,10 @@ export class AppUI {
 
     const svgLines: string[] = [];
 
-    for (let r = 0; r < 3; r++) {
-      const cy = rowY[r];
-      const startY = r === 0 ? centerY - 28 : r === 2 ? centerY + 28 : centerY;
+    for (let r = 0; r < 4; r++) {
+      const cy = leftRowY[r];
+      const startY =
+        r === 0 ? centerY - 32 : r === 1 ? centerY - 12 : r === 2 ? centerY + 12 : centerY + 32;
       const y1 = cy - branchOffsetY;
       const y2 = cy + branchOffsetY;
 
@@ -472,7 +478,7 @@ export class AppUI {
       `<line x1="536" y1="${centerY}" x2="${rightForkX}" y2="${centerY}" stroke="#ff3b3b" stroke-width="3" />`
     );
     for (let r = 0; r < 3; r++) {
-      const cy = rowY[r];
+      const cy = rightRowY[r];
       svgLines.push(
         `<polyline points="${rightForkX},${centerY} ${rightForkX + 18},${cy} ${rightColX[1]},${cy}" fill="none" stroke="#ff3b3b" stroke-width="2.8" />`
       );
@@ -485,9 +491,10 @@ export class AppUI {
     }
 
     const rowCaptions = [
-      { y: rowY[0] - 46, text: '基本攻撃' },
-      { y: rowY[1] - 46, text: 'スキル1' },
-      { y: rowY[2] - 46, text: '回避/防御' }
+      { y: leftRowY[0] - 43, text: '基本攻撃' },
+      { y: leftRowY[1] - 43, text: 'スキル1(攻)' },
+      { y: leftRowY[2] - 43, text: 'スキル2(補)' },
+      { y: leftRowY[3] - 43, text: '回避/防御' }
     ]
       .map(
         (rc) =>
@@ -498,7 +505,7 @@ export class AppUI {
     const defaultSlotBtnsHtml = slots
       .map((slot, idx) => {
         const xPct = ((defNodeX / W) * 100).toFixed(2);
-        const yPct = ((rowY[idx] / H) * 100).toFixed(2);
+        const yPct = ((leftRowY[idx] / H) * 100).toFixed(2);
         const isEquipped = tree.equippedVariants[slot] === 0;
         const defLv = tree.defaultLevels[slot] ?? 0;
         const isSelected =
@@ -520,7 +527,7 @@ export class AppUI {
 
     const variantBtnsHtml = charDef.variants
       .map((v) => {
-        const y = rowY[v.row] + (v.variantNum === 1 ? -branchOffsetY : branchOffsetY);
+        const y = leftRowY[v.row] + (v.variantNum === 1 ? -branchOffsetY : branchOffsetY);
         const xPct = ((variantX / W) * 100).toFixed(2);
         const yPct = ((y / H) * 100).toFixed(2);
         const unlocked = tree.unlockedVariants.includes(v.id);
@@ -546,7 +553,7 @@ export class AppUI {
     const specialUpgBtnsHtml = charDef.specialUpgrades
       .map((u) => {
         const x = u.tier === 1 ? pwr1X : pwr2X;
-        const y = rowY[u.row] + (u.variantNum === 1 ? -branchOffsetY : branchOffsetY);
+        const y = leftRowY[u.row] + (u.variantNum === 1 ? -branchOffsetY : branchOffsetY);
         const xPct = ((x / W) * 100).toFixed(2);
         const yPct = ((y / H) * 100).toFixed(2);
         const lv = tree.specialLevels[u.id] ?? 0;
@@ -570,7 +577,7 @@ export class AppUI {
 
     const creditBtnsHtml = CREDIT_NODES.map((cn) => {
       const xPct = ((rightColX[cn.col] / W) * 100).toFixed(2);
-      const yPct = ((rowY[cn.row] / H) * 100).toFixed(2);
+      const yPct = ((rightRowY[cn.row] / H) * 100).toFixed(2);
       const lv = tree.creditNodes[cn.id] ?? 0;
       const avail = isCreditNodeUnlocked(tree, cn);
       const isSelected =
@@ -636,7 +643,9 @@ export class AppUI {
         ? charDef.primaryName
         : slot === 'mid'
           ? charDef.skill1.code
-          : charDef.skill3.code;
+          : slot === 'sup'
+            ? charDef.skill2.code
+            : charDef.skill3.code;
 
     return `
       <div class="slot-switcher-bar">
@@ -676,6 +685,7 @@ export class AppUI {
     if (!isCharUnlocked || this.selectedNode.kind === 'core') {
       const priName = getEquippedPrimaryName(charDef, tree);
       const s1 = getActiveSkill1Info(charDef, tree);
+      const s2 = getActiveSkill2Info(charDef, tree);
       const s3 = getActiveSkill3Info(charDef, tree);
 
       return `
@@ -701,7 +711,7 @@ export class AppUI {
           <div class="char-kit-tags">
             <span class="kit-chip">通常: ${priName}</span>
             <span class="kit-chip">[技1] ${s1.code}</span>
-            <span class="kit-chip">[技2] ${charDef.skill2.code}</span>
+            <span class="kit-chip">[技2] ${s2.code}</span>
             <span class="kit-chip" style="border-color: var(--gold);">[技3] ${s3.code}</span>
           </div>
         </div>
@@ -722,13 +732,17 @@ export class AppUI {
           ? charDef.primaryName
           : slot === 'mid'
             ? charDef.skill1.name
-            : charDef.skill3.name;
+            : slot === 'sup'
+              ? charDef.skill2.name
+              : charDef.skill3.name;
       const desc =
         slot === 'top'
           ? charDef.primaryDesc
           : slot === 'mid'
             ? charDef.skill1Desc
-            : charDef.skill3Desc;
+            : slot === 'sup'
+              ? charDef.skill2Desc
+              : charDef.skill3Desc;
 
       return `
         <div class="node-inspector" style="border-color: var(--cyan);">
@@ -866,7 +880,9 @@ export class AppUI {
           ? charDef.primaryName
           : vDef.slot === 'mid'
             ? charDef.skill1.name
-            : charDef.skill3.name;
+            : vDef.slot === 'sup'
+              ? charDef.skill2.name
+              : charDef.skill3.name;
 
       return `
         <div class="node-inspector" style="border-color: #f7e018;">
@@ -1293,7 +1309,7 @@ export class AppUI {
     const charDef = getCharacterDef(hud.characterId);
     const tree = save.charTrees[hud.characterId];
     const s1 = getActiveSkill1Info(charDef, tree);
-    const s2 = charDef.skill2;
+    const s2 = getActiveSkill2Info(charDef, tree);
     const s3 = getActiveSkill3Info(charDef, tree);
 
     this.root.innerHTML = `
