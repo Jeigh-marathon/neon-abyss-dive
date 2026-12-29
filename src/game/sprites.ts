@@ -309,3 +309,24 @@ export function drawSprite(
   );
   ctx.globalAlpha = prevAlpha;
 }
+
+const dataUrlCache = new Map<string, string>();
+
+export function getSpriteDataUrl(id: SpriteId, scale = 4): string {
+  const key = `${id}_${scale}`;
+  const cached = dataUrlCache.get(key);
+  if (cached) return cached;
+
+  const base = buildCanvas(id, false);
+  const out = document.createElement('canvas');
+  out.width = base.width * scale;
+  out.height = base.height * scale;
+  const octx = out.getContext('2d');
+  if (octx) {
+    octx.imageSmoothingEnabled = false;
+    octx.drawImage(base, 0, 0, out.width, out.height);
+  }
+  const url = out.toDataURL();
+  dataUrlCache.set(key, url);
+  return url;
+}

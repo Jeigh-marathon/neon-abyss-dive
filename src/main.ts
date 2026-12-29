@@ -19,8 +19,8 @@ ui.update(
   {
     mode: engine.getMode(),
     characterId: initSave.selectedChar,
-    hp: 100,
-    maxHp: 100,
+    hp: 115,
+    maxHp: 115,
     shield: 0,
     exp: 0,
     expToNext: 28,
@@ -29,17 +29,20 @@ ui.update(
     nextBossDepth: 1000,
     biomeName: 'LAYER 01 // SURFACE GATE',
     biomeAccent: '#00f0ff',
+    inEncounter: false,
+    waveEnemiesLeft: 0,
     runBits: 0,
     runCores: 0,
     totalBits: initSave.bits,
     totalCores: initSave.cores,
-    dashCd: 0,
-    dashMaxCd: 2.3,
-    skillACd: 0,
-    skillAMaxCd: 10.5,
-    skillBCd: 0,
-    skillBMaxCd: 13.5,
-    skillBActive: 0,
+    skill1Cd: 0,
+    skill1MaxCd: 11.0,
+    skill2Cd: 0,
+    skill2MaxCd: 13.5,
+    skill3Cd: 0,
+    skill3MaxCd: 2.6,
+    skill2Active: 0,
+    skill3Active: 0,
     overclockBuff: 0,
     holdMode: false,
     threatLevel: 0,
@@ -59,14 +62,19 @@ window.addEventListener('resize', () => engine.resize());
 // Keyboard shortcuts for desktop testing
 window.addEventListener('keydown', (e) => {
   if (engine.getMode() !== 'playing') return;
-  if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
-    e.preventDefault();
-    engine.triggerDash();
-  } else if (e.code === 'KeyQ' || e.code === 'Digit1') {
-    engine.triggerSkillA();
+  if (e.code === 'KeyQ' || e.code === 'Digit1') {
+    engine.triggerSkill1();
   } else if (e.code === 'KeyE' || e.code === 'Digit2') {
-    engine.triggerSkillB();
-  } else if (e.code === 'KeyF' || e.code === 'Digit3') {
+    engine.triggerSkill2();
+  } else if (
+    e.code === 'Space' ||
+    e.code === 'ShiftLeft' ||
+    e.code === 'ShiftRight' ||
+    e.code === 'Digit3'
+  ) {
+    e.preventDefault();
+    engine.triggerSkill3();
+  } else if (e.code === 'KeyF' || e.code === 'Digit4') {
     engine.openPendingProtocol();
   } else if (e.code === 'KeyH') {
     engine.toggleHoldMode();

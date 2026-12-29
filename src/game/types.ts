@@ -9,73 +9,96 @@ export type GameMode =
 
 export type CharacterId = 'striker' | 'phantom' | 'architect';
 
-export type TreeBranchId = 'weapon' | 'tactical' | 'agility' | 'chassis';
+// Right-side Credit Tree: 3 lines (top/mid/bot) x 3 tiers (red -> blue -> cyan) = 9 nodes
+export type CreditNodeId =
+  | 'atk_1'
+  | 'atk_2'
+  | 'atk_3'
+  | 'skl_1'
+  | 'skl_2'
+  | 'skl_3'
+  | 'def_1'
+  | 'def_2'
+  | 'def_3';
 
-export type EvolutionId =
-  | 'striker_singularity'
-  | 'striker_twinlaser'
-  | 'striker_berserk'
-  | 'phantom_reset'
-  | 'phantom_crimson'
-  | 'phantom_assassin'
-  | 'architect_vulcan'
-  | 'architect_reflector'
-  | 'architect_fortress';
+export type CreditNodeTier = 'red' | 'blue' | 'cyan';
+export type TreeRow = 0 | 1 | 2; // 0: top, 1: mid, 2: bot
+
+export interface CreditNodeDef {
+  id: CreditNodeId;
+  row: TreeRow;
+  col: 1 | 2 | 3; // 1: red, 2: blue, 3: cyan
+  tier: CreditNodeTier;
+  name: string;
+  shortLabel: string;
+  maxLevel: number;
+  parentId?: CreditNodeId;
+  reqParentLevel?: number;
+  baseCost: number;
+  costMult: number;
+  description: string;
+  stepBonusDesc: string; // Milestone bonus unlocked upon reaching Lv.1 / Lv.Max of this tier
+  statText: (lv: number) => string;
+}
+
+// Left-side Special Item Tree: 3 lines (top/mid/bot) x 2 tiers (yellow -> orange) = 6 nodes per char
+export type SpecialNodeId =
+  | 'sp_top_1'
+  | 'sp_top_2'
+  | 'sp_mid_1'
+  | 'sp_mid_2'
+  | 'sp_bot_1'
+  | 'sp_bot_2';
+
+export type SpecialNodeTier = 'yellow' | 'orange';
+
+export interface SpecialNodeDef {
+  id: SpecialNodeId;
+  row: TreeRow;
+  col: 1 | 2; // 1: inner yellow, 2: outer orange
+  tier: SpecialNodeTier;
+  name: string;
+  shortLabel: string;
+  coreCost: number;
+  parentId?: SpecialNodeId;
+  description: string;
+  isToggleableBuild?: boolean;
+}
 
 export interface CharacterTreeState {
-  branches: Record<TreeBranchId, number>; // 0..500
-  unlockedEvolutions: EvolutionId[];
-  activeEvolutions: EvolutionId[];
-}
-
-export interface MilestoneDef {
-  level: number;
-  title: string;
-  description: string;
-}
-
-export interface TreeBranchDef {
-  id: TreeBranchId;
-  code: string;
-  name: string;
-  description: string;
-  maxLevel: number;
-  statSummary: (lv: number) => string;
-  milestones: MilestoneDef[];
-}
-
-export interface EvolutionDef {
-  id: EvolutionId;
-  characterId: CharacterId;
-  name: string;
-  tag: string;
-  coreCost: number;
-  reqBranch: TreeBranchId;
-  reqLevel: number;
-  description: string;
-  isBuildToggle?: boolean;
+  creditNodes: Record<CreditNodeId, number>;
+  unlockedSpecials: SpecialNodeId[];
+  activeSpecials: SpecialNodeId[];
 }
 
 export interface CharacterSkillInfo {
   code: string;
+  name: string;
   sub: string;
   colorClass: string;
 }
 
+export type CombatStyle = 'ranged' | 'melee' | 'tank';
+
 export interface CharacterDef {
   id: CharacterId;
   name: string;
-  title: string;
+  roleLabel: string;
+  combatStyle: CombatStyle;
   unlockCost: number;
   accent: string;
   description: string;
   primaryName: string;
-  skillA: CharacterSkillInfo;
-  skillB: CharacterSkillInfo;
+  skill1: CharacterSkillInfo;
+  skill2: CharacterSkillInfo;
+  skill3: CharacterSkillInfo; // Evade (Striker) / Parry (Phantom) / Guard (Titan)
   baseHp: number;
   baseAtk: number;
   baseFireInterval: number;
-  baseDashCd: number;
+  skill1Cd: number;
+  skill2Cd: number;
+  skill3Cd: number;
+  specialNodes: SpecialNodeDef[];
 }
 
 export type UpgradeId =
@@ -137,9 +160,9 @@ export type ProtocolId =
   | 'ex_striker_emp'
   | 'ex_striker_drive'
   | 'ex_phantom_slash'
-  | 'ex_phantom_storm'
-  | 'ex_architect_turret'
-  | 'ex_architect_aegis'
+  | 'ex_phantom_parry'
+  | 'ex_titan_slam'
+  | 'ex_titan_guard'
   // Boss Relics
   | 'boss_guardian_heart'
   | 'boss_shatter_spine'
@@ -172,6 +195,18 @@ export interface BiomeDef {
 
 export type EnemyKind = 'drone' | 'rusher' | 'turret' | 'shielder' | 'boss';
 
+export type EnemyAttackState = 'idle' | 'telegraph' | 'executing' | 'recover';
+export type EnemyAttackType =
+  | 'normal_shot'
+  | 'snipe_laser'
+  | 'dash_strike'
+  | 'mortar_bomb'
+  | 'burst_fan'
+  | 'shield_pulse'
+  | 'boss_beam'
+  | 'boss_charge'
+  | 'boss_barrage';
+
 export type RouteId = 'safe' | 'elite' | 'overclock';
 
 export interface RouteChoiceDef {
@@ -187,6 +222,7 @@ export interface Enemy {
   kind: EnemyKind;
   x: number;
   y: number;
+  homeX: number;
   baseY: number;
   width: number;
   height: number;
@@ -200,9 +236,29 @@ export interface Enemy {
   phase: number;
   hitFlash: number;
   slowTimer: number;
+  stunTimer: number;
+  enrageTimer: number;
+  attackState: EnemyAttackState;
+  attackType: EnemyAttackType;
+  stateTimer: number;
+  stateMaxTimer: number;
+  targetX: number;
+  targetY: number;
+  patternIndex: number;
   isElite: boolean;
   isBoss: boolean;
   bossName?: string;
+}
+
+export interface MortarBomb {
+  startX: number;
+  startY: number;
+  targetX: number;
+  targetY: number;
+  progress: number;
+  duration: number;
+  radius: number;
+  damage: number;
 }
 
 export interface Projectile {
@@ -220,17 +276,9 @@ export interface Projectile {
   homing?: boolean;
   splashRadius?: number;
   isSlash?: boolean;
+  isBeam?: boolean;
   life?: number;
   hitIds?: Set<number>;
-}
-
-export interface AllyTurret {
-  x: number;
-  y: number;
-  life: number;
-  maxLife: number;
-  fireTimer: number;
-  twin?: boolean;
 }
 
 export interface GravityWell {
@@ -287,17 +335,20 @@ export interface HudSnapshot {
   nextBossDepth: number;
   biomeName: string;
   biomeAccent: string;
+  inEncounter: boolean;
+  waveEnemiesLeft: number;
   runBits: number;
   runCores: number;
   totalBits: number;
   totalCores: number;
-  dashCd: number;
-  dashMaxCd: number;
-  skillACd: number;
-  skillAMaxCd: number;
-  skillBCd: number;
-  skillBMaxCd: number;
-  skillBActive: number;
+  skill1Cd: number;
+  skill1MaxCd: number;
+  skill2Cd: number;
+  skill2MaxCd: number;
+  skill3Cd: number;
+  skill3MaxCd: number;
+  skill2Active: number;
+  skill3Active: number;
   overclockBuff: number;
   holdMode: boolean;
   threatLevel: number;

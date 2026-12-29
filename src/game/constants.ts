@@ -14,7 +14,7 @@ export const UPGRADE_DEFS: UpgradeDef[] = [
     id: 'hull',
     code: 'HULL',
     name: '共通フレーム (BASE HP)',
-    description: '全ダイバー共通の最大HPを底上げする。',
+    description: '全キャラ共通の最大HPを底上げする。',
     maxLevel: 20,
     baseCost: 20,
     costGrowth: 1.45,
@@ -23,28 +23,28 @@ export const UPGRADE_DEFS: UpgradeDef[] = [
   {
     id: 'output',
     code: 'OUTPUT',
-    name: '共通パルス出力 (BASE ATK)',
-    description: '全ダイバー共通の基本ダメージを強化する。',
+    name: '共通出力コア (BASE ATK)',
+    description: '全キャラ共通の基本ダメージを強化する。',
     maxLevel: 20,
     baseCost: 25,
     costGrowth: 1.48,
-    effectText: (lv) => `共通ATK: +${lv * 5}`
+    effectText: (lv) => `共通ATK: +${lv * 4}`
   },
   {
     id: 'clock',
     code: 'CLOCK',
-    name: '共通クロック (FIRE RATE)',
-    description: '全ダイバー共通の連射速度を向上させる。',
+    name: '共通クロック (SPEED)',
+    description: '全キャラ共通の攻撃速度を向上させる。',
     maxLevel: 15,
     baseCost: 30,
     costGrowth: 1.55,
-    effectText: (lv) => `連射速度: +${lv * 9}%`
+    effectText: (lv) => `攻撃速度: +${lv * 8}%`
   },
   {
     id: 'firewall',
     code: 'FIREWALL',
     name: '共通ファイアウォール (DEF)',
-    description: '全ダイバー共通の被ダメージ軽減率を上げる。',
+    description: '全キャラ共通の被ダメージ軽減率を上げる。',
     maxLevel: 15,
     baseCost: 30,
     costGrowth: 1.52,
@@ -63,12 +63,12 @@ export const UPGRADE_DEFS: UpgradeDef[] = [
   {
     id: 'phase',
     code: 'PHASE',
-    name: '共通位相コア (DASH)',
-    description: '全ダイバー共通で回避CD短縮と無敵時間を延長。',
+    name: '共通戦術コア (SKILL 3)',
+    description: '第3スキル（回避/パリィ/ガード）のクールダウンを短縮。',
     maxLevel: 10,
     baseCost: 40,
     costGrowth: 1.6,
-    effectText: (lv) => `回避CD: -${(lv * 0.1).toFixed(2)}s`
+    effectText: (lv) => `第3スキルCT: -${lv * 3}%`
   }
 ];
 
@@ -88,18 +88,18 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     id: 'multishot',
     rarity: 'common',
     tag: 'COMMON // WEAPON',
-    name: 'スプリット・パルス',
-    shortName: 'マルチ弾',
-    description: '通常攻撃の発射弾数 +1（拡散発射）',
+    name: 'スプリット・モジュール',
+    shortName: '連撃+1',
+    description: '通常攻撃の同時発射数／斬撃数 +1',
     maxStacks: 5
   },
   {
     id: 'pierce',
     rarity: 'common',
     tag: 'COMMON // WEAPON',
-    name: 'レール貫通弾',
-    shortName: '貫通弾',
-    description: '弾丸が敵を貫通する回数 +1、弾速 +15%',
+    name: 'レール貫通エッジ',
+    shortName: '貫通+1',
+    description: '攻撃が敵を貫通する回数 +1、攻撃弾速 +15%',
     maxStacks: 5
   },
   {
@@ -107,8 +107,8 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     rarity: 'common',
     tag: 'COMMON // SYRINGE',
     name: 'ソルジャー・シリンジ',
-    shortName: '連射注射',
-    description: '連射速度 +20%・基本攻撃力 +12%',
+    shortName: '高速注射',
+    description: '攻撃速度 +18%・基本攻撃力 +12%',
     maxStacks: 8
   },
   {
@@ -124,18 +124,18 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     id: 'repair',
     rarity: 'common',
     tag: 'COMMON // RECOVERY',
-    name: 'ナノリペア＆フレーム',
-    shortName: 'リペア',
-    description: 'HPを最大値の35%即時回復し、最大HP +14%',
+    name: 'ナノリペア＆装甲板',
+    shortName: 'HP強化',
+    description: 'HPを最大値の35%即時回復し、最大HP +15%',
     maxStacks: 99
   },
   {
     id: 'energy_drink',
     rarity: 'common',
-    tag: 'COMMON // MOBILITY',
-    name: 'エナジー・ブースター',
-    shortName: '機動加速',
-    description: 'PHASE回避のCD -14%・ダッシュ進行速度アップ',
+    tag: 'COMMON // TACTICAL',
+    name: 'リフレックス・ブースター',
+    shortName: '防御技短縮',
+    description: '第3スキル（回避/パリィ/ガード）のCT -15%',
     maxStacks: 5
   },
   {
@@ -155,7 +155,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     tag: 'UNCOMMON // MISSILE',
     name: 'AtG プラズマミサイル',
     shortName: '追尾ミサイル',
-    description: '攻撃命中時22%の確率で攻撃力260%の追尾ミサイルを発射！（重複で威力増）',
+    description: '攻撃命中時22%の確率で攻撃力250%の追尾ミサイルを発射！',
     maxStacks: 6
   },
   {
@@ -182,7 +182,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     tag: 'UNCOMMON // DRONE',
     name: '自律ビット・ドローン',
     shortName: 'ドローン',
-    description: '周囲を旋回し自動迎撃する小型ドローンを +1機 配備',
+    description: '周囲を旋回し自動援護射撃する小型ドローンを +1機 配備',
     maxStacks: 4
   },
   {
@@ -200,7 +200,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     tag: 'UNCOMMON // CELL',
     name: 'フューエル・セル',
     shortName: 'スキル電池',
-    description: '全アクティブスキルのCD -16%・スキル威力 +28%',
+    description: '全アクティブスキルのCT -15%・スキル威力 +28%',
     maxStacks: 5
   },
 
@@ -210,8 +210,8 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     rarity: 'rare',
     tag: 'RARE // LEGENDARY',
     name: 'ブリリアント・ベヒーモス',
-    shortName: '全弾爆裂',
-    description: '【レア】すべての攻撃が着弾時に爆発を起こし、周囲へ+45%の追撃範囲ダメージを与える！',
+    shortName: '全攻撃爆裂',
+    description: '【レア】すべての通常攻撃が命中時に爆発を起こし、周囲へ+45%の追撃ダメージ！',
     maxStacks: 3
   },
   {
@@ -220,7 +220,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     tag: 'RARE // LEGENDARY',
     name: 'アンステイブル・テスラコイル',
     shortName: '自動雷撃',
-    description: '【レア】0.6秒ごとに自機周囲の敵へ自動で高圧雷撃を落とし続ける！',
+    description: '【レア】0.6秒ごとに周囲の敵へ自動で高圧雷撃を落とし続ける！',
     maxStacks: 3
   },
   {
@@ -228,8 +228,8 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     rarity: 'rare',
     tag: 'RARE // LEGENDARY',
     name: 'エイリアン・ヘッドコア',
-    shortName: 'CD大幅短縮',
-    description: '【レア】全スキル＆PHASE回避のクールダウン -28%・全ダメージ +25%！',
+    shortName: '全CT短縮',
+    description: '【レア】全3スキルのクールダウン -28%・全ダメージ +25%！',
     maxStacks: 2
   },
   {
@@ -238,7 +238,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     tag: 'RARE // LEGENDARY',
     name: 'ディオのバックアップメモリ',
     shortName: '自動蘇生',
-    description: '【レア】致死ダメージを受けた際、1度だけ無敵蘇生しHP全快＆敵弾全消去！（消費型）',
+    description: '【レア】致死ダメージを受けた際、1度だけ無敵蘇生しHP全快＆敵弾全消去！',
     maxStacks: 2
   },
 
@@ -248,9 +248,9 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     rarity: 'exclusive',
     characterId: 'striker',
     tag: 'STRIKER EXCLUSIVE',
-    name: 'EMP オーバーロードコイル',
+    name: 'EMP スタンコイル',
     shortName: 'EMP強化',
-    description: '【STRIKER専用】EMPの威力 +75%＆命中した全敵を3秒間スロー状態にする！',
+    description: '【STRIKER専用】EMPの威力 +80%＆敵の予兆攻撃を中断させ1.5秒スタンさせる！',
     maxStacks: 3
   },
   {
@@ -260,7 +260,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     tag: 'STRIKER EXCLUSIVE',
     name: 'ハイパードライブ・バレル',
     shortName: 'DRIVE強化',
-    description: '【STRIKER専用】OVERDRIVE持続 +2.5秒＆発動中は通常弾の貫通+2・ダメージ+30%！',
+    description: '【STRIKER専用】DRIVE持続 +2.5秒＆発動中は弾が貫通しダメージ+35%！',
     maxStacks: 3
   },
   {
@@ -268,39 +268,39 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     rarity: 'exclusive',
     characterId: 'phantom',
     tag: 'PHANTOM EXCLUSIVE',
-    name: '次元断ちの妖刀コード',
+    name: '絶影・斬鉄コード',
     shortName: 'SLASH強化',
-    description: '【PHANTOM専用】VOID SLASHの射程と衝撃波が拡大し、確定クリティカル＆威力+65%！',
+    description: '【PHANTOM専用】SLASHが確定クリティカルになり威力 +70%＆範囲拡大！',
     maxStacks: 3
   },
   {
-    id: 'ex_phantom_storm',
+    id: 'ex_phantom_parry',
     rarity: 'exclusive',
     characterId: 'phantom',
     tag: 'PHANTOM EXCLUSIVE',
-    name: '無限残影ブレード',
-    shortName: 'STORM強化',
-    description: '【PHANTOM専用】BLADE STORMの回転刃が敵弾を切り払い、持続+2.5秒＆接触威力2倍！',
+    name: '心眼パリィ増幅器',
+    shortName: 'PARRY強化',
+    description: '【PHANTOM専用】パリィ成功時のカウンター威力 +85%＆HPを12%回復！',
     maxStacks: 3
   },
   {
-    id: 'ex_architect_turret',
+    id: 'ex_titan_slam',
     rarity: 'exclusive',
     characterId: 'architect',
-    tag: 'ARCHITECT EXCLUSIVE',
-    name: 'オーバードライブ砲台回路',
-    shortName: '砲台強化',
-    description: '【ARCHITECT専用】設置TURRETの連射速度+55%・持続時間+3.5秒・誘導ミサイル追加！',
+    tag: 'TITAN EXCLUSIVE',
+    name: '重震スタンハンマー',
+    shortName: 'SLAM強化',
+    description: '【TITAN専用】SLAMのダメージ +80%・スタン時間延長＆発動時シールド獲得！',
     maxStacks: 3
   },
   {
-    id: 'ex_architect_aegis',
+    id: 'ex_titan_guard',
     rarity: 'exclusive',
     characterId: 'architect',
-    tag: 'ARCHITECT EXCLUSIVE',
-    name: 'イージス共振リアクター',
-    shortName: 'AEGIS強化',
-    description: '【ARCHITECT専用】AEGISのシールド量1.6倍＆シールド維持中は全攻撃力+45%！',
+    tag: 'TITAN EXCLUSIVE',
+    name: 'イージス反射リアクター',
+    shortName: 'GUARD強化',
+    description: '【TITAN専用】GUARDの持続 +1.5秒＆効果中の攻撃力 +45%・反射威力2倍！',
     maxStacks: 3
   },
 
@@ -329,7 +329,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     tag: 'BOSS RELIC',
     name: 'オーバーロード・リアクター',
     shortName: '超過負荷',
-    description: '【ボス特別報酬】通常攻撃の発射数 +1・連射速度 +25%・全スキル威力 +35%！',
+    description: '【ボス特別報酬】通常攻撃数 +1・攻撃速度 +25%・全スキル威力 +35%！',
     maxStacks: 3
   },
   {
@@ -338,7 +338,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     tag: 'BOSS RELIC',
     name: 'アビス・ハーベスター',
     shortName: '深淵採掘',
-    description: '【ボス特別報酬】このランの獲得CREDIT +55%＆エリートからのABYSS COREドロップ率2.5倍！',
+    description: '【ボス特別報酬】このランの獲得CREDIT +55%＆エリートからの特殊アイテムドロップ率2.5倍！',
     maxStacks: 3
   }
 ];
@@ -355,7 +355,6 @@ export function rollProtocolChoices(
     return (stacks[p.id] ?? 0) < p.maxStacks;
   });
 
-  // Rarity weights (deeper depth boosts rare/uncommon chance like RoR2 chests)
   const depthBonus = Math.min(0.14, depth / 18000);
   const getWeight = (rarity: ProtocolRarity): number => {
     switch (rarity) {
@@ -364,7 +363,7 @@ export function rollProtocolChoices(
       case 'uncommon':
         return 27 + depthBonus * 50;
       case 'exclusive':
-        return 14;
+        return 15;
       case 'rare':
         return 7 + depthBonus * 65;
       case 'boss':
@@ -420,14 +419,14 @@ export const ROUTE_CHOICES: RouteChoiceDef[] = [
     id: 'elite',
     tag: 'ELITE HUNT',
     name: 'エリート強襲ルート',
-    description: 'エリート出現率が大幅UP（レア素材COREも狙える）。EXP＆CREDIT獲得 +45%。',
+    description: 'エリート出現率が大幅UP（特殊アイテムも狙える）。EXP＆CREDIT獲得 +45%。',
     accent: '#ff2a85'
   },
   {
     id: 'overclock',
     tag: 'HIGH RISK',
     name: '高密度採掘ルート',
-    description: '敵の出現頻度とHPが上昇するが、CREDIT獲得 +70%＆即座にスキル選択権 +1。',
+    description: '敵の耐久と数が上昇するが、CREDIT獲得 +70%＆即座にスキル選択権 +1。',
     accent: '#ffd43b'
   }
 ];

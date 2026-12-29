@@ -1,11 +1,11 @@
 import { audio } from './audio';
 import {
-   EVOLUTIONS,
-  TREE_MAX_LEVEL,
-  calcBulkUpgrade,
-  getBranchLevel,
+  calcCreditNodeBulk,
   getCharacterDef,
-  hasActiveEvo
+  getCreditNodeDef,
+  hasActiveSpecial,
+  isCreditNodeUnlocked,
+  isSpecialNodeUnlocked
 } from './characters';
 import {
   BIOMES,
@@ -19,16 +19,17 @@ import {
 import { drawSprite, getCharacterSprites } from './sprites';
 import { loadSaveData, persistSaveData, resetSaveData } from './storage';
 import type {
-  AllyTurret,
   CharacterId,
   CharacterTreeState,
+  CreditNodeId,
   Enemy,
+  EnemyAttackType,
   EnemyKind,
-  EvolutionId,
   FloatingText,
   GameMode,
   GravityWell,
   HudSnapshot,
+  MortarBomb,
   Particle,
   Projectile,
   ProtocolDef,
@@ -36,7 +37,7 @@ import type {
   RouteId,
   RunStats,
   SaveData,
-  TreeBranchId,
+  SpecialNodeId,
   UpgradeId
 } from './types';
 
@@ -54,6 +55,16 @@ interface Shockwave {
   y: number;
   radius: number;
   maxRadius: number;
+  color: string;
+  life: number;
+}
+
+interface BeamEffect {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  width: number;
   color: string;
   life: number;
 }
@@ -89,6 +100,7 @@ export class GameEngine {
 
   // Player state
   private activeChar: CharacterId = 'striker';
+  private homePlayerX = 110;
   private playerX = 110;
   private playerY = 310;
   private hp = 100;
@@ -98,6 +110,7 @@ export class GameEngine {
   private expToNext = 30;
   private level = 1;
   private depth = 0;
+  private nextWaveDepth = 25;
   private nextBossDepth = 1000;
   private bossCount = 0;
   private holdMode = false;
@@ -113,19 +126,25 @@ export class GameEngine {
   private runCores = 0;
   private lastRun: RunStats | null = null;
 
-  // Cooldowns & buffs
+  // Cooldowns & active skill timers
   private fireTimer = 0;
   private droneFireTimer = 0;
   private teslaTimer = 0;
   private berserkMissileTimer = 0;
   private bladeStormTickTimer = 0;
+  private repairHoTTimer = 0;
   private regenAccum = 0;
 
-  private dashTimer = 0;
-  private dashCd = 0;
-  private skillACd = 0;
-  private skillBCd = 0;
-  private skillBActive = 0;
+  private skill1Cd = 0;
+  private skill2Cd = 0;
+  private skill3Cd = 0;
+
+  private skill2Active = 0; // Drive / Storm / Repair HoT
+  private evadeTimer = 0; // Striker Skill 3
+  private parryTimer = 0; // Phantom Skill 3
+  private parryCritBuff = 0;
+  private guardTimer = 0; // Titan Skill 3
+
   private overclockBuff = 0;
   private hitInvuln = 0;
   private screenShake = 0;
@@ -137,14 +156,15 @@ export class GameEngine {
   private enemySeq = 1;
   private enemies: Enemy[] = [];
   private projectiles: Projectile[] = [];
-  private turrets: AllyTurret[] = [];
+  private mortarBombs: MortarBomb[] = [];
+  private beamEffects: BeamEffect[] = [];
   private gravityWells: GravityWell[] = [];
   private particles: Particle[] = [];
   private floatingTexts: FloatingText[] = [];
   private arcs: LightningArc[] = [];
   private shockwaves: Shockwave[] = [];
   private afterimages: Afterimage[] = [];
-  private spawnTimer = 1.0;
+  private holdWaveCooldown = 0;
 
   // Run protocols
   private protocolStacks: Partial<Record<ProtocolId, number>> = {};
@@ -206,7 +226,10 @@ export class GameEngine {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     this.groundY = Math.floor(this.height * 0.74);
-    this.playerX = Math.max(62, Math.min(165, Math.floor(this.width * 0.19)));
+    this.homePlayerX = Math.max(58, Math.min(145, Math.floor(this.width * 0.17)));
+    if (this.mode !== 'playing') {
+      this.playerX = this.homePlayerX;
+    }
     this.playerY = this.groundY - 22;
   }
 
@@ -238,8 +261,12 @@ export class GameEngine {
     return this.save.charTrees[charId];
   }
 
-  private isEvoActive(id: EvolutionId): boolean {
-    return hasActiveEvo(this.getTree(this.activeChar), id);
+  private getNodeLv(id: CreditNodeId, charId: CharacterId = this.activeChar): number {
+    return this.getTree(charId).creditNodes[id] ?? 0;
+  }
+
+  private hasSp(id: SpecialNodeId, charId: CharacterId = this.activeChar): boolean {
+    return hasActiveSpecial(this.getTree(charId), id);
   }
 
   public toggleSound(): void {
@@ -259,7 +286,16 @@ export class GameEngine {
     this.emitHud();
   }
 
-  // Character & Skill Tree Management
+  // Test helper for quick balancing & tree inspection
+  public grantTestResources(): void {
+    this.save.bits += 5000;
+    this.save.cores += 5;
+    persistSaveData(this.save);
+    audio.upgradeBuy();
+    this.emitHud();
+  }
+
+  // === Character & Left/Right Visual Tree Operations ===
   public selectCharacter(id: CharacterId): boolean {
     if (!this.save.unlockedChars.includes(id)) return false;
     this.save.selectedChar = id;
@@ -285,37 +321,46 @@ export class GameEngine {
     return true;
   }
 
-  public upgradeTreeBranch(charId: CharacterId, branchId: TreeBranchId, requestedCount: number): boolean {
+  public upgradeCreditNode(
+    charId: CharacterId,
+    nodeId: CreditNodeId,
+    requestedLevels: number
+  ): boolean {
     const tree = this.save.charTrees[charId];
-    const currentLv = tree.branches[branchId] ?? 0;
-    const { levelsToBuy, totalCost } = calcBulkUpgrade(
+    const def = getCreditNodeDef(nodeId);
+    if (!isCreditNodeUnlocked(tree, def)) return false;
+
+    const currentLv = tree.creditNodes[nodeId] ?? 0;
+    const { levelsToBuy, totalCost } = calcCreditNodeBulk(
+      def,
       currentLv,
-      TREE_MAX_LEVEL,
       this.save.bits,
-      requestedCount
+      requestedLevels
     );
     if (levelsToBuy <= 0 || this.save.bits < totalCost) return false;
 
     this.save.bits -= totalCost;
-    tree.branches[branchId] = currentLv + levelsToBuy;
+    tree.creditNodes[nodeId] = currentLv + levelsToBuy;
     persistSaveData(this.save);
     audio.upgradeBuy();
     this.emitHud();
     return true;
   }
 
-  public unlockEvolution(charId: CharacterId, evoId: EvolutionId): boolean {
-    const evo = EVOLUTIONS.find((e) => e.id === evoId && e.characterId === charId);
-    if (!evo) return false;
-    const tree = this.save.charTrees[charId];
-    if (tree.unlockedEvolutions.includes(evoId)) return false;
-    if ((tree.branches[evo.reqBranch] ?? 0) < evo.reqLevel) return false;
-    if (this.save.cores < evo.coreCost) return false;
+  public unlockSpecialNode(charId: CharacterId, nodeId: SpecialNodeId): boolean {
+    const charDef = getCharacterDef(charId);
+    const nodeDef = charDef.specialNodes.find((n) => n.id === nodeId);
+    if (!nodeDef) return false;
 
-    this.save.cores -= evo.coreCost;
-    tree.unlockedEvolutions.push(evoId);
-    if (!tree.activeEvolutions.includes(evoId)) {
-      tree.activeEvolutions.push(evoId);
+    const tree = this.save.charTrees[charId];
+    if (tree.unlockedSpecials.includes(nodeId)) return false;
+    if (!isSpecialNodeUnlocked(tree, nodeDef)) return false;
+    if (this.save.cores < nodeDef.coreCost) return false;
+
+    this.save.cores -= nodeDef.coreCost;
+    tree.unlockedSpecials.push(nodeId);
+    if (!tree.activeSpecials.includes(nodeId)) {
+      tree.activeSpecials.push(nodeId);
     }
     persistSaveData(this.save);
     audio.levelUp();
@@ -323,14 +368,14 @@ export class GameEngine {
     return true;
   }
 
-  public toggleEvolution(charId: CharacterId, evoId: EvolutionId): boolean {
+  public toggleSpecialNode(charId: CharacterId, nodeId: SpecialNodeId): boolean {
     const tree = this.save.charTrees[charId];
-    if (!tree.unlockedEvolutions.includes(evoId)) return false;
-    const idx = tree.activeEvolutions.indexOf(evoId);
+    if (!tree.unlockedSpecials.includes(nodeId)) return false;
+    const idx = tree.activeSpecials.indexOf(nodeId);
     if (idx >= 0) {
-      tree.activeEvolutions.splice(idx, 1);
+      tree.activeSpecials.splice(idx, 1);
     } else {
-      tree.activeEvolutions.push(evoId);
+      tree.activeSpecials.push(nodeId);
     }
     persistSaveData(this.save);
     audio.upgradeBuy();
@@ -361,10 +406,13 @@ export class GameEngine {
     this.emitHud();
   }
 
+  // === Gameplay Lifecycle ===
   public startRun(): void {
     this.activeChar = this.save.selectedChar;
     this.mode = 'playing';
+    this.playerX = this.homePlayerX;
     this.depth = 0;
+    this.nextWaveDepth = 22;
     this.nextBossDepth = 1000;
     this.bossCount = 0;
     this.holdMode = false;
@@ -389,18 +437,24 @@ export class GameEngine {
     this.expToNext = 28;
     this.level = 1;
 
-    this.fireTimer = 0;
+    this.fireTimer = 0.2;
     this.droneFireTimer = 0;
     this.teslaTimer = 0.5;
     this.berserkMissileTimer = 0.35;
     this.bladeStormTickTimer = 0.15;
+    this.repairHoTTimer = 0;
     this.regenAccum = 0;
+    this.holdWaveCooldown = 0.5;
 
-    this.dashTimer = 0;
-    this.dashCd = 0;
-    this.skillACd = 0;
-    this.skillBCd = 0;
-    this.skillBActive = 0;
+    this.skill1Cd = 0;
+    this.skill2Cd = 0;
+    this.skill3Cd = 0;
+    this.skill2Active = 0;
+    this.evadeTimer = 0;
+    this.parryTimer = 0;
+    this.parryCritBuff = 0;
+    this.guardTimer = 0;
+
     this.overclockBuff = 0;
     this.hitInvuln = 0;
     this.screenShake = 0;
@@ -408,14 +462,14 @@ export class GameEngine {
 
     this.enemies = [];
     this.projectiles = [];
-    this.turrets = [];
+    this.mortarBombs = [];
+    this.beamEffects = [];
     this.gravityWells = [];
     this.particles = [];
     this.floatingTexts = [];
     this.arcs = [];
     this.shockwaves = [];
     this.afterimages = [];
-    this.spawnTimer = 0.7;
     this.lastBiomeId = BIOMES[0].id;
 
     const charDef = getCharacterDef(this.activeChar);
@@ -423,90 +477,20 @@ export class GameEngine {
     this.emitHud();
   }
 
-  public triggerDash(): void {
-    if (this.mode !== 'playing' || this.dashCd > 0) return;
+  // === 3 Character-Specific Skills ===
 
-    const agilityLv = getBranchLevel(this.getTree(), 'agility');
-    const phaseLv = this.save.upgrades.phase;
-    const milestoneBonus = agilityLv >= 25 ? 0.08 : 0;
-    const archBonus = this.activeChar === 'architect' ? 0.06 : 0;
-    this.dashTimer = 0.42 + phaseLv * 0.02 + milestoneBonus + archBonus;
-    this.dashCd = this.getDashMaxCd();
+  // Skill 1: EMP (Striker) / VOID SLASH (Phantom) / SHOCK SLAM (Titan)
+  public triggerSkill1(): void {
+    if (this.mode !== 'playing' || this.skill1Cd > 0) return;
 
-    let nearThreat = false;
-    for (const p of this.projectiles) {
-      if (!p.fromPlayer) {
-        if (Math.hypot(p.x - this.playerX, p.y - this.playerY) < 76) {
-          nearThreat = true;
-          break;
-        }
-      }
-    }
-    if (!nearThreat) {
-      for (const e of this.enemies) {
-        if (Math.hypot(e.x - this.playerX, e.y - this.playerY) < 88) {
-          nearThreat = true;
-          break;
-        }
-      }
-    }
-
-    if (nearThreat) {
-      this.overclockBuff = 3.2 + (agilityLv >= 150 ? 2.0 : 0);
-      this.dashCd = Math.max(0.35, this.dashCd * 0.62);
-      this.slowMoTimer = 0.14;
-      audio.justDodge();
-      this.addFloatingText(this.playerX + 10, this.playerY - 36, 'JUST DODGE!!', '#ffd43b', 1.25);
-      this.shockwaves.push({
-        x: this.playerX,
-        y: this.playerY,
-        radius: 12,
-        maxRadius: 105,
-        color: '#ffd43b',
-        life: 0.3
-      });
-
-      // Milestone Lv300 Agility counter or Phantom Glass Assassin dimensional slash
-      if (agilityLv >= 300 || this.isEvoActive('phantom_assassin')) {
-        const counterMult = this.isEvoActive('phantom_assassin') ? 3.2 : 1.6;
-        const dmg = Math.round(this.calcAttackDamage() * counterMult);
-        for (const e of [...this.enemies]) {
-          if (this.isEvoActive('phantom_assassin') || Math.hypot(e.x - this.playerX, e.y - this.playerY) < 260) {
-            this.arcs.push({
-              x1: this.playerX,
-              y1: this.playerY,
-              x2: e.x,
-              y2: e.y,
-              color: '#ffd43b',
-              life: 0.2
-            });
-            this.damageEnemy(e, dmg, true, '#ffd43b');
-          }
-        }
-      }
-    } else {
-      audio.dash();
-      this.addFloatingText(this.playerX, this.playerY - 28, 'PHASE!', '#00f0ff', 1.0);
-    }
-
-    this.spawnBurst(this.playerX - 10, this.playerY, '#00f0ff', 10);
-    this.emitHud();
-  }
-
-  // Skill A (EMP / VOID SLASH / DEPLOY TURRET)
-  public triggerSkillA(): void {
-    if (this.mode !== 'playing' || this.skillACd > 0) return;
-
-    this.skillACd = this.getSkillAMaxCd();
-    this.applyTacticalMilestonesOnCast();
-
+    this.skill1Cd = this.getSkill1MaxCd();
+    this.applySkillCastBonuses();
     const skillMult = this.calcSkillPowerMultiplier();
 
     if (this.activeChar === 'striker') {
       audio.emp();
       this.screenShake = 10;
 
-      // Clear all enemy projectiles
       for (const p of this.projectiles) {
         if (!p.fromPlayer) this.spawnBurst(p.x, p.y, '#ff2a85', 4);
       }
@@ -514,160 +498,162 @@ export class GameEngine {
 
       const exStacks = this.getStack('ex_striker_emp');
       const empDamage = Math.round(
-        this.calcAttackDamage() * 3.2 * skillMult * (1 + exStacks * 0.75)
+        this.calcAttackDamage() * 3.1 * skillMult * (1 + exStacks * 0.8)
       );
 
       for (const enemy of [...this.enemies]) {
-        if (exStacks > 0) enemy.slowTimer = Math.max(enemy.slowTimer, 3.0);
+        if (exStacks > 0) {
+          this.interruptAndStunEnemy(enemy, 1.5);
+        }
         this.damageEnemy(enemy, empDamage, true, '#ff2a85');
       }
 
-      if (this.isEvoActive('striker_singularity')) {
+      if (this.hasSp('sp_top_2')) {
         this.gravityWells.push({
-          x: Math.min(this.width * 0.66, this.playerX + 250),
-          y: this.groundY - 58,
-          life: 3.0,
+          x: Math.min(this.width * 0.68, this.homePlayerX + 230),
+          y: this.groundY - 52,
+          life: 3.2,
           tickTimer: 0.1,
-          damage: Math.max(8, Math.round(empDamage * 0.32))
+          damage: Math.max(6, Math.round(empDamage * 0.34))
         });
-        this.addFloatingText(this.playerX + 12, this.playerY - 42, 'SINGULARITY EMP!', '#ff2a85', 1.2);
+        this.addFloatingText(this.playerX, this.playerY - 42, 'SINGULARITY EMP!', '#ff2a85', 1.2);
       } else {
-        this.addFloatingText(this.playerX + 12, this.playerY - 40, 'EMP BLAST!', '#ff2a85', 1.2);
+        this.addFloatingText(this.playerX, this.playerY - 40, 'EMP BLAST!', '#ff2a85', 1.2);
       }
 
       this.shockwaves.push({
         x: this.playerX,
         y: this.playerY,
         radius: 16,
-        maxRadius: Math.max(this.width, this.height) * 0.95,
+        maxRadius: Math.max(this.width, this.height) * 0.9,
         color: '#ff2a85',
-        life: 0.45
+        life: 0.42
       });
     } else if (this.activeChar === 'phantom') {
       audio.emp();
       this.screenShake = 9;
       const exSlash = this.getStack('ex_phantom_slash');
-      const range = 340 + exSlash * 95;
+      const isDimension = this.hasSp('sp_top_2');
+      const range = isDimension ? this.width + 100 : 250 + exSlash * 80;
 
-      // Slice enemy bullets in range
+      // Clear enemy bullets in slash arc
       this.projectiles = this.projectiles.filter((p) => {
         if (p.fromPlayer) return true;
-        if (p.x >= this.playerX - 30 && p.x <= this.playerX + range) {
+        if (p.x <= this.playerX + range) {
           this.spawnBurst(p.x, p.y, '#ff2a85', 4);
           return false;
         }
         return true;
       });
 
+      const { mult: critMult } = this.calcCritStats();
+      const forceCrit = exSlash > 0 || isDimension || this.parryCritBuff > 0;
       const slashDmg = Math.round(
-        this.calcAttackDamage() * 4.0 * skillMult * (1 + exSlash * 0.65)
+        this.calcAttackDamage() *
+          3.8 *
+          skillMult *
+          (1 + exSlash * 0.7) *
+          (forceCrit ? critMult * 0.75 : 1)
       );
-      let triggerReset = false;
 
       for (const e of [...this.enemies]) {
-        if (e.x >= this.playerX - 30 && e.x <= this.playerX + range) {
-          const prevHp = e.hp;
+        if (e.x <= this.playerX + range) {
+          if (isDimension) {
+            this.interruptAndStunEnemy(e, 1.4);
+          }
           this.arcs.push({
-            x1: this.playerX + 15,
-            y1: this.playerY - 8,
+            x1: this.playerX + 10,
+            y1: this.playerY - 10,
             x2: e.x,
             y2: e.y,
             color: '#ff2a85',
-            life: 0.22
+            life: 0.24
           });
           this.damageEnemy(e, slashDmg, true, '#ff2a85');
-          if (e.isBoss || e.isElite || e.hp <= 0 || prevHp <= slashDmg) {
-            triggerReset = true;
-          }
         }
       }
 
-      if (triggerReset && this.isEvoActive('phantom_reset')) {
-        this.skillACd *= 0.6;
-        this.dashCd *= 0.6;
-        this.addFloatingText(this.playerX, this.playerY - 54, 'SHADOW RESET!', '#00f0ff', 1.1);
+      this.shockwaves.push({
+        x: this.playerX + 60,
+        y: this.playerY - 8,
+        radius: 18,
+        maxRadius: isDimension ? this.width * 0.85 : 195,
+        color: '#ff2a85',
+        life: 0.32
+      });
+      this.addFloatingText(
+        this.playerX + 12,
+        this.playerY - 42,
+        isDimension ? 'DIMENSION SLASH!!' : 'VOID SLASH!',
+        '#ff2a85',
+        1.2
+      );
+    } else if (this.activeChar === 'architect') {
+      // TITAN: SHOCK SLAM
+      audio.emp();
+      this.screenShake = 12;
+      const exSlam = this.getStack('ex_titan_slam');
+      const isQuake = this.hasSp('sp_top_2');
+      const range = isQuake ? this.width + 100 : 290;
+      const stunDur = (isQuake ? 2.2 : 1.35) + exSlam * 0.4;
+
+      if (exSlam > 0) {
+        this.grantHealingOrShield(Math.round(this.maxHp * 0.1 * exSlam), true);
+      }
+
+      const slamDmg = Math.round(
+        this.calcAttackDamage() * 3.4 * skillMult * (1 + exSlam * 0.8)
+      );
+
+      for (const e of [...this.enemies]) {
+        if (e.x <= this.playerX + range) {
+          if (!e.isBoss || isQuake) {
+            this.interruptAndStunEnemy(e, stunDur);
+          }
+          if (!e.isBoss) {
+            e.x = Math.min(this.width - 45, e.x + 36);
+          }
+          this.damageEnemy(e, slamDmg, true, '#ffd43b');
+        }
       }
 
       this.shockwaves.push({
-        x: this.playerX + 80,
-        y: this.playerY - 10,
-        radius: 18,
-        maxRadius: 190 + exSlash * 35,
-        color: '#ff2a85',
-        life: 0.3
+        x: this.playerX + 36,
+        y: this.groundY - 12,
+        radius: 16,
+        maxRadius: isQuake ? this.width * 0.9 : 260,
+        color: '#ffd43b',
+        life: 0.38
       });
-      this.addFloatingText(this.playerX + 14, this.playerY - 40, 'VOID SLASH!', '#ff2a85', 1.2);
-    } else if (this.activeChar === 'architect') {
-      audio.overdrive();
-      const exTurret = this.getStack('ex_architect_turret');
-      const tacLv = getBranchLevel(this.getTree(), 'tactical');
-      const dur = 8.5 + exTurret * 3.5 + (tacLv >= 150 ? 1.5 : 0);
-      const isTwin = this.isEvoActive('architect_vulcan');
-
-      this.turrets.push({
-        x: this.playerX + 54,
-        y: this.groundY - 26,
-        life: dur,
-        maxLife: dur,
-        fireTimer: 0.1,
-        twin: isTwin
-      });
-      if (isTwin) {
-        this.turrets.push({
-          x: this.playerX + 42,
-          y: this.groundY - 72,
-          life: dur,
-          maxLife: dur,
-          fireTimer: 0.16,
-          twin: true
-        });
-      }
-      // Cap active turrets to avoid clutter
-      while (this.turrets.length > 4) {
-        this.turrets.shift();
-      }
-      this.spawnBurst(this.playerX + 54, this.groundY - 26, '#ffd43b', 12);
       this.addFloatingText(
-        this.playerX + 24,
-        this.playerY - 40,
-        isTwin ? 'TWIN VULCAN!' : 'TURRET DEPLOY!',
+        this.playerX + 16,
+        this.playerY - 42,
+        isQuake ? 'EARTHSHAKER SLAM!!' : 'SHOCK SLAM!',
         '#ffd43b',
-        1.15
+        1.2
       );
     }
 
     this.emitHud();
   }
 
-  // Backward-compatible aliases
-  public triggerEmp(): void {
-    this.triggerSkillA();
-  }
+  // Skill 2: OVERDRIVE (Striker) / BLADE STORM (Phantom) / NANO REPAIR (Titan)
+  public triggerSkill2(): void {
+    if (this.mode !== 'playing' || this.skill2Cd > 0) return;
 
-  public triggerOverdrive(): void {
-    this.triggerSkillB();
-  }
-
-  // Skill B (OVERDRIVE / BLADE STORM / AEGIS MATRIX)
-  public triggerSkillB(): void {
-    if (this.mode !== 'playing' || this.skillBCd > 0) return;
-
-    this.skillBCd = this.getSkillBMaxCd();
-    this.applyTacticalMilestonesOnCast();
-
-    const tacLv = getBranchLevel(this.getTree(), 'tactical');
-    const milestoneDur = tacLv >= 150 ? 1.5 : 0;
+    this.skill2Cd = this.getSkill2MaxCd();
+    this.applySkillCastBonuses();
 
     if (this.activeChar === 'striker') {
       const exDrive = this.getStack('ex_striker_drive');
-      this.skillBActive = 5.2 + this.getStack('emp_boost') * 0.5 + exDrive * 2.5 + milestoneDur;
-      if (this.isEvoActive('striker_berserk')) {
-        const selfCost = Math.floor(this.hp * 0.12);
-        this.hp = Math.max(1, this.hp - selfCost);
+      this.skill2Active = 5.2 + exDrive * 2.5;
+      if (this.hasSp('sp_mid_2')) {
+        const cost = Math.floor(this.hp * 0.1);
+        this.hp = Math.max(1, this.hp - cost);
         this.berserkMissileTimer = 0.1;
-        this.addFloatingText(this.playerX + 12, this.playerY - 42, 'BERSERK DRIVE!!', '#ff3b5c', 1.25);
+        this.addFloatingText(this.playerX, this.playerY - 42, 'BERSERK DRIVE!!', '#ff3b5c', 1.25);
       } else {
-        this.addFloatingText(this.playerX + 12, this.playerY - 40, 'OVERDRIVE!!', '#39ff14', 1.2);
+        this.addFloatingText(this.playerX, this.playerY - 40, 'OVERDRIVE!!', '#39ff14', 1.2);
       }
       audio.overdrive();
       this.shockwaves.push({
@@ -676,87 +662,233 @@ export class GameEngine {
         radius: 12,
         maxRadius: 115,
         color: '#39ff14',
-        life: 0.32
+        life: 0.3
       });
     } else if (this.activeChar === 'phantom') {
-      const exStorm = this.getStack('ex_phantom_storm');
-      this.skillBActive = 6.0 + exStorm * 2.5 + milestoneDur;
+      this.skill2Active = 5.8;
       this.bladeStormTickTimer = 0.05;
       audio.overdrive();
       this.shockwaves.push({
         x: this.playerX,
         y: this.playerY,
         radius: 14,
-        maxRadius: 125,
+        maxRadius: 120,
         color: '#ff2a85',
-        life: 0.32
+        life: 0.3
       });
-      this.addFloatingText(this.playerX + 12, this.playerY - 40, 'BLADE STORM!!', '#ff2a85', 1.2);
+      this.addFloatingText(this.playerX, this.playerY - 40, 'BLADE STORM!!', '#ff2a85', 1.2);
     } else if (this.activeChar === 'architect') {
-      const exAegis = this.getStack('ex_architect_aegis');
-      const shieldMult = (0.38 + this.calcSkillPowerMultiplier() * 0.08) * (1 + exAegis * 0.6);
-      const gain = Math.round(this.maxHp * shieldMult);
-      this.shield = Math.min(this.maxHp * 1.5, this.shield + gain);
-      this.skillBActive = 5.5 + milestoneDur;
-
-      // Clear nearby enemy projectiles & optionally reflect them
-      let cleared = 0;
-      this.projectiles = this.projectiles.filter((p) => {
-        if (p.fromPlayer) return true;
-        if (Math.hypot(p.x - this.playerX, p.y - this.playerY) < 280) {
-          cleared += 1;
-          this.spawnBurst(p.x, p.y, '#39ff14', 4);
-          return false;
-        }
-        return true;
-      });
-
-      if (this.isEvoActive('architect_reflector') && cleared > 0) {
-        const shots = Math.min(10, cleared + 2);
-        for (let i = 0; i < shots; i++) {
-          this.spawnHomingMissile(
-            this.playerX + 12,
-            this.playerY - 12 - i * 3,
-            Math.round(this.calcAttackDamage() * 2.2 * this.calcSkillPowerMultiplier()),
-            '#39ff14'
-          );
-        }
-      }
-
-      audio.overdrive();
+      // TITAN: NANO REPAIR (Instant heal + 4s HoT)
+      const isMedic = this.hasSp('sp_mid_1');
+      const pct = isMedic ? 0.5 : 0.35;
+      const healAmount = Math.round(this.maxHp * pct * (1 + (this.calcSkillPowerMultiplier() - 1) * 0.25));
+      this.grantHealingOrShield(healAmount, false);
+      this.skill2Active = 4.0;
+      this.repairHoTTimer = 0.5;
+      audio.levelUp();
       this.shockwaves.push({
         x: this.playerX,
         y: this.playerY,
-        radius: 14,
-        maxRadius: 190,
+        radius: 12,
+        maxRadius: 110,
         color: '#39ff14',
-        life: 0.35
+        life: 0.32
       });
-      this.addFloatingText(this.playerX + 12, this.playerY - 40, `AEGIS +${gain}!`, '#39ff14', 1.2);
+      this.addFloatingText(this.playerX, this.playerY - 42, `REPAIR +${healAmount}!`, '#39ff14', 1.25);
     }
 
     this.emitHud();
   }
 
-  private applyTacticalMilestonesOnCast(): void {
-    const tacLv = getBranchLevel(this.getTree(), 'tactical');
-    if (tacLv >= 75) {
-      const bonusShield = Math.round(this.maxHp * 0.1);
-      this.shield = Math.min(this.maxHp * 1.5, this.shield + bonusShield);
-    }
-    if (tacLv >= 300) {
-      this.projectiles = this.projectiles.filter((p) => {
-        if (p.fromPlayer) return true;
-        if (Math.hypot(p.x - this.playerX, p.y - this.playerY) < 170) {
-          this.spawnBurst(p.x, p.y, '#00f0ff', 3);
-          return false;
+  // Skill 3: EVADE (Striker) / PARRY (Phantom) / IRON GUARD (Titan)
+  public triggerSkill3(): void {
+    if (this.mode !== 'playing' || this.skill3Cd > 0) return;
+
+    this.skill3Cd = this.getSkill3MaxCd();
+    this.applySkillCastBonuses();
+
+    if (this.activeChar === 'striker') {
+      // EVADE SKILL
+      this.evadeTimer = this.hasSp('sp_bot_2') ? 0.68 : 0.46;
+
+      if (this.hasSp('sp_bot_1')) {
+        this.grantHealingOrShield(Math.round(this.maxHp * 0.12), true);
+      }
+
+      const nearThreat = this.isThreatImminent();
+      if (nearThreat) {
+        this.overclockBuff = 3.8;
+        this.skill3Cd = Math.max(0.4, this.skill3Cd * 0.52);
+        this.slowMoTimer = 0.14;
+        audio.justDodge();
+        this.addFloatingText(this.playerX + 10, this.playerY - 38, 'JUST EVADE!!', '#ffd43b', 1.25);
+        this.shockwaves.push({
+          x: this.playerX,
+          y: this.playerY,
+          radius: 12,
+          maxRadius: 110,
+          color: '#ffd43b',
+          life: 0.3
+        });
+
+        if (this.hasSp('sp_mid_1')) {
+          const boltDmg = Math.round(this.calcAttackDamage() * 2.4);
+          for (const e of [...this.enemies]) {
+            this.arcs.push({
+              x1: this.playerX,
+              y1: this.playerY - 12,
+              x2: e.x,
+              y2: e.y,
+              color: '#ffd43b',
+              life: 0.2
+            });
+            this.damageEnemy(e, boltDmg, true, '#ffd43b');
+          }
         }
-        return true;
+      } else {
+        audio.dash();
+        this.addFloatingText(this.playerX, this.playerY - 28, 'EVADE!', '#00f0ff', 1.0);
+      }
+      this.spawnBurst(this.playerX - 8, this.playerY, '#00f0ff', 10);
+    } else if (this.activeChar === 'phantom') {
+      // PARRY STANCE SKILL
+      this.parryTimer = this.hasSp('sp_mid_1') ? 0.72 : 0.54;
+      audio.dash();
+      this.addFloatingText(this.playerX, this.playerY - 32, 'PARRY STANCE!', '#00f0ff', 1.05);
+    } else if (this.activeChar === 'architect') {
+      // TITAN: IRON GUARD (Damage Cut + Reflect, No Dodge)
+      const exGuard = this.getStack('ex_titan_guard');
+      this.guardTimer = 3.8 + exGuard * 1.5;
+      this.grantHealingOrShield(Math.round(this.maxHp * 0.15), true);
+      audio.overdrive();
+      this.shockwaves.push({
+        x: this.playerX,
+        y: this.playerY,
+        radius: 14,
+        maxRadius: 95,
+        color: '#ffd43b',
+        life: 0.28
       });
+      this.addFloatingText(this.playerX, this.playerY - 38, 'IRON GUARD 75%!', '#ffd43b', 1.15);
     }
-    if (tacLv >= 500) {
-      const heal = Math.round(this.maxHp * 0.08);
-      this.hp = Math.min(this.maxHp, this.hp + heal);
+
+    this.emitHud();
+  }
+
+  private isThreatImminent(): boolean {
+    for (const p of this.projectiles) {
+      if (!p.fromPlayer && Math.hypot(p.x - this.playerX, p.y - this.playerY) < 82) {
+        return true;
+      }
+    }
+    for (const b of this.mortarBombs) {
+      if (b.progress > 0.65 && Math.abs(b.targetX - this.playerX) < b.radius + 28) {
+        return true;
+      }
+    }
+    for (const e of this.enemies) {
+      if (
+        (e.attackState === 'telegraph' && e.stateTimer < 0.35) ||
+        e.attackState === 'executing'
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private executeParryCounter(): void {
+    this.parryTimer = 0;
+    this.hitInvuln = 0.65;
+    this.slowMoTimer = 0.18;
+    this.screenShake = 11;
+    audio.justDodge();
+
+    const exParry = this.getStack('ex_phantom_parry');
+    if (exParry > 0) {
+      this.grantHealingOrShield(Math.round(this.maxHp * 0.12 * exParry), false);
+    }
+
+    if (this.hasSp('sp_mid_2')) {
+      this.skill3Cd = 0;
+      this.skill1Cd = 0;
+      this.parryCritBuff = 3.2;
+    } else {
+      this.skill3Cd = Math.max(0.35, this.skill3Cd * 0.22);
+    }
+
+    // Clear nearby enemy projectiles
+    this.projectiles = this.projectiles.filter((p) => {
+      if (p.fromPlayer) return true;
+      if (Math.hypot(p.x - this.playerX, p.y - this.playerY) < 210) {
+        this.spawnBurst(p.x, p.y, '#ffd43b', 4);
+        return false;
+      }
+      return true;
+    });
+
+    let mult = 5.2 * this.calcSkillPowerMultiplier() * (1 + exParry * 0.85);
+    if (this.hasSp('sp_mid_1')) mult *= 1.7;
+    const counterDmg = Math.round(this.calcAttackDamage() * mult);
+
+    for (const e of [...this.enemies]) {
+      if (e.x <= this.playerX + 280) {
+        if (!e.isBoss) {
+          this.interruptAndStunEnemy(e, 1.2);
+        }
+        this.arcs.push({
+          x1: this.playerX,
+          y1: this.playerY - 8,
+          x2: e.x,
+          y2: e.y,
+          color: '#ffd43b',
+          life: 0.25
+        });
+        this.damageEnemy(e, counterDmg, true, '#ffd43b');
+      }
+    }
+
+    this.shockwaves.push({
+      x: this.playerX + 20,
+      y: this.playerY - 6,
+      radius: 14,
+      maxRadius: 210,
+      color: '#ffd43b',
+      life: 0.34
+    });
+    this.addFloatingText(this.playerX + 18, this.playerY - 48, 'PARRY COUNTER!!', '#ffd43b', 1.35);
+    this.emitHud();
+  }
+
+  private interruptAndStunEnemy(e: Enemy, duration: number): void {
+    e.stunTimer = Math.max(e.stunTimer, duration);
+    if (e.attackState === 'telegraph' || e.attackState === 'executing') {
+      e.attackState = 'recover';
+      e.stateTimer = 0.8;
+    }
+  }
+
+  private grantHealingOrShield(amount: number, asDirectShield: boolean): void {
+    if (amount <= 0) return;
+    if (asDirectShield) {
+      this.shield = Math.min(this.maxHp * 1.5, this.shield + amount);
+      return;
+    }
+    const missing = this.maxHp - this.hp;
+    if (amount <= missing) {
+      this.hp += amount;
+    } else {
+      this.hp = this.maxHp;
+      const overflow = amount - missing;
+      if (this.activeChar === 'architect' && this.hasSp('sp_mid_2') && overflow > 0) {
+        this.shield = Math.min(this.maxHp * 1.5, this.shield + overflow);
+      }
+    }
+  }
+
+  private applySkillCastBonuses(): void {
+    if (this.getNodeLv('skl_2') >= 75) {
+      this.grantHealingOrShield(Math.round(this.maxHp * 0.08), true);
     }
   }
 
@@ -803,12 +935,12 @@ export class GameEngine {
       const prevMax = this.maxHp;
       this.maxHp = this.calcMaxHp();
       const diff = Math.max(0, this.maxHp - prevMax);
-      this.hp = Math.min(this.maxHp, this.hp + diff + Math.floor(this.maxHp * 0.35));
+      this.grantHealingOrShield(diff + Math.floor(this.maxHp * 0.35), false);
       this.addFloatingText(this.playerX, this.playerY - 34, 'REPAIRED!', '#39ff14', 1.2);
     } else if (id === 'boss_guardian_heart') {
       this.maxHp = this.calcMaxHp();
       this.hp = this.maxHp;
-      this.shield = Math.min(this.maxHp, this.shield + Math.round(this.maxHp * 0.3));
+      this.grantHealingOrShield(Math.round(this.maxHp * 0.3), true);
       this.addFloatingText(this.playerX, this.playerY - 36, 'GUARDIAN HEART!', '#ffd43b', 1.25);
     }
 
@@ -830,7 +962,7 @@ export class GameEngine {
 
     if (id === 'safe') {
       const heal = Math.floor(this.maxHp * 0.5);
-      this.hp = Math.min(this.maxHp, this.hp + heal);
+      this.grantHealingOrShield(heal, false);
       this.addFloatingText(this.playerX, this.playerY - 36, `+${heal} HP`, '#39ff14', 1.2);
       this.showBanner('ROUTE // SAFE SECTOR');
     } else if (id === 'elite') {
@@ -845,174 +977,205 @@ export class GameEngine {
     this.emitHud();
   }
 
-  // === STAT CALCULATIONS (Character + 500-Lv Tree + Milestones + Evolutions + Protocols) ===
+  // === STAT CALCULATIONS (Right Credit Tree + Left Special Tree + Protocols) ===
   private getStack(id: ProtocolId): number {
     return this.protocolStacks[id] ?? 0;
   }
 
   private calcMaxHp(): number {
     const charDef = getCharacterDef(this.activeChar);
-    const chassisLv = getBranchLevel(this.getTree(), 'chassis');
-    const flatBase = charDef.baseHp + this.save.upgrades.hull * 28 + chassisLv * 9;
-    let mult = 1 + chassisLv * 0.009;
-    if (chassisLv >= 25) mult *= 1.15;
-    if (chassisLv >= 500) mult *= 1.35;
-    mult *= 1 + this.getStack('repair') * 0.14;
+    const d1 = this.getNodeLv('def_1');
+    const d2 = this.getNodeLv('def_2');
+    const d3 = this.getNodeLv('def_3');
+
+    const flatBase =
+      charDef.baseHp + this.save.upgrades.hull * 28 + d1 * 12 + d2 * 18 + d3 * 26;
+    let mult = 1 + d1 * 0.008;
+    if (d1 >= 50) mult *= 1.15;
+    mult *= 1 + this.getStack('repair') * 0.15;
     mult *= 1 + this.getStack('boss_guardian_heart') * 0.35;
-    if (this.isEvoActive('phantom_assassin')) mult *= 0.75;
-    return Math.max(20, Math.round(flatBase * mult));
+
+    if (this.activeChar === 'phantom' && this.hasSp('sp_bot_2')) {
+      mult *= 0.8;
+    }
+    return Math.max(30, Math.round(flatBase * mult));
   }
 
   private calcAttackDamage(): number {
     const charDef = getCharacterDef(this.activeChar);
-    const weaponLv = getBranchLevel(this.getTree(), 'weapon');
-    const agilityLv = getBranchLevel(this.getTree(), 'agility');
+    const a1 = this.getNodeLv('atk_1');
+    const a2 = this.getNodeLv('atk_2');
+    const a3 = this.getNodeLv('atk_3');
 
-    const flat = charDef.baseAtk + this.save.upgrades.output * 5 + Math.floor(weaponLv * 0.45);
-    let mult = 1 + weaponLv * 0.014;
-    if (weaponLv >= 300) mult *= 1.2;
-    if (weaponLv >= 500) mult *= 1.35;
+    const flat = charDef.baseAtk + this.save.upgrades.output * 4 + Math.floor(a1 * 0.6);
+    let mult = 1 + a1 * 0.016 + a2 * 0.018 + a3 * 0.022;
+    if (a3 >= 1) mult *= 1.25;
+    if (a3 >= 250) mult *= 1.35;
 
     mult *= 1 + this.getStack('overclock') * 0.12;
     mult *= 1 + this.getStack('alien_core') * 0.25;
 
-    if (this.overclockBuff > 0) {
-      mult *= agilityLv >= 150 ? 1.75 : 1.5;
+    if (this.overclockBuff > 0) mult *= 1.55;
+
+    if (this.activeChar === 'striker' && this.skill2Active > 0) {
+      mult *= 1.25 + this.getStack('ex_striker_drive') * 0.35;
     }
-    if (this.activeChar === 'striker' && this.skillBActive > 0 && this.getStack('ex_striker_drive') > 0) {
-      mult *= 1 + this.getStack('ex_striker_drive') * 0.3;
+    if (this.activeChar === 'phantom' && this.hasSp('sp_bot_2')) {
+      mult *= 1.75;
     }
-    if (this.activeChar === 'phantom' && this.isEvoActive('phantom_crimson')) {
-      mult *= 1.3;
-    }
-    if (this.activeChar === 'architect' && this.shield > 0 && this.getStack('ex_architect_aegis') > 0) {
-      mult *= 1 + this.getStack('ex_architect_aegis') * 0.45;
+    if (this.activeChar === 'architect') {
+      if (this.guardTimer > 0 && this.getStack('ex_titan_guard') > 0) {
+        mult *= 1 + this.getStack('ex_titan_guard') * 0.45;
+      }
+      if (this.shield > 0 && this.hasSp('sp_mid_2')) {
+        mult *= 1.4;
+      }
+      if (this.hasSp('sp_bot_2') && this.hp > this.maxHp * 0.6) {
+        mult *= 1.35;
+      }
     }
 
     return flat * mult;
   }
 
   private calcCritStats(): { chance: number; mult: number } {
-    const weaponLv = getBranchLevel(this.getTree(), 'weapon');
-    let chance = this.activeChar === 'phantom' ? 0.16 : 0.08;
-    let mult = 1.75;
+    const a2 = this.getNodeLv('atk_2');
+    const a3 = this.getNodeLv('atk_3');
 
-    if (weaponLv >= 25) chance += 0.05;
-    if (weaponLv >= 150) {
-      chance += 0.1;
-      mult += 0.35;
-    }
+    let chance = this.activeChar === 'phantom' ? 0.15 : 0.07;
+    let mult = 1.7;
+
+    if (a2 >= 1) chance += 0.08;
+    mult += a2 * 0.004;
+    if (a3 >= 150) mult += 0.45;
 
     chance += this.getStack('crit') * 0.12;
     mult += this.getStack('crit') * 0.2;
     chance += this.getStack('vampiric') * 0.06;
     chance += this.getStack('boss_shatter_spine') * 0.15;
 
-    if (this.activeChar === 'striker' && this.skillBActive > 0 && this.isEvoActive('striker_berserk')) {
+    if (this.activeChar === 'striker' && this.skill2Active > 0 && this.hasSp('sp_mid_2')) {
       chance += 0.45;
     }
-    if (this.activeChar === 'phantom' && this.skillBActive > 0) {
-      chance += 0.32;
-    }
-    if (this.isEvoActive('phantom_assassin')) {
-      mult *= 1.85;
+    if (this.activeChar === 'phantom') {
+      if (this.skill2Active > 0) chance += 0.3;
+      if (this.parryCritBuff > 0) chance = 1.0;
     }
 
-    return { chance: Math.min(0.95, chance), mult };
+    return { chance: Math.min(1.0, chance), mult };
   }
 
   private calcSkillPowerMultiplier(): number {
-    const tacLv = getBranchLevel(this.getTree(), 'tactical');
-    let mult = 1 + tacLv * 0.016;
-    if (tacLv >= 150) mult *= 1.25;
-    if (tacLv >= 500) mult *= 1.5;
+    const s1 = this.getNodeLv('skl_1');
+    const s2 = this.getNodeLv('skl_2');
+    const s3 = this.getNodeLv('skl_3');
+
+    let mult = 1 + s1 * 0.015 + s2 * 0.018 + s3 * 0.021;
+    if (s3 >= 250) mult *= 1.45;
     mult *= 1 + this.getStack('emp_boost') * 0.28;
     mult *= 1 + this.getStack('boss_overload_core') * 0.35;
     return mult;
   }
 
   private calcSkillCooldownFactor(): number {
-    const tacLv = getBranchLevel(this.getTree(), 'tactical');
-    let factor = 1 - Math.min(0.45, tacLv * 0.0011);
-    if (tacLv >= 25) factor *= 0.92;
-    if (tacLv >= 300) factor *= 0.88;
-    factor *= Math.pow(0.84, this.getStack('emp_boost'));
+    const s2 = this.getNodeLv('skl_2');
+    const s3 = this.getNodeLv('skl_3');
+
+    let factor = 1 - Math.min(0.2, s2 * 0.0012);
+    if (s2 >= 1) factor *= 0.9;
+    if (s3 >= 150) factor *= 0.86;
+    factor *= Math.pow(0.85, this.getStack('emp_boost'));
     factor *= Math.pow(0.72, this.getStack('alien_core'));
-    return Math.max(0.22, factor);
+    return Math.max(0.24, factor);
   }
 
   private calcFireInterval(): number {
     const charDef = getCharacterDef(this.activeChar);
-    const agilityLv = getBranchLevel(this.getTree(), 'agility');
+    const s1 = this.getNodeLv('skl_1');
+    const s3 = this.getNodeLv('skl_3');
 
     let speedMult =
       1 +
-      this.save.upgrades.clock * 0.09 +
-      agilityLv * 0.0075 +
-      this.getStack('overclock') * 0.2 +
+      this.save.upgrades.clock * 0.08 +
+      s1 * 0.005 +
+      this.getStack('overclock') * 0.18 +
       this.getStack('boss_overload_core') * 0.25;
 
-    if (agilityLv >= 75) speedMult += 0.18;
-    if (agilityLv >= 500) speedMult *= 1.3;
+    if (s1 >= 50) speedMult += 0.12;
+    if (s3 >= 1) speedMult += 0.25;
 
-    if (this.activeChar === 'striker' && this.skillBActive > 0) {
-      speedMult *= 1.95;
+    if (this.activeChar === 'striker' && this.skill2Active > 0) {
+      speedMult *= 1.85;
+    }
+    if (this.activeChar === 'phantom' && this.skill2Active > 0) {
+      speedMult *= 1.4;
     }
     if (this.overclockBuff > 0) {
-      speedMult *= 1.35;
-    }
-    const inSiege = this.holdMode || this.enemies.some((e) => e.isBoss);
-    if (this.isEvoActive('architect_fortress') && inSiege) {
-      speedMult *= 1.45;
+      speedMult *= 1.3;
     }
 
-    return Math.max(0.06, charDef.baseFireInterval / speedMult);
+    return Math.max(0.07, charDef.baseFireInterval / speedMult);
   }
 
   private calcDamageReduction(fromEliteOrBoss = false): number {
-    const chassisLv = getBranchLevel(this.getTree(), 'chassis');
-    let red = Math.min(0.45, this.save.upgrades.firewall * 0.03);
-    if (chassisLv >= 25) red += 0.05;
-    if (chassisLv >= 75) red += 0.07;
-    if (fromEliteOrBoss && chassisLv >= 300) red += 0.16;
+    const d2 = this.getNodeLv('def_2');
+    const d3 = this.getNodeLv('def_3');
 
-    const inSiege = this.holdMode || this.enemies.some((e) => e.isBoss);
-    if (this.isEvoActive('architect_fortress') && inSiege) {
+    let red = Math.min(0.45, this.save.upgrades.firewall * 0.03) + Math.min(0.18, d2 * 0.001);
+    if (d2 >= 1) red += 0.08;
+    if (fromEliteOrBoss && d3 >= 1) red += 0.15;
+
+    if (this.activeChar === 'phantom' && this.hasSp('sp_bot_1')) {
       red += 0.2;
     }
+    if (this.activeChar === 'architect' && this.hasSp('sp_bot_2')) {
+      red += 0.22;
+    }
 
-    return Math.min(0.78, red);
+    let remain = Math.max(0.2, 1 - red);
+
+    // Titan Active Guard Skill (75% or 85% multiplicative damage cut!)
+    if (this.activeChar === 'architect' && this.guardTimer > 0) {
+      const guardCut = this.hasSp('sp_bot_2') ? 0.85 : 0.75;
+      remain *= 1 - guardCut;
+    }
+
+    return 1 - remain;
   }
 
   private calcMiningMultiplier(): number {
-    const chassisLv = getBranchLevel(this.getTree(), 'chassis');
-    let mult = 1 + this.save.upgrades.mining * 0.22 + chassisLv * 0.007;
-    if (chassisLv >= 75) mult += 0.2;
-    if (chassisLv >= 300) mult += 0.35;
+    const d1 = this.getNodeLv('def_1');
+    const d3 = this.getNodeLv('def_3');
+
+    let mult = 1 + this.save.upgrades.mining * 0.22 + d1 * 0.006 + d3 * 0.008;
+    if (d3 >= 1) mult += 0.35;
     mult *= 1 + this.getStack('boss_abyss_miner') * 0.55;
     return mult;
   }
 
-  private getDashMaxCd(): number {
-    const charDef = getCharacterDef(this.activeChar);
-    const agilityLv = getBranchLevel(this.getTree(), 'agility');
-    let cd = Math.max(0.7, charDef.baseDashCd - this.save.upgrades.phase * 0.1);
-    cd *= 1 - Math.min(0.42, agilityLv * 0.001);
-    if (agilityLv >= 500) cd *= 0.82;
-    cd *= Math.pow(0.86, this.getStack('energy_drink'));
-    cd *= Math.pow(0.72, this.getStack('alien_core'));
-    if (this.activeChar === 'phantom' && this.skillBActive > 0) cd *= 0.65;
-    return Math.max(0.45, cd);
+  private getSkill1MaxCd(): number {
+    const def = getCharacterDef(this.activeChar);
+    return Math.max(2.2, def.skill1Cd * this.calcSkillCooldownFactor());
   }
 
-  private getSkillAMaxCd(): number {
-    const base = this.activeChar === 'phantom' ? 7.5 : this.activeChar === 'architect' ? 11.5 : 10.5;
-    return Math.max(2.4, base * this.calcSkillCooldownFactor());
+  private getSkill2MaxCd(): number {
+    const def = getCharacterDef(this.activeChar);
+    let cd = def.skill2Cd * this.calcSkillCooldownFactor();
+    if (this.activeChar === 'architect' && this.hasSp('sp_mid_1')) {
+      cd *= 0.8;
+    }
+    return Math.max(2.8, cd);
   }
 
-  private getSkillBMaxCd(): number {
-    const base = this.activeChar === 'phantom' ? 12.5 : this.activeChar === 'architect' ? 13.0 : 13.5;
-    return Math.max(3.0, base * this.calcSkillCooldownFactor());
+  private getSkill3MaxCd(): number {
+    const def = getCharacterDef(this.activeChar);
+    let cd = def.skill3Cd * (1 - this.save.upgrades.phase * 0.03);
+    cd *= Math.pow(0.85, this.getStack('energy_drink'));
+    cd *= this.calcSkillCooldownFactor();
+    if (this.activeChar === 'striker' && this.hasSp('sp_bot_2')) {
+      cd *= 0.65;
+    }
+    return Math.max(0.65, cd);
   }
 
   private showBanner(text: string): void {
@@ -1020,92 +1183,120 @@ export class GameEngine {
     this.bannerTimer = 2.4;
   }
 
+  // === MAIN UPDATE LOOP ===
   private update(rawDt: number): void {
     this.elapsed += rawDt;
 
     if (this.mode !== 'playing') {
-      const idleSpeed = this.mode === 'levelup' || this.mode === 'boss_reward' ? 18 : 42;
+      const idleSpeed = this.mode === 'levelup' || this.mode === 'boss_reward' ? 14 : 36;
       this.scrollFar += idleSpeed * 0.3 * rawDt;
       this.scrollNear += idleSpeed * 0.7 * rawDt;
       this.scrollFloor += idleSpeed * 1.4 * rawDt;
       return;
     }
 
-    const timeScale = this.slowMoTimer > 0 ? 0.35 : 1.0;
+    const timeScale = this.slowMoTimer > 0 ? 0.32 : 1.0;
     if (this.slowMoTimer > 0) this.slowMoTimer = Math.max(0, this.slowMoTimer - rawDt);
     const dt = rawDt * timeScale;
 
-    if (this.dashTimer > 0) this.dashTimer = Math.max(0, this.dashTimer - dt);
-    if (this.dashCd > 0) this.dashCd = Math.max(0, this.dashCd - rawDt);
-    if (this.skillACd > 0) this.skillACd = Math.max(0, this.skillACd - rawDt);
-    if (this.skillBCd > 0) this.skillBCd = Math.max(0, this.skillBCd - rawDt);
-    if (this.skillBActive > 0) this.skillBActive = Math.max(0, this.skillBActive - rawDt);
+    // Timers
+    if (this.skill1Cd > 0) this.skill1Cd = Math.max(0, this.skill1Cd - rawDt);
+    if (this.skill2Cd > 0) this.skill2Cd = Math.max(0, this.skill2Cd - rawDt);
+    if (this.skill3Cd > 0) this.skill3Cd = Math.max(0, this.skill3Cd - rawDt);
+    if (this.skill2Active > 0) this.skill2Active = Math.max(0, this.skill2Active - rawDt);
+    if (this.evadeTimer > 0) this.evadeTimer = Math.max(0, this.evadeTimer - dt);
+    if (this.parryTimer > 0) this.parryTimer = Math.max(0, this.parryTimer - rawDt);
+    if (this.parryCritBuff > 0) this.parryCritBuff = Math.max(0, this.parryCritBuff - rawDt);
+    if (this.guardTimer > 0) this.guardTimer = Math.max(0, this.guardTimer - rawDt);
     if (this.overclockBuff > 0) this.overclockBuff = Math.max(0, this.overclockBuff - rawDt);
     if (this.hitInvuln > 0) this.hitInvuln = Math.max(0, this.hitInvuln - dt);
     if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - rawDt * 28);
     if (this.bannerTimer > 0) this.bannerTimer = Math.max(0, this.bannerTimer - rawDt);
 
-    // Passive HP Regen (Chassis Lv150+) & Boss Guardian Heart shield regen
-    const chassisLv = getBranchLevel(this.getTree(), 'chassis');
+    // Passive Regen & Titan Repair HoT
+    const def2Lv = this.getNodeLv('def_2');
     const guardianStacks = this.getStack('boss_guardian_heart');
-    if (chassisLv >= 150 || guardianStacks > 0) {
+    if (def2Lv >= 75 || guardianStacks > 0) {
       this.regenAccum += dt;
       if (this.regenAccum >= 0.5) {
         this.regenAccum = 0;
-        if (chassisLv >= 150 && this.hp < this.maxHp) {
-          this.hp = Math.min(this.maxHp, this.hp + Math.max(1, Math.round(this.maxHp * 0.005)));
+        if (def2Lv >= 75 && this.hp < this.maxHp) {
+          this.grantHealingOrShield(Math.max(1, Math.round(this.maxHp * 0.006)), false);
         }
         if (guardianStacks > 0 && this.shield < this.maxHp * 0.5) {
-          this.shield = Math.min(
-            this.maxHp * 0.5,
-            this.shield + Math.max(1, Math.round(this.maxHp * 0.015 * guardianStacks))
+          this.grantHealingOrShield(
+            Math.max(1, Math.round(this.maxHp * 0.015 * guardianStacks)),
+            true
           );
         }
       }
     }
+    if (this.activeChar === 'architect' && this.skill2Active > 0) {
+      this.repairHoTTimer -= dt;
+      if (this.repairHoTTimer <= 0) {
+        this.repairHoTTimer = 0.5;
+        this.grantHealingOrShield(Math.max(2, Math.round(this.maxHp * 0.03)), false);
+      }
+    }
 
+    const inEncounter = this.enemies.length > 0;
     const activeBoss = this.enemies.find((e) => e.isBoss);
-    const inCombat = this.enemies.length > 0;
-    const drinkMult = 1 + this.getStack('energy_drink') * 0.06;
-    const fortressSlow = this.isEvoActive('architect_fortress') ? 0.85 : 1.0;
-    const dashSpeedMult = (this.dashTimer > 0 ? 1.85 : 1.0) * drinkMult * fortressSlow;
 
+    // Threat builds up during HOLD farming
     if (this.holdMode && !activeBoss) {
-      this.threatLevel = Math.min(5, this.threatLevel + dt * 0.14);
+      this.threatLevel = Math.min(5, this.threatLevel + dt * 0.12);
+    } else if (!inEncounter) {
+      this.threatLevel = Math.max(0, this.threatLevel - dt * 0.2);
+    }
+
+    // === ENCOUNTER STOP-AND-FIGHT PROGRESSION ===
+    // Do NOT advance depth until all current enemies are defeated!
+    if (!inEncounter) {
+      // Smoothly return melee character to home stance when marching
+      this.playerX += (this.homePlayerX - this.playerX) * Math.min(1, dt * 10);
+
+      if (!this.holdMode) {
+        const marchScroll = 185 * (this.evadeTimer > 0 ? 1.6 : 1.0);
+        this.scrollFar += marchScroll * 0.18 * dt;
+        this.scrollNear += marchScroll * 0.45 * dt;
+        this.scrollFloor += marchScroll * 1.1 * dt;
+
+        const depthRate = 24.0;
+        this.depth += depthRate * dt;
+
+        const biome = getBiomeForDepth(this.depth);
+        if (biome.id !== this.lastBiomeId) {
+          this.lastBiomeId = biome.id;
+          this.showBanner(`ENTERING ${biome.name}`);
+        }
+
+        if (this.depth >= this.nextBossDepth) {
+          this.depth = this.nextBossDepth;
+          this.spawnBoss();
+        } else if (this.depth >= this.nextWaveDepth) {
+          this.spawnEncounterWave();
+          this.nextWaveDepth = this.depth + 55 + Math.random() * 25;
+        }
+      } else {
+        // In HOLD mode, spawn waves continuously in place
+        this.holdWaveCooldown -= dt;
+        if (this.holdWaveCooldown <= 0) {
+          this.spawnEncounterWave();
+          this.holdWaveCooldown = 0.8;
+        }
+      }
     } else {
-      this.threatLevel = Math.max(0, this.threatLevel - dt * 0.18);
+      // Engaged in combat: halt forward scrolling & position melee character!
+      this.updatePlayerCombatPosition(dt);
     }
 
-    const baseScroll = activeBoss ? 95 : this.holdMode ? 75 : inCombat ? 115 : 185;
-    const scrollSpeed = baseScroll * dashSpeedMult;
-
-    this.scrollFar += scrollSpeed * 0.18 * dt;
-    this.scrollNear += scrollSpeed * 0.45 * dt;
-    this.scrollFloor += scrollSpeed * 1.1 * dt;
-
-    if (!activeBoss && !this.holdMode) {
-      const combatSlow = inCombat ? 0.44 : 1.0;
-      const depthRate = (12.0 + Math.min(6, this.depth * 0.002)) * combatSlow * dashSpeedMult;
-      this.depth += depthRate * dt;
-
-      const biome = getBiomeForDepth(this.depth);
-      if (biome.id !== this.lastBiomeId) {
-        this.lastBiomeId = biome.id;
-        this.showBanner(`ENTERING ${biome.name}`);
-      }
-
-      if (this.depth >= this.nextBossDepth) {
-        this.spawnBoss();
-      }
-    }
-
-    if (this.dashTimer > 0 && Math.random() < 0.65) {
+    if (this.evadeTimer > 0 && Math.random() < 0.6) {
       this.afterimages.push({ x: this.playerX, y: this.playerY, life: 0.2 });
     }
 
-    // Auto-fire primary weapon
+    // Auto-fire primary attack
     this.fireTimer -= dt;
-    if (this.fireTimer <= 0 && this.enemies.length > 0) {
+    if (this.fireTimer <= 0 && inEncounter) {
       this.firePlayerWeapon();
       this.fireTimer = this.calcFireInterval();
     }
@@ -1113,37 +1304,35 @@ export class GameEngine {
     // Striker Berserk Overdrive auto-missiles
     if (
       this.activeChar === 'striker' &&
-      this.skillBActive > 0 &&
-      this.isEvoActive('striker_berserk') &&
-      this.enemies.length > 0
+      this.skill2Active > 0 &&
+      this.hasSp('sp_mid_2') &&
+      inEncounter
     ) {
       this.berserkMissileTimer -= dt;
       if (this.berserkMissileTimer <= 0) {
-        this.berserkMissileTimer = 0.36;
+        this.berserkMissileTimer = 0.38;
         this.spawnHomingMissile(
           this.playerX + 10,
           this.playerY - 18,
-          Math.round(this.calcAttackDamage() * 1.7),
+          Math.round(this.calcAttackDamage() * 1.65),
           '#ff3b5c'
         );
       }
     }
 
-    // Phantom Blade Storm active orbital damage
-    if (this.activeChar === 'phantom' && this.skillBActive > 0) {
+    // Phantom Blade Storm
+    if (this.activeChar === 'phantom' && this.skill2Active > 0) {
       this.updateBladeStorm(dt);
     }
 
     // Rare Protocol: Unstable Tesla Coil
     const teslaStacks = this.getStack('tesla_coil');
-    if (teslaStacks > 0 && this.enemies.length > 0) {
+    if (teslaStacks > 0 && inEncounter) {
       this.teslaTimer -= dt;
       if (this.teslaTimer <= 0) {
-        this.teslaTimer = 0.58;
-        const targets = this.enemies
-          .filter((e) => Math.hypot(e.x - this.playerX, e.y - this.playerY) < 280)
-          .slice(0, 1 + teslaStacks);
-        const dmg = Math.round(this.calcAttackDamage() * (1.1 + teslaStacks * 0.55));
+        this.teslaTimer = 0.6;
+        const targets = this.enemies.slice(0, 1 + teslaStacks);
+        const dmg = Math.round(this.calcAttackDamage() * (1.05 + teslaStacks * 0.55));
         for (const t of targets) {
           this.arcs.push({
             x1: this.playerX,
@@ -1160,7 +1349,7 @@ export class GameEngine {
 
     // Ally bit drones
     const droneCount = this.getStack('drone');
-    if (droneCount > 0 && this.enemies.length > 0) {
+    if (droneCount > 0 && inEncounter) {
       this.droneFireTimer -= dt;
       if (this.droneFireTimer <= 0) {
         this.fireAllyDrones(droneCount);
@@ -1168,28 +1357,9 @@ export class GameEngine {
       }
     }
 
-    // Ally turrets & gravity wells
-    this.updateTurrets(dt);
     this.updateGravityWells(dt);
-
-    // Spawn regular enemies
-    this.spawnTimer -= dt;
-    if (this.spawnTimer <= 0) {
-      if (!activeBoss) {
-        this.spawnRegularEnemy();
-        const routeFreq = this.activeRoute === 'overclock' ? 0.82 : 1.0;
-        const holdFreq = this.holdMode ? 0.85 : 1.0;
-        const minInterval = Math.max(0.42, (1.32 - this.depth * 0.00025) * routeFreq * holdFreq);
-        this.spawnTimer = minInterval + Math.random() * 0.42;
-      } else {
-        if (this.enemies.length < 3) {
-          this.spawnRegularEnemy(true);
-        }
-        this.spawnTimer = 3.2;
-      }
-    }
-
     this.updateEnemies(dt);
+    this.updateMortarBombs(dt);
     this.updateProjectiles(dt);
     this.updateEffects(dt);
 
@@ -1200,11 +1370,579 @@ export class GameEngine {
     }
   }
 
-  private updateBladeStorm(dt: number): void {
-    const exStorm = this.getStack('ex_phantom_storm');
-    const radius = 64 + exStorm * 16;
+  private updatePlayerCombatPosition(dt: number): void {
+    if (this.activeChar !== 'phantom') {
+      this.playerX += (this.homePlayerX - this.playerX) * Math.min(1, dt * 10);
+      return;
+    }
 
-    if (exStorm > 0) {
+    // Melee character automatically closes into melee duel range of frontmost enemy!
+    let frontEnemy: Enemy | null = null;
+    let minX = Infinity;
+    for (const e of this.enemies) {
+      const refX = e.attackState === 'executing' ? e.homeX : e.x;
+      if (refX < minX) {
+        minX = refX;
+        frontEnemy = e;
+      }
+    }
+    if (!frontEnemy) return;
+
+    const meleeReach = this.hasSp('sp_top_1') ? 66 : 50;
+    const desiredX = Math.max(
+      this.homePlayerX,
+      Math.min(this.width * 0.62, frontEnemy.homeX - meleeReach)
+    );
+    const diff = desiredX - this.playerX;
+    if (Math.abs(diff) > 3) {
+      this.playerX += diff * Math.min(1, dt * 9);
+    }
+  }
+
+  // === WAVE SPAWNING & POWER-GATE SCALING ===
+  private spawnEncounterWave(): void {
+    const d = this.depth;
+    const waveSize = d < 180 ? 2 : d < 650 ? 3 : 3 + (Math.random() < 0.45 ? 1 : 0);
+
+    // Frontline & Backline slots so enemies arrange cleanly on screen
+    const minFront = Math.max(this.homePlayerX + 135, this.width * 0.44);
+    const maxBack = Math.max(minFront + 120, this.width - 58);
+
+    for (let i = 0; i < waveSize; i++) {
+      const ratio = waveSize === 1 ? 0.5 : i / (waveSize - 1);
+      const slotX = minFront + ratio * (maxBack - minFront) + (Math.random() - 0.5) * 20;
+      const isFrontSlot = i === 0;
+      this.spawnWaveEnemy(slotX, isFrontSlot, i * 0.45);
+    }
+  }
+
+  private spawnWaveEnemy(homeX: number, isFrontSlot: boolean, initialDelay: number): void {
+    const d = this.depth;
+    const threatMult = 1 + this.threatLevel * 0.16;
+    const routeHpMult = this.activeRoute === 'overclock' ? 1.25 : 1.0;
+    const routeDmgMult = this.activeRoute === 'safe' ? 0.88 : 1.0;
+
+    // Power-gate scaling: requires steady skill tree upgrades to break deeper layers!
+    const hpScale =
+      (1 + d / 210 + Math.pow(d / 620, 1.55)) * threatMult * routeHpMult;
+    const dmgScale =
+      (1 + d / 340 + Math.pow(d / 900, 1.35)) * threatMult * routeDmgMult;
+
+    const eliteChance = Math.min(
+      0.65,
+      (d > 100 ? 0.11 : 0.04) +
+        this.threatLevel * 0.09 +
+        (this.activeRoute === 'elite' ? 0.18 : 0)
+    );
+    const isElite = Math.random() < eliteChance;
+
+    let kind: EnemyKind = 'drone';
+    const roll = Math.random();
+    if (isFrontSlot) {
+      kind = d > 160 && roll < 0.45 ? 'shielder' : 'rusher';
+    } else {
+      kind = d > 80 && roll < 0.52 ? 'turret' : 'drone';
+    }
+
+    let y = this.groundY - 20;
+    let width = 34;
+    let height = 30;
+    let hp = 48 * hpScale;
+    let damage = 13 * dmgScale;
+    let expValue = 12;
+    let bitValue = 4;
+
+    if (kind === 'rusher') {
+      y = this.groundY - 19;
+      hp = 46 * hpScale;
+      damage = 16 * dmgScale;
+      expValue = 13;
+      bitValue = 4;
+    } else if (kind === 'shielder') {
+      y = this.groundY - 24;
+      width = 42;
+      height = 38;
+      hp = 82 * hpScale;
+      damage = 15 * dmgScale;
+      expValue = 20;
+      bitValue = 7;
+    } else if (kind === 'drone') {
+      y = this.groundY - 68 - Math.random() * Math.min(85, this.height * 0.22);
+      hp = 42 * hpScale;
+      damage = 14 * dmgScale;
+      expValue = 13;
+      bitValue = 4;
+    } else if (kind === 'turret') {
+      y = this.groundY - 22;
+      width = 38;
+      height = 34;
+      hp = 56 * hpScale;
+      damage = 16 * dmgScale;
+      expValue = 16;
+      bitValue = 6;
+    }
+
+    if (isElite) {
+      width = Math.round(width * 1.25);
+      height = Math.round(height * 1.25);
+      hp *= 2.3;
+      damage *= 1.35;
+      expValue = Math.round(expValue * 3.0);
+      bitValue = Math.round(bitValue * 3.6);
+    }
+
+    const rewardThreatMult = 1 + this.threatLevel * 0.16;
+    const routeExpMult = this.activeRoute === 'elite' ? 1.45 : 1.0;
+    const routeBitMult =
+      this.activeRoute === 'overclock' ? 1.7 : this.activeRoute === 'elite' ? 1.45 : 1.0;
+
+    this.enemies.push({
+      id: this.enemySeq++,
+      kind,
+      x: this.width + 45 + initialDelay * 90,
+      y,
+      homeX,
+      baseY: y,
+      width,
+      height,
+      hp: Math.round(hp),
+      maxHp: Math.round(hp),
+      speed: 220,
+      damage: Math.round(damage),
+      expValue: Math.round(expValue * rewardThreatMult * routeExpMult),
+      bitValue: Math.max(1, Math.round(bitValue * rewardThreatMult * routeBitMult)),
+      fireCooldown: 1.1 + initialDelay,
+      phase: Math.random() * Math.PI * 2,
+      hitFlash: 0,
+      slowTimer: 0,
+      stunTimer: 0,
+      enrageTimer: 0,
+      attackState: 'idle',
+      attackType: 'normal_shot',
+      stateTimer: 0,
+      stateMaxTimer: 1,
+      targetX: this.playerX,
+      targetY: this.playerY,
+      patternIndex: 0,
+      isElite,
+      isBoss: false
+    });
+  }
+
+  private spawnBoss(): void {
+    this.bossCount += 1;
+    this.nextBossDepth += 1000;
+    this.holdMode = false;
+
+    const hpScale = 1 + this.depth / 220 + Math.pow(this.bossCount, 1.55) * 1.1;
+    const dmgScale = 1 + this.depth / 380 + (this.bossCount - 1) * 0.45;
+    const hp = Math.round(580 * hpScale);
+    const bossName = `GUARDIAN MK-${this.bossCount}`;
+    const bossHomeX = Math.max(this.homePlayerX + 210, this.width * 0.74);
+
+    this.enemies.push({
+      id: this.enemySeq++,
+      kind: 'boss',
+      x: this.width + 80,
+      y: this.groundY - 72,
+      homeX: bossHomeX,
+      baseY: this.groundY - 72,
+      width: 80,
+      height: 62,
+      hp,
+      maxHp: hp,
+      speed: 170,
+      damage: Math.round(24 * dmgScale),
+      expValue: 130,
+      bitValue: 85 + this.bossCount * 55,
+      fireCooldown: 1.6,
+      phase: 0,
+      hitFlash: 0,
+      slowTimer: 0,
+      stunTimer: 0,
+      enrageTimer: 0,
+      attackState: 'idle',
+      attackType: 'boss_barrage',
+      stateTimer: 0,
+      stateMaxTimer: 1,
+      targetX: this.playerX,
+      targetY: this.playerY,
+      patternIndex: 0,
+      isElite: false,
+      isBoss: true,
+      bossName
+    });
+
+    audio.bossAlert();
+    this.showBanner(`WARNING // ${bossName} ENGAGED`);
+    this.emitHud();
+  }
+
+  // === DIVERSE TELEGRAPHED ENEMY AI ===
+  private updateEnemies(dt: number): void {
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
+      if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
+
+      e.enrageTimer += dt;
+      const enrageMult = e.enrageTimer > 18 ? 1.45 : 1.0;
+
+      if (e.stunTimer > 0) {
+        e.stunTimer = Math.max(0, e.stunTimer - dt);
+        continue;
+      }
+
+      const speedMult = (e.slowTimer > 0 ? 0.55 : 1.0) * enrageMult;
+      e.phase += dt * 2.8 * speedMult;
+
+      // Move into battle formation first
+      if (e.attackState !== 'executing' && e.x > e.homeX + 4) {
+        e.x -= 260 * dt;
+        continue;
+      }
+
+      // Hover motion when not charging/lunging
+      if (e.attackState === 'idle' || e.attackState === 'recover') {
+        e.x += (e.homeX - e.x) * Math.min(1, dt * 7);
+        if (e.kind === 'drone') {
+          e.y = e.baseY + Math.sin(e.phase) * 18;
+        } else if (e.isBoss) {
+          e.y = e.baseY + Math.sin(e.phase * 0.8) * 26;
+        }
+      }
+
+      if (e.attackState === 'idle') {
+        e.fireCooldown -= dt * speedMult;
+        if (e.fireCooldown <= 0) {
+          this.beginEnemyAttack(e);
+        }
+      } else if (e.attackState === 'telegraph') {
+        // Track player slightly during early telegraph, lock in last 0.25s so dodge works cleanly
+        if (e.stateTimer > 0.25) {
+          e.targetX = this.playerX;
+          e.targetY = this.playerY;
+        }
+        e.stateTimer -= dt * speedMult;
+        if (e.stateTimer <= 0) {
+          this.executeEnemyAttack(e, enrageMult);
+        }
+      } else if (e.attackState === 'executing') {
+        this.updateExecutingEnemyAttack(e, dt, enrageMult);
+      } else if (e.attackState === 'recover') {
+        e.stateTimer -= dt * speedMult;
+        if (e.stateTimer <= 0) {
+          e.attackState = 'idle';
+        }
+      }
+    }
+  }
+
+  private beginEnemyAttack(e: Enemy): void {
+    e.patternIndex = (e.patternIndex + 1) % 6;
+    e.targetX = this.playerX;
+    e.targetY = this.playerY;
+
+    let type: EnemyAttackType = 'normal_shot';
+    let telegraphDur = 0.6;
+
+    if (e.isBoss) {
+      const mod = e.patternIndex % 3;
+      if (mod === 0) {
+        type = 'boss_beam';
+        telegraphDur = 0.95;
+      } else if (mod === 1) {
+        type = 'boss_barrage';
+        telegraphDur = 0.65;
+      } else {
+        type = 'boss_charge';
+        telegraphDur = 0.8;
+      }
+    } else if (e.kind === 'rusher') {
+      type = 'dash_strike';
+      telegraphDur = 0.68;
+    } else if (e.kind === 'drone') {
+      if (e.patternIndex % 2 === 0) {
+        type = 'snipe_laser';
+        telegraphDur = 0.78;
+      } else {
+        type = 'normal_shot';
+        telegraphDur = 0.35;
+      }
+    } else if (e.kind === 'turret') {
+      if (e.patternIndex % 2 === 0) {
+        type = 'mortar_bomb';
+        telegraphDur = 0.45;
+      } else {
+        type = 'burst_fan';
+        telegraphDur = 0.55;
+      }
+    } else if (e.kind === 'shielder') {
+      type = 'shield_pulse';
+      telegraphDur = 0.75;
+    }
+
+    e.attackState = 'telegraph';
+    e.attackType = type;
+    e.stateTimer = telegraphDur;
+    e.stateMaxTimer = telegraphDur;
+  }
+
+  private executeEnemyAttack(e: Enemy, enrageMult: number): void {
+    const dmg = Math.round(e.damage * enrageMult);
+
+    if (e.attackType === 'dash_strike' || e.attackType === 'boss_charge') {
+      e.attackState = 'executing';
+      e.stateTimer = 0.32;
+      e.stateMaxTimer = 0.32;
+      return;
+    }
+
+    if (e.attackType === 'snipe_laser') {
+      const angle = Math.atan2(e.targetY - e.y, e.targetX - e.x);
+      const endX = e.x + Math.cos(angle) * 900;
+      const endY = e.y + Math.sin(angle) * 900;
+      this.beamEffects.push({
+        x1: e.x - 10,
+        y1: e.y,
+        x2: endX,
+        y2: endY,
+        width: 5,
+        color: '#ff2a85',
+        life: 0.22
+      });
+      // Line-to-point hit check against player
+      if (this.pointToSegmentDist(this.playerX, this.playerY, e.x, e.y, endX, endY) < 22) {
+        this.damagePlayer(Math.round(dmg * 1.35), e);
+      }
+      e.attackState = 'recover';
+      e.stateTimer = 0.6;
+      e.fireCooldown = 1.6;
+      return;
+    }
+
+    if (e.attackType === 'boss_beam') {
+      const beamY = e.targetY;
+      this.beamEffects.push({
+        x1: e.x - 24,
+        y1: beamY,
+        x2: -20,
+        y2: beamY,
+        width: 28,
+        color: '#ff3b5c',
+        life: 0.35
+      });
+      this.screenShake = 8;
+      if (Math.abs(this.playerY - beamY) < 34) {
+        this.damagePlayer(Math.round(dmg * 1.65), e);
+      }
+      e.attackState = 'recover';
+      e.stateTimer = 0.75;
+      e.fireCooldown = 1.5;
+      return;
+    }
+
+    if (e.attackType === 'mortar_bomb') {
+      this.mortarBombs.push({
+        startX: e.x - 8,
+        startY: e.y - 12,
+        targetX: e.targetX,
+        targetY: this.groundY - 12,
+        progress: 0,
+        duration: 0.85,
+        radius: 48,
+        damage: Math.round(dmg * 1.3)
+      });
+      e.attackState = 'recover';
+      e.stateTimer = 0.5;
+      e.fireCooldown = 1.7;
+      return;
+    }
+
+    if (e.attackType === 'burst_fan') {
+      const base = Math.atan2(this.playerY - e.y, this.playerX - e.x);
+      for (let k = -1; k <= 1; k++) {
+        const a = base + k * 0.22;
+        this.projectiles.push({
+          x: e.x - 14,
+          y: e.y,
+          vx: Math.cos(a) * 265,
+          vy: Math.sin(a) * 265,
+          radius: 5,
+          damage: dmg,
+          fromPlayer: false,
+          color: '#ff7b00',
+          pierceLeft: 0,
+          chainCount: 0
+        });
+      }
+      e.attackState = 'recover';
+      e.stateTimer = 0.5;
+      e.fireCooldown = 1.65;
+      return;
+    }
+
+    if (e.attackType === 'shield_pulse') {
+      this.shockwaves.push({
+        x: e.x - 10,
+        y: e.y,
+        radius: 10,
+        maxRadius: 155,
+        color: '#00f0ff',
+        life: 0.3
+      });
+      if (Math.hypot(this.playerX - e.x, this.playerY - e.y) < 155) {
+        this.damagePlayer(Math.round(dmg * 1.2), e);
+      }
+      const angle = Math.atan2(this.playerY - e.y, this.playerX - e.x);
+      this.projectiles.push({
+        x: e.x - 16,
+        y: e.y,
+        vx: Math.cos(angle) * 220,
+        vy: Math.sin(angle) * 220,
+        radius: 7,
+        damage: dmg,
+        fromPlayer: false,
+        color: '#00f0ff',
+        pierceLeft: 0,
+        chainCount: 0
+      });
+      e.attackState = 'recover';
+      e.stateTimer = 0.6;
+      e.fireCooldown = 1.9;
+      return;
+    }
+
+    if (e.attackType === 'boss_barrage') {
+      // 2 mortar bombs + 4-way fan shot
+      for (let m = 0; m < 2; m++) {
+        this.mortarBombs.push({
+          startX: e.x - 20,
+          startY: e.y - 16,
+          targetX: this.playerX + (m === 0 ? 0 : 48),
+          targetY: this.groundY - 12,
+          progress: 0,
+          duration: 0.9 + m * 0.2,
+          radius: 46,
+          damage: dmg
+        });
+      }
+      const base = Math.atan2(this.playerY - e.y, this.playerX - e.x);
+      for (let i = 0; i < 4; i++) {
+        const a = base + (i - 1.5) * 0.22;
+        this.projectiles.push({
+          x: e.x - 28,
+          y: e.y,
+          vx: Math.cos(a) * 255,
+          vy: Math.sin(a) * 255,
+          radius: 6,
+          damage: dmg,
+          fromPlayer: false,
+          color: '#ff3b5c',
+          pierceLeft: 0,
+          chainCount: 0
+        });
+      }
+      e.attackState = 'recover';
+      e.stateTimer = 0.65;
+      e.fireCooldown = 1.45;
+      return;
+    }
+
+    // Default normal_shot (2-shot quick pulse)
+    const angle = Math.atan2(this.playerY - e.y, this.playerX - e.x);
+    for (let s = 0; s < 2; s++) {
+      const spd = 235 + s * 45;
+      this.projectiles.push({
+        x: e.x - 12,
+        y: e.y,
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd,
+        radius: 4.5,
+        damage: Math.round(dmg * 0.85),
+        fromPlayer: false,
+        color: '#ff2a85',
+        pierceLeft: 0,
+        chainCount: 0
+      });
+    }
+    e.attackState = 'recover';
+    e.stateTimer = 0.45;
+    e.fireCooldown = 1.5;
+  }
+
+  private updateExecutingEnemyAttack(e: Enemy, dt: number, enrageMult: number): void {
+    // Lunge toward player then retreat to homeX
+    e.stateTimer -= dt;
+    const progress = 1 - Math.max(0, e.stateTimer / Math.max(0.01, e.stateMaxTimer));
+
+    if (progress < 0.55) {
+      const t = progress / 0.55;
+      e.x = e.homeX + (e.targetX + 16 - e.homeX) * t;
+      if (
+        progress > 0.35 &&
+        Math.hypot(e.x - this.playerX, e.y - this.playerY) < e.width * 0.6 + 26
+      ) {
+        const dmg = Math.round(e.damage * (e.isBoss ? 1.5 : 1.25) * enrageMult);
+        this.damagePlayer(dmg, e);
+        // Immediately transition to backstep after striking
+        e.attackState = 'recover';
+        e.stateTimer = 0.55;
+        e.fireCooldown = e.isBoss ? 1.4 : 1.65;
+        return;
+      }
+    } else {
+      const t = (progress - 0.55) / 0.45;
+      e.x = e.targetX + 16 + (e.homeX - (e.targetX + 16)) * t;
+    }
+
+    if (e.stateTimer <= 0) {
+      e.attackState = 'recover';
+      e.stateTimer = 0.45;
+      e.fireCooldown = e.isBoss ? 1.4 : 1.65;
+    }
+  }
+
+  private updateMortarBombs(dt: number): void {
+    for (let i = this.mortarBombs.length - 1; i >= 0; i--) {
+      const b = this.mortarBombs[i];
+      b.progress += dt / b.duration;
+      if (b.progress >= 1) {
+        this.shockwaves.push({
+          x: b.targetX,
+          y: b.targetY,
+          radius: 8,
+          maxRadius: b.radius,
+          color: '#ff7b00',
+          life: 0.25
+        });
+        this.spawnBurst(b.targetX, b.targetY, '#ff7b00', 10);
+        if (Math.hypot(this.playerX - b.targetX, this.playerY - b.targetY) <= b.radius + 12) {
+          this.damagePlayer(b.damage);
+        }
+        this.mortarBombs.splice(i, 1);
+      }
+    }
+  }
+
+  private pointToSegmentDist(
+    px: number,
+    py: number,
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number
+  ): number {
+    const l2 = (x2 - x1) ** 2 + (y2 - y1) ** 2;
+    if (l2 === 0) return Math.hypot(px - x1, py - y1);
+    const t = Math.max(0, Math.min(1, ((px - x1) * (x2 - x1) + (py - y1) * (y2 - y1)) / l2));
+    return Math.hypot(px - (x1 + t * (x2 - x1)), py - (y1 + t * (y2 - y1)));
+  }
+
+  // === PLAYER WEAPONS & EFFECTS ===
+  private updateBladeStorm(dt: number): void {
+    const radius = 68;
+    if (this.hasSp('sp_bot_1')) {
       this.projectiles = this.projectiles.filter((p) => {
         if (p.fromPlayer) return true;
         if (Math.hypot(p.x - this.playerX, p.y - this.playerY) < radius + 12) {
@@ -1217,60 +1955,12 @@ export class GameEngine {
 
     this.bladeStormTickTimer -= dt;
     if (this.bladeStormTickTimer <= 0) {
-      this.bladeStormTickTimer = 0.22;
-      const dmg = Math.round(
-        this.calcAttackDamage() * 0.75 * this.calcSkillPowerMultiplier() * (exStorm > 0 ? 2 : 1)
-      );
+      this.bladeStormTickTimer = 0.24;
+      const dmg = Math.round(this.calcAttackDamage() * 0.72 * this.calcSkillPowerMultiplier());
       for (const e of [...this.enemies]) {
         if (Math.hypot(e.x - this.playerX, e.y - this.playerY) < radius + e.width * 0.5) {
           this.damageEnemy(e, dmg, true, '#ff2a85');
         }
-      }
-    }
-  }
-
-  private updateTurrets(dt: number): void {
-    const exTurret = this.getStack('ex_architect_turret');
-    const inSiege = this.holdMode || this.enemies.some((e) => e.isBoss);
-    const decayRate = this.isEvoActive('architect_fortress') && inSiege ? 0.55 : 1.0;
-
-    for (let i = this.turrets.length - 1; i >= 0; i--) {
-      const t = this.turrets[i];
-      t.life -= dt * decayRate;
-      if (t.life <= 0) {
-        this.spawnBurst(t.x, t.y, '#ffd43b', 6);
-        this.turrets.splice(i, 1);
-        continue;
-      }
-
-      t.fireTimer -= dt;
-      if (t.fireTimer <= 0 && this.enemies.length > 0) {
-        const target = this.findClosestEnemy(t.x, t.y);
-        if (target) {
-          const angle = Math.atan2(target.y - t.y, target.x - t.x);
-          const dmg = Math.max(
-            6,
-            Math.round(this.calcAttackDamage() * 0.52 * this.calcSkillPowerMultiplier())
-          );
-          this.projectiles.push({
-            x: t.x + 14,
-            y: t.y - 2,
-            vx: Math.cos(angle) * 560,
-            vy: Math.sin(angle) * 560,
-            radius: 4,
-            damage: dmg,
-            fromPlayer: true,
-            color: '#ffd43b',
-            pierceLeft: t.twin ? 1 : 0,
-            chainCount: 0,
-            hitIds: new Set<number>()
-          });
-
-          if (exTurret > 0 && Math.random() < 0.25) {
-            this.spawnHomingMissile(t.x + 10, t.y - 8, Math.round(dmg * 2.1), '#39ff14');
-          }
-        }
-        t.fireTimer = Math.max(0.08, 0.22 / (1 + exTurret * 0.55));
       }
     }
   }
@@ -1280,15 +1970,13 @@ export class GameEngine {
       const gw = this.gravityWells[i];
       gw.life -= dt;
 
-      // Pull non-boss enemies gently toward singularity
       for (const e of this.enemies) {
         const dx = gw.x - e.x;
         const dy = gw.y - e.y;
         const dist = Math.hypot(dx, dy);
-        if (dist > 12 && dist < 250) {
-          const pull = (e.isBoss ? 25 : 125) * dt;
-          e.x += (dx / dist) * pull;
-          e.y += (dy / dist) * pull * 0.6;
+        if (dist > 12 && dist < 240 && !e.isBoss) {
+          e.x += (dx / dist) * 115 * dt;
+          e.y += (dy / dist) * 65 * dt;
         }
       }
 
@@ -1296,7 +1984,7 @@ export class GameEngine {
       if (gw.tickTimer <= 0) {
         gw.tickTimer = 0.35;
         for (const e of [...this.enemies]) {
-          if (Math.hypot(e.x - gw.x, e.y - gw.y) < 155) {
+          if (Math.hypot(e.x - gw.x, e.y - gw.y) < 150) {
             this.damageEnemy(e, gw.damage, false, '#ff2a85');
           }
         }
@@ -1307,12 +1995,12 @@ export class GameEngine {
           x: gw.x,
           y: gw.y,
           radius: 10,
-          maxRadius: 175,
+          maxRadius: 170,
           color: '#00f0ff',
           life: 0.35
         });
         for (const e of [...this.enemies]) {
-          if (Math.hypot(e.x - gw.x, e.y - gw.y) < 180) {
+          if (Math.hypot(e.x - gw.x, e.y - gw.y) < 175) {
             this.damageEnemy(e, gw.damage * 3, true, '#00f0ff');
           }
         }
@@ -1325,7 +2013,6 @@ export class GameEngine {
     let best: Enemy | null = null;
     let bestDist = Infinity;
     for (const e of this.enemies) {
-      if (e.x < this.playerX - 45) continue;
       const d = Math.hypot(e.x - fromX, e.y - fromY);
       if (d < bestDist) {
         bestDist = d;
@@ -1339,37 +2026,68 @@ export class GameEngine {
     const target = this.findClosestEnemy(this.playerX, this.playerY);
     if (!target) return;
 
-    const weaponLv = getBranchLevel(this.getTree(), 'weapon');
-    const baseAngle = Math.atan2(target.y - (this.playerY - 4), target.x - (this.playerX + 18));
+    const a1 = this.getNodeLv('atk_1');
+    const a2 = this.getNodeLv('atk_2');
+    const a3 = this.getNodeLv('atk_3');
 
     let count =
       1 +
       this.getStack('multishot') +
       this.getStack('boss_overload_core') +
-      (weaponLv >= 75 ? 1 : 0) +
-      (weaponLv >= 500 ? 1 : 0);
+      (a2 >= 75 ? 1 : 0);
 
-    const twinLaser = this.activeChar === 'striker' && this.isEvoActive('striker_twinlaser');
+    const twinLaser = this.activeChar === 'striker' && this.hasSp('sp_top_1');
     if (twinLaser) count += 1;
-
-    const speedBonus = (weaponLv >= 25 ? 1.2 : 1.0) * (1 + this.getStack('pierce') * 0.15);
-    let speed = (twinLaser ? 680 : this.activeChar === 'architect' ? 440 : 520) * speedBonus;
 
     const { chance: critChance, mult: critMult } = this.calcCritStats();
     const isCrit = Math.random() < critChance;
     const damage = Math.round(this.calcAttackDamage() * (isCrit ? critMult : 1));
 
-    let basePierce = this.getStack('pierce') + (weaponLv >= 300 ? 1 : 0);
-    if (twinLaser) basePierce += 1;
-    if (this.activeChar === 'striker' && this.skillBActive > 0) {
-      basePierce += this.getStack('ex_striker_drive') * 2;
-    }
+    // === MELEE CHARACTER (PHANTOM): Close-range blade slashes ===
     if (this.activeChar === 'phantom') {
+      const crimson = this.hasSp('sp_top_1');
+      const meleeRange = crimson ? 135 : 98;
+      if (Math.abs(target.x - this.playerX) > meleeRange + 25) return;
+
+      for (let i = 0; i < count; i++) {
+        this.projectiles.push({
+          x: this.playerX + 26 + i * 10,
+          y: target.y + (i - (count - 1) / 2) * 12,
+          vx: 260,
+          vy: 0,
+          radius: crimson ? 20 : 15,
+          damage,
+          fromPlayer: true,
+          color: isCrit ? '#ffd43b' : '#ff2a85',
+          pierceLeft: 2 + this.getStack('pierce'),
+          chainCount: this.getStack('chain'),
+          isCrit,
+          isSlash: true,
+          life: 0.2,
+          hitIds: new Set<number>()
+        });
+      }
+      audio.shoot();
+      return;
+    }
+
+    // === RANGED (STRIKER) & TANK (TITAN) ===
+    const baseAngle = Math.atan2(target.y - (this.playerY - 4), target.x - (this.playerX + 18));
+    const speedBonus = (a1 >= 50 ? 1.15 : 1.0) * (1 + this.getStack('pierce') * 0.15);
+    const speed = (twinLaser ? 680 : this.activeChar === 'architect' ? 430 : 520) * speedBonus;
+
+    let basePierce = this.getStack('pierce') + (a3 >= 150 ? 1 : 0);
+    if (twinLaser) basePierce += 1;
+    if (
+      this.activeChar === 'striker' &&
+      this.skill2Active > 0 &&
+      this.getStack('ex_striker_drive') > 0
+    ) {
       basePierce += 1;
     }
 
-    const isCrimson = this.activeChar === 'phantom' && this.isEvoActive('phantom_crimson');
     const spread = twinLaser ? 0.06 : 0.12;
+    const napalm = this.activeChar === 'architect' && this.hasSp('sp_top_1');
 
     for (let i = 0; i < count; i++) {
       const offset = (i - (count - 1) / 2) * spread;
@@ -1378,17 +2096,12 @@ export class GameEngine {
       let radius = isCrit ? 6 : 4.5;
       let color = isCrit ? '#ffd43b' : '#00f0ff';
       let splashRadius: number | undefined;
-      let isSlash = false;
 
-      if (this.activeChar === 'phantom') {
-        isSlash = true;
-        radius = isCrimson ? 13 : 9;
-        color = isCrit ? '#ffd43b' : '#ff2a85';
-      } else if (this.activeChar === 'architect') {
-        radius = isCrit ? 8 : 6.5;
-        splashRadius = 56;
-        color = isCrit ? '#ffd43b' : '#39ff14';
-      } else if (this.skillBActive > 0) {
+      if (this.activeChar === 'architect') {
+        radius = napalm ? 9.5 : 7;
+        splashRadius = napalm ? 92 : 60;
+        color = isCrit ? '#ffd43b' : napalm ? '#ff7b00' : '#39ff14';
+      } else if (this.skill2Active > 0) {
         color = isCrit ? '#ffd43b' : '#39ff14';
       }
 
@@ -1404,9 +2117,7 @@ export class GameEngine {
         pierceLeft: basePierce,
         chainCount: this.getStack('chain'),
         isCrit,
-        isSlash,
         splashRadius,
-        life: this.activeChar === 'phantom' ? 0.85 : undefined,
         hitIds: new Set<number>()
       });
     }
@@ -1435,7 +2146,7 @@ export class GameEngine {
   private fireAllyDrones(count: number): void {
     const target = this.findClosestEnemy(this.playerX, this.playerY);
     if (!target) return;
-    const dmg = Math.max(8, Math.round(this.calcAttackDamage() * 0.65));
+    const dmg = Math.max(6, Math.round(this.calcAttackDamage() * 0.6));
 
     for (let i = 0; i < count; i++) {
       const orbitAngle = this.elapsed * 3.2 + (i * Math.PI * 2) / count;
@@ -1454,240 +2165,6 @@ export class GameEngine {
         pierceLeft: 0,
         chainCount: 0,
         hitIds: new Set<number>()
-      });
-    }
-  }
-
-  private spawnRegularEnemy(lightOnly = false): void {
-    const d = this.depth;
-    const threatMult = 1 + this.threatLevel * 0.14;
-    const routeHpMult = this.activeRoute === 'overclock' ? 1.2 : 1.0;
-    const routeDmgMult = this.activeRoute === 'safe' ? 0.88 : 1.0;
-    const scale = (1 + d / 480 + Math.pow(d / 1150, 1.35)) * threatMult * routeHpMult;
-
-    const eliteChance = lightOnly
-      ? 0
-      : Math.min(
-          0.65,
-          (d > 120 ? 0.1 : 0.04) +
-            this.threatLevel * 0.09 +
-            (this.activeRoute === 'elite' ? 0.16 : 0)
-        );
-    const isElite = Math.random() < eliteChance;
-
-    const roll = Math.random();
-    let kind: EnemyKind = 'drone';
-    if (!lightOnly) {
-      if (d > 260 && roll < 0.22) kind = 'shielder';
-      else if (d > 120 && roll < 0.48) kind = 'turret';
-      else if (roll < 0.74) kind = 'rusher';
-    } else {
-      kind = roll < 0.5 ? 'drone' : 'rusher';
-    }
-
-    const spawnX = this.width + 36;
-    let y = this.groundY - 20;
-    let width = 34;
-    let height = 30;
-    let hp = 28 * scale;
-    let speed = 95 + Math.min(80, d * 0.03);
-    let damage = 11 * (1 + d / 620) * threatMult * routeDmgMult;
-    let expValue = 10;
-    let bitValue = 2;
-    let fireCooldown = 1.6;
-
-    if (kind === 'drone') {
-      y = this.groundY - 70 - Math.random() * Math.min(110, this.height * 0.28);
-      hp = 26 * scale;
-      speed = 88 + Math.random() * 25;
-      fireCooldown = 1.5 + Math.random() * 0.8;
-    } else if (kind === 'rusher') {
-      y = this.groundY - 18;
-      hp = 22 * scale;
-      speed = 195 + Math.min(100, d * 0.05);
-      damage = 15 * (1 + d / 580) * threatMult * routeDmgMult;
-      fireCooldown = 99;
-      expValue = 12;
-      bitValue = 3;
-    } else if (kind === 'turret') {
-      y = this.groundY - 22;
-      width = 38;
-      height = 34;
-      hp = 44 * scale;
-      speed = 65;
-      fireCooldown = 1.35;
-      expValue = 16;
-      bitValue = 4;
-    } else if (kind === 'shielder') {
-      y = this.groundY - 24;
-      width = 40;
-      height = 38;
-      hp = 78 * scale;
-      speed = 58;
-      damage = 18 * (1 + d / 580) * threatMult * routeDmgMult;
-      fireCooldown = 2.2;
-      expValue = 22;
-      bitValue = 6;
-    }
-
-    if (isElite) {
-      width = Math.round(width * 1.25);
-      height = Math.round(height * 1.25);
-      hp *= 2.4;
-      damage *= 1.32;
-      expValue = Math.round(expValue * 3.2);
-      bitValue = Math.round(bitValue * 3.8);
-      fireCooldown *= 0.82;
-    }
-
-    const rewardThreatMult = 1 + this.threatLevel * 0.16;
-    const routeExpMult = this.activeRoute === 'elite' ? 1.45 : 1.0;
-    const routeBitMult =
-      this.activeRoute === 'overclock' ? 1.7 : this.activeRoute === 'elite' ? 1.45 : 1.0;
-
-    this.enemies.push({
-      id: this.enemySeq++,
-      kind,
-      x: spawnX,
-      y,
-      baseY: y,
-      width,
-      height,
-      hp: Math.round(hp),
-      maxHp: Math.round(hp),
-      speed,
-      damage: Math.round(damage),
-      expValue: Math.round(expValue * rewardThreatMult * routeExpMult),
-      bitValue: Math.max(1, Math.round(bitValue * rewardThreatMult * routeBitMult)),
-      fireCooldown,
-      phase: Math.random() * Math.PI * 2,
-      hitFlash: 0,
-      slowTimer: 0,
-      isElite,
-      isBoss: false
-    });
-  }
-
-  private spawnBoss(): void {
-    this.bossCount += 1;
-    this.nextBossDepth += 1000;
-    this.holdMode = false;
-    const scale = 1 + this.depth / 420 + Math.pow(this.bossCount, 1.4) * 0.55;
-    const hp = Math.round(440 * scale);
-    const bossName = `GUARDIAN MK-${this.bossCount}`;
-
-    this.enemies.push({
-      id: this.enemySeq++,
-      kind: 'boss',
-      x: this.width + 70,
-      y: this.groundY - 76,
-      baseY: this.groundY - 76,
-      width: 78,
-      height: 60,
-      hp,
-      maxHp: hp,
-      speed: 70,
-      damage: Math.round(22 * (1 + this.depth / 620)),
-      expValue: 110,
-      bitValue: 60 + this.bossCount * 40,
-      fireCooldown: 1.5,
-      phase: 0,
-      hitFlash: 0,
-      slowTimer: 0,
-      isElite: false,
-      isBoss: true,
-      bossName
-    });
-
-    audio.bossAlert();
-    this.showBanner(`WARNING // ${bossName} DETECTED`);
-    this.emitHud();
-  }
-
-  private updateEnemies(dt: number): void {
-    for (let i = this.enemies.length - 1; i >= 0; i--) {
-      const e = this.enemies[i];
-      if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
-      if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
-
-      const moveMult = e.slowTimer > 0 ? 0.52 : 1.0;
-      e.phase += dt * 3.2 * moveMult;
-
-      if (e.isBoss) {
-        const targetX = Math.max(this.playerX + 190, this.width * 0.75);
-        if (e.x > targetX) {
-          e.x -= 130 * dt;
-        } else {
-          e.x = targetX + Math.sin(e.phase * 0.6) * 26;
-        }
-        e.y = e.baseY + Math.sin(e.phase * 0.9) * 34;
-
-        e.fireCooldown -= dt * moveMult;
-        if (e.fireCooldown <= 0) {
-          this.fireBossPattern(e);
-          e.fireCooldown = Math.max(1.05, 1.85 - this.bossCount * 0.1);
-        }
-      } else {
-        e.x -= e.speed * moveMult * dt;
-        if (e.kind === 'drone') {
-          e.y = e.baseY + Math.sin(e.phase) * 24;
-        }
-
-        if (e.kind === 'drone' || e.kind === 'turret' || e.kind === 'shielder') {
-          e.fireCooldown -= dt * moveMult;
-          if (e.fireCooldown <= 0 && e.x < this.width - 20 && e.x > this.playerX + 45) {
-            const angle = Math.atan2(this.playerY - e.y, this.playerX - e.x);
-            const spd = e.kind === 'turret' ? 275 : 225;
-            this.projectiles.push({
-              x: e.x - 14,
-              y: e.y,
-              vx: Math.cos(angle) * spd,
-              vy: Math.sin(angle) * spd,
-              radius: 5,
-              damage: e.damage,
-              fromPlayer: false,
-              color: e.kind === 'turret' ? '#ff7b00' : '#ff2a85',
-              pierceLeft: 0,
-              chainCount: 0
-            });
-            e.fireCooldown = e.kind === 'turret' ? 1.55 : 2.1;
-          }
-        }
-      }
-
-      const dist = Math.hypot(e.x - this.playerX, e.y - this.playerY);
-      if (dist < (e.width + 26) * 0.45) {
-        this.damagePlayer(e.damage, e.isBoss || e.isElite);
-        if (!e.isBoss) {
-          this.spawnBurst(e.x, e.y, '#ff3b5c', 8);
-          this.enemies.splice(i, 1);
-          continue;
-        }
-      }
-
-      if (e.x < -80 && !e.isBoss) {
-        this.enemies.splice(i, 1);
-      }
-    }
-  }
-
-  private fireBossPattern(boss: Enemy): void {
-    const baseAngle = Math.atan2(this.playerY - boss.y, this.playerX - boss.x);
-    const fan = 3 + Math.min(3, Math.floor(this.bossCount / 2));
-    for (let i = 0; i < fan; i++) {
-      const spread = (i - (fan - 1) / 2) * 0.22;
-      const a = baseAngle + spread;
-      this.projectiles.push({
-        x: boss.x - 28,
-        y: boss.y,
-        vx: Math.cos(a) * 245,
-        vy: Math.sin(a) * 245,
-        radius: 6,
-        damage: boss.damage,
-        fromPlayer: false,
-        color: '#ff3b5c',
-        pierceLeft: 0,
-        chainCount: 0
       });
     }
   }
@@ -1750,8 +2227,8 @@ export class GameEngine {
         }
       } else {
         const dist = Math.hypot(p.x - this.playerX, p.y - this.playerY);
-        if (dist < 16 + p.radius) {
-          this.damagePlayer(p.damage, false);
+        if (dist < 17 + p.radius) {
+          this.damagePlayer(p.damage);
           this.spawnBurst(p.x, p.y, p.color, 5);
           this.projectiles.splice(i, 1);
         }
@@ -1760,21 +2237,37 @@ export class GameEngine {
   }
 
   private onPlayerProjectileHit(p: Projectile, target: Enemy): void {
-    this.damageEnemy(target, p.damage, Boolean(p.isCrit));
+    // Shielder reduces frontal ranged shots by 35% while idle (melee slashes bypass!)
+    let dmg = p.damage;
+    if (
+      target.kind === 'shielder' &&
+      !p.isSlash &&
+      target.stunTimer <= 0 &&
+      target.attackState === 'idle'
+    ) {
+      dmg = Math.max(1, Math.round(dmg * 0.65));
+    }
 
-    // Harvester's Scythe / Crimson Crescent crit heal
+    this.damageEnemy(target, dmg, Boolean(p.isCrit));
+
     if (p.isCrit) {
       const vamp = this.getStack('vampiric');
-      const crimson = this.activeChar === 'phantom' && this.isEvoActive('phantom_crimson');
+      const crimson = this.activeChar === 'phantom' && this.hasSp('sp_top_1');
       if (vamp > 0 || crimson) {
-        const heal = vamp * 2 + (crimson ? 2 : 0);
-        this.hp = Math.min(this.maxHp, this.hp + heal);
+        this.grantHealingOrShield(vamp * 2 + (crimson ? 3 : 0), false);
       }
     }
 
-    // Architect splash or Homing missile splash
     if (p.splashRadius) {
-      const splashDmg = Math.max(4, Math.round(p.damage * 0.48));
+      const splashDmg = Math.max(4, Math.round(dmg * 0.6));
+      this.shockwaves.push({
+        x: target.x,
+        y: target.y,
+        radius: 6,
+        maxRadius: p.splashRadius,
+        color: p.color,
+        life: 0.16
+      });
       for (const other of [...this.enemies]) {
         if (other.id === target.id) continue;
         if (Math.hypot(other.x - p.x, other.y - p.y) <= p.splashRadius) {
@@ -1783,10 +2276,9 @@ export class GameEngine {
       }
     }
 
-    // Rare: Brilliant Behemoth explosion on every hit
     const behemoth = this.getStack('behemoth');
     if (behemoth > 0) {
-      const blastDmg = Math.max(4, Math.round(p.damage * (0.3 + behemoth * 0.15)));
+      const blastDmg = Math.max(4, Math.round(dmg * (0.3 + behemoth * 0.15)));
       this.shockwaves.push({
         x: target.x,
         y: target.y,
@@ -1802,15 +2294,13 @@ export class GameEngine {
       }
     }
 
-    // Uncommon: Ukulele chain lightning
     if (p.chainCount > 0) {
-      this.triggerChainLightning(target, Math.round(p.damage * 0.78), p.chainCount);
+      this.triggerChainLightning(target, Math.round(dmg * 0.78), p.chainCount);
     }
 
-    // Uncommon: AtG Plasma Missile proc (don't self-proc from homing missiles)
     const atg = this.getStack('atg_missile');
     if (atg > 0 && !p.homing && Math.random() < 0.22) {
-      const mDmg = Math.round(this.calcAttackDamage() * (1.8 + atg * 0.8));
+      const mDmg = Math.round(this.calcAttackDamage() * (1.8 + atg * 0.75));
       this.spawnHomingMissile(this.playerX + 10, this.playerY - 18, mDmg, '#39ff14');
     }
   }
@@ -1821,7 +2311,7 @@ export class GameEngine {
 
     for (let c = 0; c < maxChains; c++) {
       let next: Enemy | null = null;
-      let bestDist = 185;
+      let bestDist = 195;
       for (const candidate of this.enemies) {
         if (visited.has(candidate.id) || candidate.hp <= 0) continue;
         const d = Math.hypot(candidate.x - current.x, candidate.y - current.y);
@@ -1879,19 +2369,16 @@ export class GameEngine {
       audio.enemyDown();
       this.spawnBurst(enemy.x, enemy.y, enemy.isBoss ? '#ffd43b' : '#ff2a85', enemy.isBoss ? 28 : 12);
 
-      // Topaz Brooch barrier on kill
       const topaz = this.getStack('topaz_barrier');
       if (topaz > 0) {
-        this.shield = Math.min(this.maxHp * 1.2, this.shield + topaz * 6);
+        this.grantHealingOrShield(topaz * 6, true);
       }
 
-      // Harvester's Scythe heal on kill
       const vamp = this.getStack('vampiric');
       if (vamp > 0) {
-        this.hp = Math.min(this.maxHp, this.hp + vamp * 3);
+        this.grantHealingOrShield(vamp * 3, false);
       }
 
-      // Uncommon: Will-o'-the-wisp kill explosion
       const wisp = this.getStack('wisp_blast');
       if (wisp > 0 && !isSecondaryBlast) {
         const wispDmg = Math.round(this.calcAttackDamage() * (1.5 + wisp * 0.85));
@@ -1910,14 +2397,13 @@ export class GameEngine {
         }
       }
 
-      // Elite kill drops emergency HP repair + rare ABYSS CORE chance
       if (enemy.isElite) {
         const heal = Math.max(8, Math.round(this.maxHp * 0.08));
-        this.hp = Math.min(this.maxHp, this.hp + heal);
-        const coreChance = 0.06 * (1 + this.getStack('boss_abyss_miner') * 1.5);
+        this.grantHealingOrShield(heal, false);
+        const coreChance = 0.07 * (1 + this.getStack('boss_abyss_miner') * 1.5);
         if (Math.random() < coreChance) {
           this.awardAbyssCores(1);
-          this.addFloatingText(enemy.x, enemy.y - 34, '★ +1 ABYSS CORE!!', '#ffd43b', 1.3);
+          this.addFloatingText(enemy.x, enemy.y - 34, '★ +1 SPECIAL CORE!!', '#ffd43b', 1.3);
         } else {
           this.addFloatingText(enemy.x, enemy.y - 26, `ELITE! +${heal}HP`, '#ffd43b', 1.15);
         }
@@ -1932,6 +2418,7 @@ export class GameEngine {
         this.runBossKills += 1;
         this.screenShake = 12;
         this.projectiles = this.projectiles.filter((p) => p.fromPlayer);
+        this.mortarBombs = [];
 
         const coreDrop = 1 + Math.floor((this.bossCount - 1) / 2);
         this.awardAbyssCores(coreDrop);
@@ -1974,43 +2461,74 @@ export class GameEngine {
     this.emitHud();
   }
 
-  private damagePlayer(rawDamage: number, fromEliteOrBoss = false): void {
-    if (this.dashTimer > 0 || this.hitInvuln > 0) return;
+  private damagePlayer(rawDamage: number, attacker?: Enemy): void {
+    if (this.evadeTimer > 0 || this.hitInvuln > 0) return;
 
+    // PHANTOM PARRY COUNTER!
+    if (this.parryTimer > 0) {
+      this.executeParryCounter();
+      return;
+    }
+
+    const fromEliteOrBoss = Boolean(attacker && (attacker.isBoss || attacker.isElite));
     let finalDmg = Math.max(
       1,
       Math.round(rawDamage * (1 - this.calcDamageReduction(fromEliteOrBoss)))
     );
 
-    // Shield absorbs first
+    // TITAN IRON GUARD REFLECT!
+    if (this.activeChar === 'architect' && this.guardTimer > 0) {
+      const exGuard = this.getStack('ex_titan_guard');
+      const thornMult = (this.hasSp('sp_bot_1') ? 2.8 : 1.3) * (exGuard > 0 ? 2 : 1);
+      const reflectDmg = Math.round(this.calcAttackDamage() * thornMult);
+      const targets = attacker ? [attacker] : this.enemies.slice(0, 2);
+      for (const t of targets) {
+        this.arcs.push({
+          x1: this.playerX,
+          y1: this.playerY - 8,
+          x2: t.x,
+          y2: t.y,
+          color: '#ffd43b',
+          life: 0.2
+        });
+        this.damageEnemy(t, reflectDmg, false, '#ffd43b');
+      }
+    }
+
     if (this.shield > 0) {
       const absorbed = Math.min(this.shield, finalDmg);
       this.shield -= absorbed;
       finalDmg -= absorbed;
       if (finalDmg <= 0) {
-        this.hitInvuln = 0.3;
+        this.hitInvuln = 0.28;
         audio.hit();
-        this.addFloatingText(this.playerX, this.playerY - 28, `SHIELD -${absorbed}`, '#00f0ff', 1.0);
+        this.addFloatingText(this.playerX, this.playerY - 28, `GUARD -${absorbed}`, '#00f0ff', 1.0);
         this.emitHud();
         return;
       }
     }
 
     this.hp = Math.max(0, this.hp - finalDmg);
-    this.hitInvuln = 0.45;
-    this.screenShake = 9;
+    this.hitInvuln = 0.42;
+    this.screenShake = this.guardTimer > 0 ? 4 : 9;
     audio.playerHit();
-    this.addFloatingText(this.playerX, this.playerY - 28, `-${finalDmg}`, '#ff3b5c', 1.15);
-    this.spawnBurst(this.playerX, this.playerY, '#ff3b5c', 10);
+    this.addFloatingText(
+      this.playerX,
+      this.playerY - 28,
+      `-${finalDmg}`,
+      this.guardTimer > 0 ? '#ffd43b' : '#ff3b5c',
+      1.15
+    );
+    this.spawnBurst(this.playerX, this.playerY, '#ff3b5c', 8);
 
     if (this.hp <= 0) {
-      // Check Dio's Backup Memory (Rare protocol)
       const dios = this.getStack('dios_backup');
       if (dios > 0) {
         this.protocolStacks.dios_backup = dios - 1;
         this.hp = this.maxHp;
         this.hitInvuln = 2.2;
         this.projectiles = this.projectiles.filter((p) => p.fromPlayer);
+        this.mortarBombs = [];
         this.shockwaves.push({
           x: this.playerX,
           y: this.playerY,
@@ -2025,12 +2543,10 @@ export class GameEngine {
         return;
       }
 
-      // Check Chassis Lv500 Immortal Core
-      const chassisLv = getBranchLevel(this.getTree(), 'chassis');
-      if (chassisLv >= 500 && !this.immortalCoreUsed) {
+      if (this.getNodeLv('def_3') >= 250 && !this.immortalCoreUsed) {
         this.immortalCoreUsed = true;
         this.hp = 1;
-        this.shield = Math.round(this.maxHp * 0.35);
+        this.grantHealingOrShield(Math.round(this.maxHp * 0.35), true);
         this.hitInvuln = 2.0;
         audio.justDodge();
         this.addFloatingText(this.playerX + 12, this.playerY - 46, 'IMMORTAL CORE!!', '#39ff14', 1.25);
@@ -2050,7 +2566,7 @@ export class GameEngine {
     this.spawnBurst(this.playerX, this.playerY, '#ff2a85', 20);
 
     const finalDepth = Math.floor(this.depth);
-    const depthBits = Math.floor(finalDepth * 0.28);
+    const depthBits = Math.floor(finalDepth * 0.25);
     const totalEarned = Math.max(
       5,
       Math.floor((depthBits + this.runBits) * this.calcMiningMultiplier())
@@ -2130,6 +2646,11 @@ export class GameEngine {
       if (this.arcs[i].life <= 0) this.arcs.splice(i, 1);
     }
 
+    for (let i = this.beamEffects.length - 1; i >= 0; i--) {
+      this.beamEffects[i].life -= dt;
+      if (this.beamEffects[i].life <= 0) this.beamEffects.splice(i, 1);
+    }
+
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
       const sw = this.shockwaves[i];
       sw.life -= dt;
@@ -2138,12 +2659,13 @@ export class GameEngine {
     }
 
     for (let i = this.afterimages.length - 1; i >= 0; i--) {
-      this.afterimages[i].x -= 160 * dt;
+      this.afterimages[i].x -= 120 * dt;
       this.afterimages[i].life -= dt;
       if (this.afterimages[i].life <= 0) this.afterimages.splice(i, 1);
     }
   }
 
+  // === RENDERING (Including Enemy Attack Telegraphs & Stances) ===
   private render(): void {
     const ctx = this.ctx;
     const biome = getBiomeForDepth(this.depth);
@@ -2194,7 +2716,6 @@ export class GameEngine {
     ctx.lineTo(this.width, this.groundY);
     ctx.stroke();
 
-    // Perspective floor grid lines
     ctx.strokeStyle = biome.gridColor;
     ctx.lineWidth = 1;
     const floorStep = 48;
@@ -2213,6 +2734,42 @@ export class GameEngine {
     }
     ctx.stroke();
 
+    // === ENEMY TELEGRAPH INDICATORS ===
+    this.renderEnemyTelegraphs(ctx);
+
+    // Mortar bombs & ground target rings
+    for (const b of this.mortarBombs) {
+      ctx.save();
+      ctx.strokeStyle = '#ff3b5c';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(b.targetX, b.targetY + 8, b.radius, 12, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(255, 59, 92, 0.3)';
+      ctx.beginPath();
+      ctx.ellipse(
+        b.targetX,
+        b.targetY + 8,
+        b.radius * Math.min(1, b.progress),
+        12 * Math.min(1, b.progress),
+        0,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+
+      // Arcing bomb shell
+      const bx = b.startX + (b.targetX - b.startX) * b.progress;
+      const arcLift = Math.sin(b.progress * Math.PI) * 115;
+      const by = b.startY + (b.targetY - b.startY) * b.progress - arcLift;
+      ctx.fillStyle = '#ff7b00';
+      ctx.fillRect(Math.round(bx - 5), Math.round(by - 5), 10, 10);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(Math.round(bx - 2), Math.round(by - 2), 4, 4);
+      ctx.restore();
+    }
+
     // Singularity gravity wells
     for (const gw of this.gravityWells) {
       ctx.save();
@@ -2222,6 +2779,22 @@ export class GameEngine {
       ctx.fill();
       ctx.strokeStyle = '#ff2a85';
       ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Fired laser beams
+    for (const bm of this.beamEffects) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, bm.life * 4);
+      ctx.strokeStyle = bm.color;
+      ctx.lineWidth = bm.width;
+      ctx.beginPath();
+      ctx.moveTo(bm.x1, bm.y1);
+      ctx.lineTo(bm.x2, bm.y2);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(2, bm.width * 0.38);
       ctx.stroke();
       ctx.restore();
     }
@@ -2243,25 +2816,19 @@ export class GameEngine {
       drawSprite(ctx, charSprites.dash, img.x, img.y, 3.5, { alpha: img.life * 2.5 });
     }
 
-    // Ally deployed turrets
-    for (const t of this.turrets) {
-      drawSprite(ctx, 'ally_turret', t.x, t.y, 3.2);
-      const bw = 26;
-      ctx.fillStyle = 'rgba(0,0,0,0.7)';
-      ctx.fillRect(t.x - bw / 2, t.y - 20, bw, 3);
-      ctx.fillStyle = '#ffd43b';
-      ctx.fillRect(t.x - bw / 2, t.y - 20, bw * Math.max(0, t.life / t.maxLife), 3);
-    }
-
     // Player
     if (this.mode !== 'gameover') {
       const blink = this.hitInvuln > 0 && Math.floor(this.elapsed * 22) % 2 === 0;
-      const runFrame = Math.floor(this.elapsed * 10) % 2 === 0 ? charSprites.run1 : charSprites.run2;
-      const spriteId = this.dashTimer > 0 ? charSprites.dash : runFrame;
+      const inCombat = this.enemies.length > 0;
+      const animRate = inCombat ? 5 : 10;
+      const runFrame =
+        Math.floor(this.elapsed * animRate) % 2 === 0 ? charSprites.run1 : charSprites.run2;
+      const spriteId = this.evadeTimer > 0 ? charSprites.dash : runFrame;
 
+      // Overshield ring
       if (this.shield > 0) {
         ctx.save();
-        ctx.strokeStyle = 'rgba(0, 240, 255, 0.75)';
+        ctx.strokeStyle = 'rgba(0, 240, 255, 0.78)';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(this.playerX, this.playerY, 24, 0, Math.PI * 2);
@@ -2269,7 +2836,32 @@ export class GameEngine {
         ctx.restore();
       }
 
-      if (this.skillBActive > 0 || this.overclockBuff > 0) {
+      // Phantom Parry Stance crescent ring
+      if (this.parryTimer > 0) {
+        ctx.save();
+        ctx.strokeStyle = '#00f0ff';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(this.playerX + 4, this.playerY, 30, -1.25, 1.25);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Titan Iron Guard golden hexagonal/heavy shield
+      if (this.guardTimer > 0) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(255, 212, 59, 0.18)';
+        ctx.strokeStyle = '#ffd43b';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(this.playerX, this.playerY, 29, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Skill 2 / Overclock aura
+      if (this.skill2Active > 0 || this.overclockBuff > 0) {
         ctx.save();
         ctx.strokeStyle =
           this.overclockBuff > 0
@@ -2279,22 +2871,23 @@ export class GameEngine {
               : '#39ff14';
         ctx.lineWidth = 2;
         const r =
-          this.activeChar === 'phantom' && this.skillBActive > 0
-            ? 58 + this.getStack('ex_phantom_storm') * 14
+          this.activeChar === 'phantom' && this.skill2Active > 0
+            ? 64
             : 28 + Math.sin(this.elapsed * 16) * 3;
         ctx.beginPath();
         ctx.arc(this.playerX, this.playerY, r, 0, Math.PI * 2);
         ctx.stroke();
 
-        // Phantom orbiting plasma blades
-        if (this.activeChar === 'phantom' && this.skillBActive > 0) {
-          const blades = 3 + this.getStack('ex_phantom_storm');
+        if (this.activeChar === 'phantom' && this.skill2Active > 0) {
           ctx.fillStyle = '#ff2a85';
-          for (let b = 0; b < blades; b++) {
-            const ba = this.elapsed * 11 + (b * Math.PI * 2) / blades;
-            const bx = this.playerX + Math.cos(ba) * r;
-            const by = this.playerY + Math.sin(ba) * r;
-            ctx.fillRect(bx - 5, by - 5, 10, 10);
+          for (let b = 0; b < 3; b++) {
+            const ba = this.elapsed * 11 + (b * Math.PI * 2) / 3;
+            ctx.fillRect(
+              this.playerX + Math.cos(ba) * r - 5,
+              this.playerY + Math.sin(ba) * r - 5,
+              10,
+              10
+            );
           }
         }
         ctx.restore();
@@ -2302,10 +2895,9 @@ export class GameEngine {
 
       drawSprite(ctx, spriteId, this.playerX, this.playerY, 3.5, {
         flashWhite: blink,
-        alpha: this.dashTimer > 0 ? 0.9 : 1
+        alpha: this.evadeTimer > 0 ? 0.85 : 1
       });
 
-      // Ally drones
       const droneCount = this.getStack('drone');
       for (let i = 0; i < droneCount; i++) {
         const orbitAngle = this.elapsed * 3.2 + (i * Math.PI * 2) / droneCount;
@@ -2324,6 +2916,7 @@ export class GameEngine {
         shielder: 'enemy_shielder',
         boss: 'enemy_boss'
       };
+
       if (e.isElite) {
         ctx.save();
         ctx.strokeStyle = '#ffd43b';
@@ -2334,14 +2927,43 @@ export class GameEngine {
         ctx.restore();
       }
 
-      const scale = e.isBoss ? 4.2 : e.isElite ? 4.0 : 3.2;
-      drawSprite(ctx, spriteMap[e.kind], e.x, e.y, scale, { flashWhite: e.hitFlash > 0 });
+      // Shielder frontal barrier visual
+      if (e.kind === 'shielder' && e.stunTimer <= 0 && e.attackState === 'idle') {
+        ctx.save();
+        ctx.strokeStyle = '#00f0ff';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(e.x - e.width * 0.58, e.y - 18);
+        ctx.lineTo(e.x - e.width * 0.58, e.y + 18);
+        ctx.stroke();
+        ctx.restore();
+      }
 
-      if (!e.isBoss && (e.hp < e.maxHp || e.isElite)) {
-        const bw = e.isElite ? 42 : 32;
+      const telegraphFlash =
+        e.attackState === 'telegraph' && Math.floor(this.elapsed * 18) % 2 === 0;
+      const scale = e.isBoss ? 4.2 : e.isElite ? 4.0 : 3.2;
+      drawSprite(ctx, spriteMap[e.kind], e.x, e.y, scale, {
+        flashWhite: e.hitFlash > 0 || telegraphFlash
+      });
+
+      // Stun / Enrage status tag
+      if (e.stunTimer > 0) {
+        ctx.font = `bold 9px 'Press Start 2P', monospace`;
+        ctx.fillStyle = '#00f0ff';
+        ctx.textAlign = 'center';
+        ctx.fillText('STUN', e.x, e.y - e.height * 0.78);
+      } else if (e.enrageTimer > 18) {
+        ctx.font = `bold 8px 'Press Start 2P', monospace`;
+        ctx.fillStyle = '#ff3b5c';
+        ctx.textAlign = 'center';
+        ctx.fillText('ENRAGE!', e.x, e.y - e.height * 0.78);
+      }
+
+      if (!e.isBoss) {
+        const bw = e.isElite ? 44 : 34;
         const bx = e.x - bw / 2;
-        const by = e.y - e.height * 0.68;
-        ctx.fillStyle = 'rgba(0,0,0,0.75)';
+        const by = e.y - e.height * 0.66;
+        ctx.fillStyle = 'rgba(0,0,0,0.78)';
         ctx.fillRect(bx, by, bw, 4);
         ctx.fillStyle = e.isElite ? '#ffd43b' : '#ff2a85';
         ctx.fillRect(bx, by, bw * Math.max(0, e.hp / e.maxHp), 4);
@@ -2368,9 +2990,9 @@ export class GameEngine {
       if (p.isSlash) {
         ctx.save();
         ctx.strokeStyle = p.color;
-        ctx.lineWidth = 3.5;
+        ctx.lineWidth = 4;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.radius, -0.95, 0.95);
+        ctx.arc(p.x, p.y, p.radius, -1.05, 1.05);
         ctx.stroke();
         ctx.restore();
       } else {
@@ -2409,7 +3031,6 @@ export class GameEngine {
       ctx.restore();
     }
 
-    // Zone / Boss banner
     if (this.bannerTimer > 0 && this.mode === 'playing') {
       ctx.save();
       ctx.globalAlpha = Math.min(1, this.bannerTimer);
@@ -2423,6 +3044,60 @@ export class GameEngine {
     }
 
     ctx.restore();
+  }
+
+  private renderEnemyTelegraphs(ctx: CanvasRenderingContext2D): void {
+    for (const e of this.enemies) {
+      if (e.attackState !== 'telegraph' || e.stunTimer > 0) continue;
+      const ratio = 1 - Math.max(0, e.stateTimer / Math.max(0.01, e.stateMaxTimer));
+
+      ctx.save();
+      if (e.attackType === 'snipe_laser') {
+        const angle = Math.atan2(e.targetY - e.y, e.targetX - e.x);
+        ctx.strokeStyle = ratio > 0.72 ? '#ffffff' : 'rgba(255, 42, 133, 0.75)';
+        ctx.lineWidth = ratio > 0.72 ? 2.5 : 1.5;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(e.x - 10, e.y);
+        ctx.lineTo(e.x + Math.cos(angle) * 800, e.y + Math.sin(angle) * 800);
+        ctx.stroke();
+      } else if (e.attackType === 'boss_beam') {
+        ctx.fillStyle = `rgba(255, 59, 92, ${0.18 + ratio * 0.25})`;
+        ctx.fillRect(0, e.targetY - 15, e.x - 20, 30);
+        ctx.strokeStyle = '#ff3b5c';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(0, e.targetY - 15, e.x - 20, 30);
+        ctx.font = `bold 10px 'Press Start 2P', monospace`;
+        ctx.fillStyle = '#ffd43b';
+        ctx.textAlign = 'center';
+        ctx.fillText('! LASER !', (e.x - 20) * 0.45, e.targetY + 4);
+      } else if (e.attackType === 'dash_strike' || e.attackType === 'boss_charge') {
+        ctx.strokeStyle = 'rgba(255, 59, 92, 0.75)';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([8, 5]);
+        ctx.beginPath();
+        ctx.moveTo(e.x, e.y);
+        ctx.lineTo(e.targetX, e.y);
+        ctx.stroke();
+
+        ctx.font = `bold 11px 'Press Start 2P', monospace`;
+        ctx.fillStyle = '#ff3b5c';
+        ctx.textAlign = 'center';
+        ctx.fillText('! CHARGE', e.x, e.y - e.height * 0.8);
+      } else if (e.attackType === 'shield_pulse') {
+        ctx.strokeStyle = 'rgba(0, 240, 255, 0.7)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(e.x - 10, e.y, 155 * ratio, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (e.attackType === 'burst_fan' || e.attackType === 'boss_barrage') {
+        ctx.font = `bold 10px 'Press Start 2P', monospace`;
+        ctx.fillStyle = '#ff7b00';
+        ctx.textAlign = 'center';
+        ctx.fillText('!', e.x, e.y - e.height * 0.78);
+      }
+      ctx.restore();
+    }
   }
 
   private renderBuildings(
@@ -2461,6 +3136,8 @@ export class GameEngine {
     const biome = getBiomeForDepth(this.depth);
     const boss = this.enemies.find((e) => e.isBoss);
     const routeDef = ROUTE_CHOICES.find((r) => r.id === this.activeRoute);
+    const skill3Active = Math.max(this.evadeTimer, this.parryTimer, this.guardTimer);
+
     const snapshot: HudSnapshot = {
       mode: this.mode,
       characterId: this.activeChar,
@@ -2474,17 +3151,20 @@ export class GameEngine {
       nextBossDepth: this.nextBossDepth,
       biomeName: biome.name,
       biomeAccent: biome.accent,
+      inEncounter: this.enemies.length > 0,
+      waveEnemiesLeft: this.enemies.length,
       runBits: this.runBits,
       runCores: this.runCores,
       totalBits: this.save.bits,
       totalCores: this.save.cores,
-      dashCd: this.dashCd,
-      dashMaxCd: this.getDashMaxCd(),
-      skillACd: this.skillACd,
-      skillAMaxCd: this.getSkillAMaxCd(),
-      skillBCd: this.skillBCd,
-      skillBMaxCd: this.getSkillBMaxCd(),
-      skillBActive: this.skillBActive,
+      skill1Cd: this.skill1Cd,
+      skill1MaxCd: this.getSkill1MaxCd(),
+      skill2Cd: this.skill2Cd,
+      skill2MaxCd: this.getSkill2MaxCd(),
+      skill3Cd: this.skill3Cd,
+      skill3MaxCd: this.getSkill3MaxCd(),
+      skill2Active: this.skill2Active,
+      skill3Active,
       overclockBuff: this.overclockBuff,
       holdMode: this.holdMode,
       threatLevel: this.threatLevel,

@@ -1,17 +1,20 @@
 import {
   CHARACTERS,
-  TREE_BRANCHES,
-  calcBulkUpgrade,
+  CREDIT_NODES,
+  calcCreditNodeBulk,
   getCharacterDef,
-  getCharacterEvolutions,
-  getNextMilestone,
-  getTreeBranchCost
+  getCreditNodeCost,
+  getCreditNodeDef,
+  getTotalTreeLevel,
+  isCreditNodeUnlocked,
+  isSpecialNodeUnlocked
 } from '../game/characters';
 import { PROTOCOL_DEFS, UPGRADE_DEFS, getUpgradeCost } from '../game/constants';
 import type { GameEngine } from '../game/engine';
+import { getCharacterSprites, getSpriteDataUrl } from '../game/sprites';
 import type {
   CharacterId,
-  EvolutionId,
+  CreditNodeId,
   GameMode,
   HudSnapshot,
   ProtocolDef,
@@ -19,19 +22,25 @@ import type {
   ProtocolRarity,
   RouteId,
   SaveData,
-  TreeBranchId,
+  SpecialNodeId,
   UpgradeId
 } from '../game/types';
 
-type UpgradeTab = 'tree' | 'evo' | 'global';
+type SelectedTreeTarget =
+  | { kind: 'core' }
+  | { kind: 'credit'; id: CreditNodeId }
+  | { kind: 'special'; id: SpecialNodeId };
+
+type UpgradeViewTab = 'visual_tree' | 'global';
 
 export class AppUI {
   private root: HTMLElement;
   private engine: GameEngine;
   private renderedMode: GameMode | null = null;
   private renderedUpgradeKey = '';
-  private activeTab: UpgradeTab = 'tree';
+  private activeTab: UpgradeViewTab = 'visual_tree';
   private viewingChar: CharacterId = 'striker';
+  private selectedNode: SelectedTreeTarget = { kind: 'credit', id: 'atk_1' };
 
   // Cached playing HUD elements
   private hpFill?: HTMLElement;
@@ -50,15 +59,15 @@ export class AppUI {
   private buffsWrap?: HTMLElement;
   private levelUpBtn?: HTMLButtonElement;
   private holdBtn?: HTMLButtonElement;
-  private dashBtn?: HTMLButtonElement;
-  private dashMask?: HTMLElement;
-  private dashCdText?: HTMLElement;
-  private skillABtn?: HTMLButtonElement;
-  private skillAMask?: HTMLElement;
-  private skillACdText?: HTMLElement;
-  private skillBBtn?: HTMLButtonElement;
-  private skillBMask?: HTMLElement;
-  private skillBCdText?: HTMLElement;
+  private skill1Btn?: HTMLButtonElement;
+  private skill1Mask?: HTMLElement;
+  private skill1CdText?: HTMLElement;
+  private skill2Btn?: HTMLButtonElement;
+  private skill2Mask?: HTMLElement;
+  private skill2CdText?: HTMLElement;
+  private skill3Btn?: HTMLButtonElement;
+  private skill3Mask?: HTMLElement;
+  private skill3CdText?: HTMLElement;
 
   constructor(root: HTMLElement, engine: GameEngine) {
     this.root = root;
@@ -90,7 +99,11 @@ export class AppUI {
     }
 
     if (hud.mode === 'upgrades') {
-      const key = `upg_${this.activeTab}_${this.viewingChar}_${save.selectedChar}_${save.bits}_${save.cores}_${JSON.stringify(save.unlockedChars)}_${JSON.stringify(save.charTrees)}_${JSON.stringify(save.upgrades)}`;
+      const selKey =
+        this.selectedNode.kind === 'core'
+          ? 'core'
+          : `${this.selectedNode.kind}_${this.selectedNode.id}`;
+      const key = `upg_${this.activeTab}_${this.viewingChar}_${selKey}_${save.selectedChar}_${save.bits}_${save.cores}_${JSON.stringify(save.unlockedChars)}_${JSON.stringify(save.charTrees)}_${JSON.stringify(save.upgrades)}`;
       if (modeChanged || this.renderedUpgradeKey !== key) {
         this.renderedMode = 'upgrades';
         this.renderedUpgradeKey = key;
@@ -134,26 +147,29 @@ export class AppUI {
   private renderTitle(save: SaveData): void {
     const charDef = getCharacterDef(save.selectedChar);
     const tree = save.charTrees[save.selectedChar];
-    const totalTreeLv =
-      tree.branches.weapon + tree.branches.tactical + tree.branches.agility + tree.branches.chassis;
+    const totalLv = getTotalTreeLevel(tree);
+    const spriteUrl = getSpriteDataUrl(getCharacterSprites(save.selectedChar).run1, 4);
 
     this.root.innerHTML = `
       <div class="overlay-backdrop">
         <div class="modal-panel">
           <h1 class="title-logo">NEON ABYSS<br/>DIVE</h1>
-          <div class="title-sub">無限横スクロール・スキルツリー・ローグライト</div>
+          <div class="title-sub">戦略交戦・スキルツリー・ローグライト</div>
 
           <div class="selected-char-banner" style="border-color: ${charDef.accent};">
-            <div>
-              <div class="pixel-num" style="font-size: 12px; color: ${charDef.accent};">
-                DIVER // ${charDef.name}
-              </div>
-              <div style="font-size: 11px; color: var(--text-dim); margin-top: 2px;">
-                ${charDef.title} (TREE LV ${totalTreeLv})
+            <div style="display: flex; align-items: center; gap: 10px;">
+              <img src="${spriteUrl}" alt="${charDef.name}" style="width: 40px; height: 40px; image-rendering: pixelated;" />
+              <div>
+                <div class="pixel-num" style="font-size: 12px; color: ${charDef.accent};">
+                  ${charDef.name}
+                </div>
+                <div style="font-size: 11px; color: var(--text-dim); margin-top: 2px;">
+                  ${charDef.roleLabel}
+                </div>
               </div>
             </div>
-            <div class="pixel-num" style="font-size: 9px; color: var(--lime);">
-              EVO ${tree.activeEvolutions.length}
+            <div class="pixel-num" style="font-size: 9px; color: var(--lime); text-align: right;">
+              LV ${totalLv}<br/>SP ${tree.activeSpecials.length}
             </div>
           </div>
 
@@ -163,12 +179,12 @@ export class AppUI {
               <div class="stat-card-val cyan">${save.bestDepth}m</div>
             </div>
             <div class="stat-card">
-              <div class="stat-card-label">CREDIT (BIT)</div>
+              <div class="stat-card-label">CREDIT</div>
               <div class="stat-card-val gold">◆ ${save.bits}</div>
             </div>
             <div class="stat-card">
-              <div class="stat-card-label">ABYSS CORE</div>
-              <div class="stat-card-val" style="color: #c77dff;">★ ${save.cores}</div>
+              <div class="stat-card-label">SPECIAL ITEM</div>
+              <div class="stat-card-val" style="color: #ff9f1c;">★ ${save.cores}</div>
             </div>
           </div>
 
@@ -180,8 +196,8 @@ export class AppUI {
             <button class="cyber-btn ghost" id="btn-sound-toggle">SOUND: ${save.soundEnabled ? 'ON' : 'OFF'}</button>
           </div>
           <div class="hint-text">
-            1000mごとにボス出現！撃破でレア素材「ABYSS CORE」とボス専用スキルを獲得。<br/>
-            スキルツリー（最大Lv.500＋深化ステップ＋CORE特殊進化）でダイバーを極限強化せよ！
+            敵ウェーブを殲滅して前進！敵の赤い予兆を見て「回避 / パリィ / ダメカ」スキルを合わせよう。<br/>
+            深層突破にはスキルツリー（右: クレジット強化 / 左: 特殊アイテム進化）の育成が不可欠！
           </div>
         </div>
       </div>
@@ -195,8 +211,6 @@ export class AppUI {
   private renderUpgrades(save: SaveData): void {
     const charDef = getCharacterDef(this.viewingChar);
     const isUnlocked = save.unlockedChars.includes(this.viewingChar);
-    const isSelected = save.selectedChar === this.viewingChar;
-    const tree = save.charTrees[this.viewingChar];
 
     const charTabsHtml = CHARACTERS.map((c) => {
       const unlocked = save.unlockedChars.includes(c.id);
@@ -209,157 +223,16 @@ export class AppUI {
           style="${active ? `border-color: ${c.accent}; color: ${c.accent};` : ''}"
         >
           <span>${c.name}${equipped ? ' ★' : ''}</span>
-          <span style="font-size: 9px; opacity: 0.8;">${unlocked ? 'READY' : `🔒 ${c.unlockCost}`}</span>
+          <span style="font-size: 9px; opacity: 0.85;">${unlocked ? c.combatStyle.toUpperCase() : `🔒 ${c.unlockCost}`}</span>
         </button>
       `;
     }).join('');
 
-    const charSummaryHtml = `
-      <div class="char-detail-box" style="border-color: ${charDef.accent};">
-        <div class="char-detail-header">
-          <div>
-            <div class="pixel-num" style="font-size: 13px; color: ${charDef.accent};">${charDef.name}</div>
-            <div style="font-size: 11px; color: var(--text-dim);">${charDef.title}</div>
-          </div>
-          <div>
-            ${
-              !isUnlocked
-                ? `<button class="upgrade-buy-btn" id="btn-unlock-char" style="padding: 6px 12px;" ${
-                    save.bits >= charDef.unlockCost ? '' : 'disabled'
-                  }>UNLOCK // ${charDef.unlockCost} CREDIT</button>`
-                : isSelected
-                  ? `<span class="equipped-pill">EQUIPPED</span>`
-                  : `<button class="cyber-btn" id="btn-select-char" style="min-height: 34px; min-width: 95px; padding: 6px 10px; font-size: 12px;">出撃機体にする</button>`
-            }
-          </div>
-        </div>
-        <div style="font-size: 12px; color: var(--text-main); line-height: 1.4; margin: 6px 0;">
-          ${charDef.description}
-        </div>
-        <div class="char-kit-tags">
-          <span class="kit-chip">通常: ${charDef.primaryName}</span>
-          <span class="kit-chip">${charDef.skillA.code}: ${charDef.skillA.sub}</span>
-          <span class="kit-chip">${charDef.skillB.code}: ${charDef.skillB.sub}</span>
-        </div>
-      </div>
-    `;
-
     let bodyHtml = '';
-
-    if (this.activeTab === 'tree') {
-      const branchesHtml = TREE_BRANCHES.map((b) => {
-        const lv = tree.branches[b.id] ?? 0;
-        const isMax = lv >= b.maxLevel;
-        const cost1 = getTreeBranchCost(lv);
-        const bulk10 = calcBulkUpgrade(lv, b.maxLevel, save.bits, 10);
-        const bulkMax = calcBulkUpgrade(lv, b.maxLevel, save.bits, 500);
-        const nextMs = getNextMilestone(b, lv);
-
-        const prevMsLv = b.milestones.filter((m) => m.level <= lv).pop()?.level ?? 0;
-        const targetMsLv = nextMs ? nextMs.level : b.maxLevel;
-        const segPct = nextMs
-          ? Math.min(100, Math.round(((lv - prevMsLv) / Math.max(1, targetMsLv - prevMsLv)) * 100))
-          : 100;
-
-        const unlockedMilestones = b.milestones
-          .map(
-            (m) =>
-              `<span class="ms-pip ${lv >= m.level ? 'reached' : ''}" title="Lv.${m.level} ${m.title}: ${m.description}">Lv${m.level}</span>`
-          )
-          .join('');
-
-        return `
-          <div class="tree-branch-card">
-            <div class="upgrade-top">
-              <span class="upgrade-name">${b.name}</span>
-              <span class="upgrade-lv">LV ${lv} / ${b.maxLevel}</span>
-            </div>
-            <div class="tree-stat-line">${b.statSummary(lv)}</div>
-            <div class="ms-pip-row">${unlockedMilestones}</div>
-            <div class="ms-progress-box">
-              <div class="ms-progress-bar" style="width: ${segPct}%"></div>
-              <div class="ms-progress-text">
-                ${
-                  nextMs
-                    ? `NEXT 深化 [Lv.${nextMs.level} ${nextMs.title}]: ${nextMs.description}`
-                    : '★ 全ステップ深化コンプリート！'
-                }
-              </div>
-            </div>
-            <div class="bulk-btn-row">
-              <button
-                class="upgrade-buy-btn"
-                data-tree-branch="${b.id}"
-                data-tree-count="1"
-                ${!isUnlocked || isMax || save.bits < cost1 ? 'disabled' : ''}
-              >
-                ${isMax ? 'MAX' : `+1 (${cost1})`}
-              </button>
-              <button
-                class="upgrade-buy-btn"
-                data-tree-branch="${b.id}"
-                data-tree-count="10"
-                ${!isUnlocked || isMax || bulk10.levelsToBuy === 0 ? 'disabled' : ''}
-              >
-                ${isMax ? 'MAX' : `+${bulk10.levelsToBuy || 10} (${bulk10.totalCost || '-'})`}
-              </button>
-              <button
-                class="upgrade-buy-btn"
-                data-tree-branch="${b.id}"
-                data-tree-count="500"
-                ${!isUnlocked || isMax || bulkMax.levelsToBuy === 0 ? 'disabled' : ''}
-              >
-                ${isMax ? 'MAX' : `+MAX (+${bulkMax.levelsToBuy})`}
-              </button>
-            </div>
-          </div>
-        `;
-      }).join('');
-
-      bodyHtml = `<div class="tree-grid">${branchesHtml}</div>`;
-    } else if (this.activeTab === 'evo') {
-      const evos = getCharacterEvolutions(this.viewingChar);
-      const evoCards = evos
-        .map((evo) => {
-          const unlocked = tree.unlockedEvolutions.includes(evo.id);
-          const active = tree.activeEvolutions.includes(evo.id);
-          const branchDef = TREE_BRANCHES.find((b) => b.id === evo.reqBranch);
-          const curBranchLv = tree.branches[evo.reqBranch] ?? 0;
-          const reqMet = curBranchLv >= evo.reqLevel;
-          const canUnlock = isUnlocked && !unlocked && reqMet && save.cores >= evo.coreCost;
-
-          return `
-            <div class="evo-card ${unlocked ? (active ? 'evo-active' : 'evo-unlocked') : ''}">
-              <div class="upgrade-top">
-                <span class="choice-tag" style="color: #c77dff;">[${evo.tag}]</span>
-                <span class="upgrade-lv" style="color: ${unlocked ? (active ? 'var(--lime)' : 'var(--text-dim)') : '#c77dff'};">
-                  ${unlocked ? (active ? 'BUILD: ON' : 'BUILD: OFF') : `★ ${evo.coreCost} CORE`}
-                </span>
-              </div>
-              <div class="upgrade-name" style="color: var(--gold);">${evo.name}</div>
-              <div class="upgrade-desc">${evo.description}</div>
-              <div style="font-size: 11px; color: ${reqMet ? 'var(--lime)' : 'var(--danger)'};">
-                条件: ${branchDef?.name ?? evo.reqBranch} Lv.${evo.reqLevel} (現在 Lv.${curBranchLv})
-              </div>
-              ${
-                unlocked
-                  ? `<button class="cyber-btn ${active ? 'primary' : 'ghost'}" data-evo-toggle="${evo.id}" style="min-height: 36px; padding: 6px; font-size: 12px;">
-                      ${active ? '✓ 装備中（タップでOFF）' : 'OFF（タップで装備）'}
-                    </button>`
-                  : `<button class="upgrade-buy-btn evo-buy" data-evo-unlock="${evo.id}" ${canUnlock ? '' : 'disabled'}>
-                      UNLOCK EVOLUTION // ★ ${evo.coreCost} CORE
-                    </button>`
-              }
-            </div>
-          `;
-        })
-        .join('');
-
+    if (this.activeTab === 'visual_tree') {
       bodyHtml = `
-        <div class="hint-text" style="margin: 0 0 8px; text-align: left;">
-          ★ ABYSS CORE は 1000m ごとのボス撃破（確定）およびエリート敵（低確率）から獲得できます。解放した特殊進化はいつでもON/OFF切替可能です。
-        </div>
-        <div class="upgrade-grid">${evoCards}</div>
+        ${this.buildVisualTreeDiagramHtml(save)}
+        ${this.buildNodeInspectorHtml(save)}
       `;
     } else {
       const cardsHtml = UPGRADE_DEFS.map((def) => {
@@ -394,26 +267,23 @@ export class AppUI {
         <div class="modal-panel gold wide-modal">
           <div class="upgrade-header">
             <div>
-              <div class="pixel-num" style="color: var(--gold); font-size: 12px;">DIVER &amp; SKILL TREE</div>
+              <div class="pixel-num" style="color: var(--gold); font-size: 11px;">CHARACTER SKILL TREE</div>
+              <div style="font-size: 11px; color: var(--text-dim);">左: 特殊アイテム進化 ／ 右: クレジット強化 (計1500段階)</div>
             </div>
-            <div style="display: flex; gap: 10px; align-items: center;">
+            <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
               <div class="bit-badge">◆ ${save.bits}</div>
-              <div class="bit-badge" style="color: #c77dff;">★ ${save.cores} CORE</div>
+              <div class="bit-badge" style="color: #ff9f1c;">★ ${save.cores}</div>
             </div>
           </div>
 
           <div class="char-tabs-row">${charTabsHtml}</div>
-          ${charSummaryHtml}
 
           <div class="subtab-row">
-            <button class="subtab-btn ${this.activeTab === 'tree' ? 'active' : ''}" data-tab="tree">
-              CREDIT TREE (Lv.500)
-            </button>
-            <button class="subtab-btn ${this.activeTab === 'evo' ? 'active' : ''}" data-tab="evo">
-              CORE 特殊進化 (${tree.unlockedEvolutions.length}/3)
+            <button class="subtab-btn ${this.activeTab === 'visual_tree' ? 'active' : ''}" data-tab="visual_tree">
+              ${charDef.name} スキルツリー ${!isUnlocked ? '(未解放)' : ''}
             </button>
             <button class="subtab-btn ${this.activeTab === 'global' ? 'active' : ''}" data-tab="global">
-              共通強化
+              共通ベース強化
             </button>
           </div>
 
@@ -423,18 +293,291 @@ export class AppUI {
             <button class="cyber-btn primary" id="btn-upg-dive">DIVE START (${getCharacterDef(save.selectedChar).name})</button>
             <button class="cyber-btn ghost" id="btn-upg-back">TITLE</button>
           </div>
-          <div style="margin-top: 8px; text-align: right;">
-            <button class="icon-btn" id="btn-reset-save" style="border-color: rgba(255,59,92,0.5); color: var(--danger);">RESET DATA</button>
+          <div style="margin-top: 8px; display: flex; justify-content: space-between; align-items: center;">
+            <button class="icon-btn" id="btn-test-grant" style="border-color: rgba(57,255,20,0.5); color: var(--lime);">
+              [TEST: +5000◆ / +5★]
+            </button>
+            <button class="icon-btn" id="btn-reset-save" style="border-color: rgba(255,59,92,0.5); color: var(--danger);">
+              RESET DATA
+            </button>
           </div>
         </div>
       </div>
     `;
 
-    // Character tabs
+    this.bindUpgradeEvents(save);
+  }
+
+  private buildVisualTreeDiagramHtml(save: SaveData): string {
+    const charDef = getCharacterDef(this.viewingChar);
+    const tree = save.charTrees[this.viewingChar];
+    const totalLv = getTotalTreeLevel(tree);
+    const spriteUrl = getSpriteDataUrl(getCharacterSprites(this.viewingChar).run1, 4);
+
+    // Coordinates in a 700x260 virtual board matching the user's hand-drawn diagram!
+    const rowY = [48, 130, 212];
+    const leftColX = { 1: 185, 2: 72 }; // col 1: inner yellow, col 2: outer orange
+    const rightColX = { 1: 492, 2: 584, 3: 654 }; // col 1: red, col 2: blue, col 3: cyan
+    const centerX = 340;
+    const centerY = 130;
+
+    // Build SVG connector lines matching the sketch colors
+    const svgLines: string[] = [];
+
+    // Left trunk (yellow) from center circle left edge (292) to branch fork (238), then 3 rows
+    svgLines.push(
+      `<line x1="292" y1="${centerY}" x2="238" y2="${centerY}" stroke="#f7e018" stroke-width="3" />`
+    );
+    for (let r = 0; r < 3; r++) {
+      const y = rowY[r];
+      svgLines.push(
+        `<polyline points="238,${centerY} 222,${y} ${leftColX[1]},${y}" fill="none" stroke="#f7e018" stroke-width="2.8" />`
+      );
+      svgLines.push(
+        `<line x1="${leftColX[1]}" y1="${y}" x2="${leftColX[2]}" y2="${y}" stroke="#ff9f1c" stroke-width="2.8" />`
+      );
+    }
+
+    // Right trunk (red) from center circle right edge (388) to branch fork (435), then 3 rows
+    svgLines.push(
+      `<line x1="388" y1="${centerY}" x2="435" y2="${centerY}" stroke="#ff3b3b" stroke-width="3" />`
+    );
+    for (let r = 0; r < 3; r++) {
+      const y = rowY[r];
+      svgLines.push(
+        `<polyline points="435,${centerY} 454,${y} ${rightColX[1]},${y}" fill="none" stroke="#ff3b3b" stroke-width="2.8" />`
+      );
+      svgLines.push(
+        `<line x1="${rightColX[1]}" y1="${y}" x2="${rightColX[2]}" y2="${y}" stroke="#2979ff" stroke-width="2.8" />`
+      );
+      svgLines.push(
+        `<line x1="${rightColX[2]}" y1="${y}" x2="${rightColX[3]}" y2="${y}" stroke="#00f0ff" stroke-width="2.5" />`
+      );
+    }
+
+    // Left Special Nodes (Yellow -> Orange)
+    const specialBtnsHtml = charDef.specialNodes
+      .map((sp) => {
+        const xPct = ((leftColX[sp.col] / 700) * 100).toFixed(2);
+        const yPct = ((rowY[sp.row] / 260) * 100).toFixed(2);
+        const unlocked = tree.unlockedSpecials.includes(sp.id);
+        const active = tree.activeSpecials.includes(sp.id);
+        const avail = isSpecialNodeUnlocked(tree, sp);
+        const isSelected =
+          this.selectedNode.kind === 'special' && this.selectedNode.id === sp.id;
+
+        return `
+          <button
+            class="tree-node-circle special-${sp.tier} ${unlocked ? (active ? 'is-active' : 'is-off') : avail ? 'is-avail' : 'is-locked'} ${isSelected ? 'is-selected' : ''}"
+            style="left: ${xPct}%; top: ${yPct}%;"
+            data-sel-special="${sp.id}"
+            title="${sp.name}"
+          >
+            <span class="node-code">${sp.shortLabel}</span>
+            <span class="node-lv">${unlocked ? (active ? 'ON' : 'OFF') : `★${sp.coreCost}`}</span>
+          </button>
+        `;
+      })
+      .join('');
+
+    // Right Credit Nodes (Red -> Blue -> Cyan)
+    const creditBtnsHtml = CREDIT_NODES.map((cn) => {
+      const xPct = ((rightColX[cn.col] / 700) * 100).toFixed(2);
+      const yPct = ((rowY[cn.row] / 260) * 100).toFixed(2);
+      const lv = tree.creditNodes[cn.id] ?? 0;
+      const avail = isCreditNodeUnlocked(tree, cn);
+      const isSelected =
+        this.selectedNode.kind === 'credit' && this.selectedNode.id === cn.id;
+
+      return `
+        <button
+          class="tree-node-circle credit-${cn.tier} ${lv > 0 ? 'is-leveled' : avail ? 'is-avail' : 'is-locked'} ${isSelected ? 'is-selected' : ''}"
+          style="left: ${xPct}%; top: ${yPct}%;"
+          data-sel-credit="${cn.id}"
+          title="${cn.name}"
+        >
+          <span class="node-code">${cn.shortLabel}</span>
+          <span class="node-lv">${avail ? `${lv}` : '🔒'}</span>
+        </button>
+      `;
+    }).join('');
+
+    const coreSelected = this.selectedNode.kind === 'core';
+    const centerXPct = ((centerX / 700) * 100).toFixed(2);
+    const centerYPct = ((centerY / 260) * 100).toFixed(2);
+
+    return `
+      <div class="tree-map-scroll">
+        <div class="tree-map-board">
+          <div class="tree-side-caption left">◀ 特殊アイテム進化 (★)</div>
+          <div class="tree-side-caption right">クレジット強化 (◆) ▶</div>
+          <svg class="tree-svg" viewBox="0 0 700 260" preserveAspectRatio="none">
+            ${svgLines.join('')}
+          </svg>
+
+          ${specialBtnsHtml}
+
+          <button
+            class="tree-core-circle ${coreSelected ? 'is-selected' : ''}"
+            style="left: ${centerXPct}%; top: ${centerYPct}%;"
+            data-sel-core="1"
+          >
+            <img src="${spriteUrl}" alt="${charDef.name}" class="core-sprite" />
+            <span class="core-name">${charDef.name}</span>
+            <span class="core-lv">LV ${totalLv}</span>
+          </button>
+
+          ${creditBtnsHtml}
+        </div>
+      </div>
+    `;
+  }
+
+  private buildNodeInspectorHtml(save: SaveData): string {
+    const charDef = getCharacterDef(this.viewingChar);
+    const isCharUnlocked = save.unlockedChars.includes(this.viewingChar);
+    const isEquipped = save.selectedChar === this.viewingChar;
+    const tree = save.charTrees[this.viewingChar];
+
+    // If character is locked or center core is selected, show character unlock/info panel
+    if (!isCharUnlocked || this.selectedNode.kind === 'core') {
+      return `
+        <div class="node-inspector" style="border-color: ${charDef.accent};">
+          <div class="upgrade-top">
+            <div>
+              <span class="pixel-num" style="font-size: 13px; color: ${charDef.accent};">${charDef.name}</span>
+              <span style="font-size: 12px; color: var(--text-dim); margin-left: 8px;">${charDef.roleLabel}</span>
+            </div>
+            <div>
+              ${
+                !isCharUnlocked
+                  ? `<button class="upgrade-buy-btn" id="btn-unlock-char" style="padding: 6px 14px;" ${
+                      save.bits >= charDef.unlockCost ? '' : 'disabled'
+                    }>機体アンロック // ◆ ${charDef.unlockCost}</button>`
+                  : isEquipped
+                    ? `<span class="equipped-pill">出撃中</span>`
+                    : `<button class="cyber-btn" id="btn-select-char" style="min-height: 32px; min-width: 110px; padding: 5px 10px; font-size: 12px;">この機体で出撃</button>`
+              }
+            </div>
+          </div>
+          <div class="upgrade-desc" style="margin: 6px 0;">${charDef.description}</div>
+          <div class="char-kit-tags">
+            <span class="kit-chip">通常: ${charDef.primaryName}</span>
+            <span class="kit-chip">[1] ${charDef.skill1.code}: ${charDef.skill1.sub}</span>
+            <span class="kit-chip">[2] ${charDef.skill2.code}: ${charDef.skill2.sub}</span>
+            <span class="kit-chip" style="border-color: var(--gold);">[3] ${charDef.skill3.code}: ${charDef.skill3.sub}</span>
+          </div>
+        </div>
+      `;
+    }
+
+    if (this.selectedNode.kind === 'credit') {
+      const def = getCreditNodeDef(this.selectedNode.id);
+      const lv = tree.creditNodes[def.id] ?? 0;
+      const isMax = lv >= def.maxLevel;
+      const unlocked = isCreditNodeUnlocked(tree, def);
+      const parentDef = def.parentId ? getCreditNodeDef(def.parentId) : null;
+
+      const cost1 = getCreditNodeCost(def, lv);
+      const bulk10 = calcCreditNodeBulk(def, lv, save.bits, 10);
+      const bulkMax = calcCreditNodeBulk(def, lv, save.bits, def.maxLevel);
+
+      const tierColor =
+        def.tier === 'red' ? '#ff4d4d' : def.tier === 'blue' ? '#4dabf7' : '#00f0ff';
+
+      return `
+        <div class="node-inspector" style="border-color: ${tierColor};">
+          <div class="upgrade-top">
+            <span class="upgrade-name" style="color: ${tierColor};">${def.name}</span>
+            <span class="upgrade-lv">LV ${lv} / ${def.maxLevel}</span>
+          </div>
+          <div class="tree-stat-line">${def.statText(lv)}</div>
+          <div class="upgrade-desc">${def.description}</div>
+          <div class="step-bonus-line">★ ステップ深化: ${def.stepBonusDesc}</div>
+          ${
+            !unlocked && parentDef
+              ? `<div style="font-size: 12px; color: var(--danger); margin-top: 4px;">
+                  🔒 解放条件: 「${parentDef.name}」を Lv.${def.reqParentLevel} 以上に強化
+                </div>`
+              : `<div class="bulk-btn-row" style="margin-top: 6px;">
+                  <button
+                    class="upgrade-buy-btn"
+                    data-credit-buy="${def.id}"
+                    data-buy-count="1"
+                    ${isMax || save.bits < cost1 ? 'disabled' : ''}
+                  >
+                    ${isMax ? 'MAX' : `+1 (◆${cost1})`}
+                  </button>
+                  <button
+                    class="upgrade-buy-btn"
+                    data-credit-buy="${def.id}"
+                    data-buy-count="10"
+                    ${isMax || bulk10.levelsToBuy === 0 ? 'disabled' : ''}
+                  >
+                    ${isMax ? 'MAX' : `+${bulk10.levelsToBuy || 10} (◆${bulk10.totalCost || '-'})`}
+                  </button>
+                  <button
+                    class="upgrade-buy-btn"
+                    data-credit-buy="${def.id}"
+                    data-buy-count="250"
+                    ${isMax || bulkMax.levelsToBuy === 0 ? 'disabled' : ''}
+                  >
+                    ${isMax ? 'MAX' : `+MAX (+${bulkMax.levelsToBuy})`}
+                  </button>
+                </div>`
+          }
+        </div>
+      `;
+    }
+
+    // Special node inspector (Left Yellow / Orange nodes)
+    const selectedSpId = this.selectedNode.kind === 'special' ? this.selectedNode.id : 'sp_top_1';
+    const spDef =
+      charDef.specialNodes.find((s) => s.id === selectedSpId) ?? charDef.specialNodes[0];
+    const unlocked = tree.unlockedSpecials.includes(spDef.id);
+    const active = tree.activeSpecials.includes(spDef.id);
+    const parentUnlocked = isSpecialNodeUnlocked(tree, spDef);
+    const parentSp = spDef.parentId
+      ? charDef.specialNodes.find((s) => s.id === spDef.parentId)
+      : null;
+    const spColor = spDef.tier === 'yellow' ? '#f7e018' : '#ff9f1c';
+
+    return `
+      <div class="node-inspector" style="border-color: ${spColor};">
+        <div class="upgrade-top">
+          <span class="upgrade-name" style="color: ${spColor};">${spDef.name}</span>
+          <span class="upgrade-lv" style="color: ${unlocked ? (active ? 'var(--lime)' : 'var(--text-dim)') : spColor};">
+            ${unlocked ? (active ? 'BUILD: ON' : 'BUILD: OFF') : `★ ${spDef.coreCost} SPECIAL`}
+          </span>
+        </div>
+        <div class="upgrade-desc">${spDef.description}</div>
+        ${
+          unlocked
+            ? `<button class="cyber-btn ${active ? 'primary' : 'ghost'}" data-special-toggle="${spDef.id}" style="margin-top: 6px; min-height: 36px; padding: 6px; font-size: 12px;">
+                ${active ? '✓ 特殊ビルド適用中（タップでOFF）' : 'OFF（タップでビルド有効化）'}
+              </button>`
+            : !parentUnlocked && parentSp
+              ? `<div style="font-size: 12px; color: var(--danger); margin-top: 6px;">
+                  🔒 解放条件: 手前の黄色ノード「${parentSp.name}」を先に解放
+                </div>`
+              : `<button class="upgrade-buy-btn evo-buy" data-special-unlock="${spDef.id}" style="margin-top: 6px;" ${
+                  save.cores >= spDef.coreCost ? '' : 'disabled'
+                }>
+                  特殊進化を解放 // ★ ${spDef.coreCost} SPECIAL ITEM
+                </button>`
+        }
+      </div>
+    `;
+  }
+
+  private bindUpgradeEvents(save: SaveData): void {
     this.root.querySelectorAll<HTMLButtonElement>('[data-view-char]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const cid = btn.dataset.viewChar as CharacterId;
         this.viewingChar = cid;
+        if (!save.unlockedChars.includes(cid)) {
+          this.selectedNode = { kind: 'core' };
+        }
         if (save.unlockedChars.includes(cid) && save.selectedChar !== cid) {
           this.engine.selectCharacter(cid);
         } else {
@@ -444,6 +587,38 @@ export class AppUI {
       });
     });
 
+    this.root.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.activeTab = btn.dataset.tab as UpgradeViewTab;
+        this.renderedUpgradeKey = '';
+        this.renderUpgrades(this.engine.getSave());
+      });
+    });
+
+    // Visual tree node selection
+    this.root.querySelector('[data-sel-core]')?.addEventListener('click', () => {
+      this.selectedNode = { kind: 'core' };
+      this.renderedUpgradeKey = '';
+      this.renderUpgrades(this.engine.getSave());
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-sel-credit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedNode = { kind: 'credit', id: btn.dataset.selCredit as CreditNodeId };
+        this.renderedUpgradeKey = '';
+        this.renderUpgrades(this.engine.getSave());
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-sel-special]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedNode = { kind: 'special', id: btn.dataset.selSpecial as SpecialNodeId };
+        this.renderedUpgradeKey = '';
+        this.renderUpgrades(this.engine.getSave());
+      });
+    });
+
+    // Inspector actions
     this.root.querySelector('#btn-unlock-char')?.addEventListener('click', () => {
       this.engine.unlockCharacter(this.viewingChar);
     });
@@ -451,39 +626,28 @@ export class AppUI {
       this.engine.selectCharacter(this.viewingChar);
     });
 
-    // Sub-tabs
-    this.root.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>('[data-credit-buy]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.activeTab = btn.dataset.tab as UpgradeTab;
-        this.renderedUpgradeKey = '';
-        this.renderUpgrades(this.engine.getSave());
+        const nodeId = btn.dataset.creditBuy as CreditNodeId;
+        const count = Number(btn.dataset.buyCount || '1');
+        this.engine.upgradeCreditNode(this.viewingChar, nodeId, count);
       });
     });
 
-    // Tree bulk buttons
-    this.root.querySelectorAll<HTMLButtonElement>('[data-tree-branch]').forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>('[data-special-unlock]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const branch = btn.dataset.treeBranch as TreeBranchId;
-        const count = Number(btn.dataset.treeCount || '1');
-        this.engine.upgradeTreeBranch(this.viewingChar, branch, count);
+        const spId = btn.dataset.specialUnlock as SpecialNodeId;
+        this.engine.unlockSpecialNode(this.viewingChar, spId);
       });
     });
 
-    // Core evolutions
-    this.root.querySelectorAll<HTMLButtonElement>('[data-evo-unlock]').forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>('[data-special-toggle]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const evoId = btn.dataset.evoUnlock as EvolutionId;
-        this.engine.unlockEvolution(this.viewingChar, evoId);
-      });
-    });
-    this.root.querySelectorAll<HTMLButtonElement>('[data-evo-toggle]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const evoId = btn.dataset.evoToggle as EvolutionId;
-        this.engine.toggleEvolution(this.viewingChar, evoId);
+        const spId = btn.dataset.specialToggle as SpecialNodeId;
+        this.engine.toggleSpecialNode(this.viewingChar, spId);
       });
     });
 
-    // Global upgrades
     this.root.querySelectorAll<HTMLButtonElement>('[data-upgrade]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.dataset.upgrade as UpgradeId;
@@ -491,6 +655,9 @@ export class AppUI {
       });
     });
 
+    this.root.querySelector('#btn-test-grant')?.addEventListener('click', () => {
+      this.engine.grantTestResources();
+    });
     this.root.querySelector('#btn-upg-dive')?.addEventListener('click', () => this.engine.startRun());
     this.root.querySelector('#btn-upg-back')?.addEventListener('click', () => this.engine.openTitle());
     this.root.querySelector('#btn-reset-save')?.addEventListener('click', () => {
@@ -544,7 +711,7 @@ export class AppUI {
           <div class="hint-text" style="margin-top: 4px;">
             ${
               isBossReward
-                ? 'ボス撃破ボーナス！特別なレリックスキルを1つ選択（ABYSS COREも獲得済み！）'
+                ? 'ボス撃破ボーナス！特別なレリックスキルを1つ選択（特殊アイテム ★CORE も獲得！）'
                 : '今回のダイブで稼働させる強化スキルを1つ選択（深層ほどRARE確率UP）'
             }
           </div>
@@ -607,7 +774,7 @@ export class AppUI {
             SIGNAL LOST
           </div>
           <div style="text-align: center; font-size: 13px; color: var(--text-dim); margin: 4px 0 14px;">
-            ${run.isNewBest ? '★ NEW RECORD DEPTH REACHED! ★' : 'ダイブ終了。獲得クレジットとCOREでスキルツリーを強化しよう。'}
+            ${run.isNewBest ? '★ NEW RECORD DEPTH REACHED! ★' : '強敵に敗北…！スキルツリーを強化して再挑戦しよう。'}
           </div>
           <div class="stats-strip">
             <div class="stat-card">
@@ -619,16 +786,16 @@ export class AppUI {
               <div class="stat-card-val gold">+${run.bitsEarned}</div>
             </div>
             <div class="stat-card">
-              <div class="stat-card-label">ABYSS CORE</div>
-              <div class="stat-card-val" style="color: #c77dff;">+${run.coresEarned}</div>
+              <div class="stat-card-label">SPECIAL</div>
+              <div class="stat-card-val" style="color: #ff9f1c;">+${run.coresEarned}</div>
             </div>
           </div>
           <div style="text-align: center; margin-bottom: 14px; font-size: 13px;">
             所持: <span class="pixel-num" style="color: var(--gold);">◆ ${save.bits}</span> /
-            <span class="pixel-num" style="color: #c77dff;">★ ${save.cores} CORE</span>
+            <span class="pixel-num" style="color: #ff9f1c;">★ ${save.cores}</span>
           </div>
           <div class="btn-row">
-            <button class="cyber-btn magenta" id="btn-go-upgrades">SKILL TREE</button>
+            <button class="cyber-btn magenta" id="btn-go-upgrades">SKILL TREE 強化</button>
             <button class="cyber-btn primary" id="btn-go-retry">RETRY DIVE</button>
           </div>
         </div>
@@ -700,23 +867,23 @@ export class AppUI {
             </button>
           </div>
           <div class="action-controls">
-            <button class="action-btn ${charDef.skillA.colorClass}" id="btn-skill-a">
-              <span class="action-btn-title">${charDef.skillA.code}</span>
-              <span class="action-btn-sub">${charDef.skillA.sub}</span>
-              <div class="action-cd-mask" id="skilla-mask" style="height: 0%"></div>
-              <div class="action-cd-text" id="skilla-cd"></div>
+            <button class="action-btn ${charDef.skill1.colorClass}" id="btn-skill-1">
+              <span class="action-btn-title">${charDef.skill1.code}</span>
+              <span class="action-btn-sub">${charDef.skill1.sub}</span>
+              <div class="action-cd-mask" id="skill1-mask" style="height: 0%"></div>
+              <div class="action-cd-text" id="skill1-cd"></div>
             </button>
-            <button class="action-btn ${charDef.skillB.colorClass}" id="btn-skill-b">
-              <span class="action-btn-title">${charDef.skillB.code}</span>
-              <span class="action-btn-sub">${charDef.skillB.sub}</span>
-              <div class="action-cd-mask" id="skillb-mask" style="height: 0%"></div>
-              <div class="action-cd-text" id="skillb-cd"></div>
+            <button class="action-btn ${charDef.skill2.colorClass}" id="btn-skill-2">
+              <span class="action-btn-title">${charDef.skill2.code}</span>
+              <span class="action-btn-sub">${charDef.skill2.sub}</span>
+              <div class="action-cd-mask" id="skill2-mask" style="height: 0%"></div>
+              <div class="action-cd-text" id="skill2-cd"></div>
             </button>
-            <button class="action-btn dash" id="btn-dash">
-              <span class="action-btn-title">PHASE</span>
-              <span class="action-btn-sub">無敵回避</span>
-              <div class="action-cd-mask" id="dash-mask" style="height: 0%"></div>
-              <div class="action-cd-text" id="dash-cd"></div>
+            <button class="action-btn ${charDef.skill3.colorClass}" id="btn-skill-3">
+              <span class="action-btn-title">${charDef.skill3.code}</span>
+              <span class="action-btn-sub">${charDef.skill3.sub}</span>
+              <div class="action-cd-mask" id="skill3-mask" style="height: 0%"></div>
+              <div class="action-cd-text" id="skill3-cd"></div>
             </button>
           </div>
         </div>
@@ -740,15 +907,15 @@ export class AppUI {
     this.levelUpBtn = this.root.querySelector('#btn-levelup-open') as HTMLButtonElement;
     this.holdBtn = this.root.querySelector('#btn-hold-toggle') as HTMLButtonElement;
 
-    this.dashBtn = this.root.querySelector('#btn-dash') as HTMLButtonElement;
-    this.dashMask = this.root.querySelector('#dash-mask') as HTMLElement;
-    this.dashCdText = this.root.querySelector('#dash-cd') as HTMLElement;
-    this.skillABtn = this.root.querySelector('#btn-skill-a') as HTMLButtonElement;
-    this.skillAMask = this.root.querySelector('#skilla-mask') as HTMLElement;
-    this.skillACdText = this.root.querySelector('#skilla-cd') as HTMLElement;
-    this.skillBBtn = this.root.querySelector('#btn-skill-b') as HTMLButtonElement;
-    this.skillBMask = this.root.querySelector('#skillb-mask') as HTMLElement;
-    this.skillBCdText = this.root.querySelector('#skillb-cd') as HTMLElement;
+    this.skill1Btn = this.root.querySelector('#btn-skill-1') as HTMLButtonElement;
+    this.skill1Mask = this.root.querySelector('#skill1-mask') as HTMLElement;
+    this.skill1CdText = this.root.querySelector('#skill1-cd') as HTMLElement;
+    this.skill2Btn = this.root.querySelector('#btn-skill-2') as HTMLButtonElement;
+    this.skill2Mask = this.root.querySelector('#skill2-mask') as HTMLElement;
+    this.skill2CdText = this.root.querySelector('#skill2-cd') as HTMLElement;
+    this.skill3Btn = this.root.querySelector('#btn-skill-3') as HTMLButtonElement;
+    this.skill3Mask = this.root.querySelector('#skill3-mask') as HTMLElement;
+    this.skill3CdText = this.root.querySelector('#skill3-cd') as HTMLElement;
 
     this.levelUpBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -758,17 +925,17 @@ export class AppUI {
       e.preventDefault();
       this.engine.toggleHoldMode();
     });
-    this.dashBtn.addEventListener('pointerdown', (e) => {
+    this.skill1Btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      this.engine.triggerDash();
+      this.engine.triggerSkill1();
     });
-    this.skillABtn.addEventListener('pointerdown', (e) => {
+    this.skill2Btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      this.engine.triggerSkillA();
+      this.engine.triggerSkill2();
     });
-    this.skillBBtn.addEventListener('pointerdown', (e) => {
+    this.skill3Btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      this.engine.triggerSkillB();
+      this.engine.triggerSkill3();
     });
     this.soundBtn.addEventListener('click', () => this.engine.toggleSound());
     this.root.querySelector('#hud-retreat-btn')?.addEventListener('click', () => this.engine.openTitle());
@@ -789,7 +956,11 @@ export class AppUI {
       this.depthVal.textContent = `${hud.depth}m`;
       this.depthVal.style.color = hud.biomeAccent;
     }
-    if (this.zoneLabel) this.zoneLabel.textContent = hud.biomeName;
+    if (this.zoneLabel) {
+      this.zoneLabel.textContent = hud.inEncounter
+        ? `⚔ 交戦中 (残り${hud.waveEnemiesLeft}体)`
+        : hud.biomeName;
+    }
     if (this.bossDistLabel) {
       const remain = Math.max(0, hud.nextBossDepth - hud.depth);
       this.bossDistLabel.textContent = hud.activeBoss
@@ -833,17 +1004,20 @@ export class AppUI {
       }
     }
 
-    this.patchCooldown(this.dashBtn, this.dashMask, this.dashCdText, hud.dashCd, hud.dashMaxCd);
-    this.patchCooldown(this.skillABtn, this.skillAMask, this.skillACdText, hud.skillACd, hud.skillAMaxCd);
-    this.patchCooldown(this.skillBBtn, this.skillBMask, this.skillBCdText, hud.skillBCd, hud.skillBMaxCd);
+    this.patchCooldown(this.skill1Btn, this.skill1Mask, this.skill1CdText, hud.skill1Cd, hud.skill1MaxCd);
+    this.patchCooldown(this.skill2Btn, this.skill2Mask, this.skill2CdText, hud.skill2Cd, hud.skill2MaxCd);
+    this.patchCooldown(this.skill3Btn, this.skill3Mask, this.skill3CdText, hud.skill3Cd, hud.skill3MaxCd);
 
     if (this.buffsWrap) {
       const chips: string[] = [];
       if (hud.overclockBuff > 0) {
         chips.push(`<span class="buff-chip" style="border-color: var(--gold); color: var(--gold);">JUST</span>`);
       }
-      if (hud.skillBActive > 0) {
-        chips.push(`<span class="buff-chip" style="border-color: var(--lime); color: var(--lime);">ACTIVE ${hud.skillBActive.toFixed(1)}s</span>`);
+      if (hud.skill3Active > 0 && hud.characterId === 'architect') {
+        chips.push(`<span class="buff-chip" style="border-color: var(--gold); color: var(--gold);">GUARD ${hud.skill3Active.toFixed(1)}s</span>`);
+      }
+      if (hud.skill2Active > 0) {
+        chips.push(`<span class="buff-chip" style="border-color: var(--lime); color: var(--lime);">BUFF ${hud.skill2Active.toFixed(1)}s</span>`);
       }
       for (const def of PROTOCOL_DEFS) {
         const st = hud.protocolStacks[def.id] ?? 0;
