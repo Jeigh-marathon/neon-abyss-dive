@@ -472,26 +472,30 @@ export class AppUI {
     const rightRowY = [95, 235, 375]; // 3 right credit rows: ATK, SKL, DEF
     const slots: SlotKey[] = ['top', 'mid', 'sup', 'bot'];
 
-    const defNodeX = 378;
-    const variantX = 286;
+    const leftForkX = 418;
+    const defNodeX = 374;
+    const variantX = 282;
     const branchOffsetY = 24;
-    const pwr1X = 176;
-    const pwr2X = 66;
+    const pwr1X = 172;
+    const pwr2X = 64;
 
     const rightForkX = 562;
     const rightColX = { 1: 626, 2: 724, 3: 816 };
 
     const svgLines: string[] = [];
 
+    // Left trunk emerging from core center, mirroring the right credit trunk!
+    svgLines.push(
+      `<line x1="444" y1="${centerY}" x2="${leftForkX}" y2="${centerY}" stroke="#f7e018" stroke-width="3" />`
+    );
+
     for (let r = 0; r < 4; r++) {
       const cy = leftRowY[r];
-      const startY =
-        r === 0 ? centerY - 32 : r === 1 ? centerY - 12 : r === 2 ? centerY + 12 : centerY + 32;
       const y1 = cy - branchOffsetY;
       const y2 = cy + branchOffsetY;
 
       svgLines.push(
-        `<polyline points="444,${startY} 415,${cy} ${defNodeX},${cy}" fill="none" stroke="#f7e018" stroke-width="2.6" />`
+        `<polyline points="${leftForkX},${centerY} ${leftForkX - 18},${cy} ${defNodeX},${cy}" fill="none" stroke="#f7e018" stroke-width="2.6" />`
       );
       svgLines.push(
         `<polyline points="${defNodeX},${cy} ${defNodeX - 24},${y1} ${variantX},${y1}" fill="none" stroke="#f7e018" stroke-width="2.4" />`
