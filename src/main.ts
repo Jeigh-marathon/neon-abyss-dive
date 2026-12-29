@@ -14,11 +14,14 @@ const engine = new GameEngine(canvas, (snapshot, save) => {
   ui?.update(snapshot, save);
 });
 ui = new AppUI(uiRoot, engine);
+const initSave = engine.getSave();
 ui.update(
   {
     mode: engine.getMode(),
+    characterId: initSave.selectedChar,
     hp: 100,
     maxHp: 100,
+    shield: 0,
     exp: 0,
     expToNext: 28,
     level: 1,
@@ -27,14 +30,16 @@ ui.update(
     biomeName: 'LAYER 01 // SURFACE GATE',
     biomeAccent: '#00f0ff',
     runBits: 0,
-    totalBits: engine.getSave().bits,
+    runCores: 0,
+    totalBits: initSave.bits,
+    totalCores: initSave.cores,
     dashCd: 0,
-    dashMaxCd: 2.4,
-    empCd: 0,
-    empMaxCd: 11,
-    overdriveCd: 0,
-    overdriveMaxCd: 14,
-    overdriveActive: 0,
+    dashMaxCd: 2.3,
+    skillACd: 0,
+    skillAMaxCd: 10.5,
+    skillBCd: 0,
+    skillBMaxCd: 13.5,
+    skillBActive: 0,
     overclockBuff: 0,
     holdMode: false,
     threatLevel: 0,
@@ -46,7 +51,7 @@ ui.update(
     pendingRoutes: [],
     lastRun: null
   },
-  engine.getSave()
+  initSave
 );
 
 window.addEventListener('resize', () => engine.resize());
@@ -58,9 +63,9 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     engine.triggerDash();
   } else if (e.code === 'KeyQ' || e.code === 'Digit1') {
-    engine.triggerEmp();
+    engine.triggerSkillA();
   } else if (e.code === 'KeyE' || e.code === 'Digit2') {
-    engine.triggerOverdrive();
+    engine.triggerSkillB();
   } else if (e.code === 'KeyF' || e.code === 'Digit3') {
     engine.openPendingProtocol();
   } else if (e.code === 'KeyH') {

@@ -1,8 +1,17 @@
+import type { CharacterId } from './types';
+
 export type SpriteId =
   | 'player_run1'
   | 'player_run2'
   | 'player_dash'
+  | 'phantom_run1'
+  | 'phantom_run2'
+  | 'phantom_dash'
+  | 'architect_run1'
+  | 'architect_run2'
+  | 'architect_dash'
   | 'ally_drone'
+  | 'ally_turret'
   | 'enemy_drone'
   | 'enemy_rusher'
   | 'enemy_turret'
@@ -27,6 +36,7 @@ const PALETTE: Record<string, string> = {
 };
 
 const SPRITE_MAPS: Record<SpriteId, string[]> = {
+  // STRIKER
   player_run1: [
     '....cccc....',
     '...cCCCCc...',
@@ -69,12 +79,109 @@ const SPRITE_MAPS: Record<SpriteId, string[]> = {
     '............',
     '............'
   ],
+
+  // PHANTOM (Cyber ninja with magenta scarf & plasma blade)
+  phantom_run1: [
+    '....mmmm....',
+    '..mmMMMMmm..',
+    '.m..dwwdm...',
+    'm...ddddd..w',
+    '....dmmd..Mw',
+    '...ddmmddMM.',
+    '...dddddd...',
+    '....dd.dd...',
+    '...mm...dd..',
+    '..m......mm.',
+    '............',
+    '............'
+  ],
+  phantom_run2: [
+    '....mmmm....',
+    '.mmmMMMMmm..',
+    'm...dwwdm...',
+    '....ddddd.Mw',
+    '....dmmd.MM.',
+    '...ddmmdd...',
+    '...dddddd...',
+    '....dddd....',
+    '...dd..mm...',
+    '..mm....m...',
+    '............',
+    '............'
+  ],
+  phantom_dash: [
+    '..mmmmmmmm..',
+    'mmm.MMMMmm.w',
+    '....dwwdm.Mw',
+    '..mmdddddMM.',
+    '....ddmmdd..',
+    '..mmdddddd..',
+    '....mm..mm..',
+    '............',
+    '............',
+    '............',
+    '............',
+    '............'
+  ],
+
+  // ARCHITECT (Heavy gold/lime engineer exosuit)
+  architect_run1: [
+    '...yyyyyy...',
+    '..yyddddyy..',
+    '..ydggggdy..',
+    '.yyddddddyy.',
+    '.yssyyyyssy.',
+    '.yssyggyssyy',
+    '..ssyyyyssgG',
+    '..ssssssss..',
+    '..yy....ss..',
+    '.yy......yy.',
+    '............',
+    '............'
+  ],
+  architect_run2: [
+    '...yyyyyy...',
+    '..yyddddyy..',
+    '..ydggggdy..',
+    '.yyddddddyy.',
+    '.yssyyyyssy.',
+    '.yssyggyssyy',
+    '..ssyyyyssg.',
+    '...ssssss...',
+    '...ss..yy...',
+    '..yy....yy..',
+    '............',
+    '............'
+  ],
+  architect_dash: [
+    '....yyyyyy..',
+    '.gg.yyddddyy',
+    'ggg.ydggggdy',
+    '....yssyyyys',
+    '.ggyssyggyss',
+    '....ssssssss',
+    '...yy....yy.',
+    '............',
+    '............',
+    '............',
+    '............',
+    '............'
+  ],
+
   ally_drone: [
     '..cc..',
     '.cCCc.',
     'cCwwCc',
     '.cCCc.',
     '..mm..'
+  ],
+  ally_turret: [
+    '..yyyy....',
+    '.yddddyccc',
+    'yddggddwwc',
+    '.yddddyccc',
+    '..ssss....',
+    '.syyyyss..'
   ],
   enemy_drone: [
     '...mm..mm...',
@@ -133,6 +240,20 @@ const SPRITE_MAPS: Record<SpriteId, string[]> = {
     '....oo...yy...oo....'
   ]
 };
+
+export function getCharacterSprites(charId: CharacterId): {
+  run1: SpriteId;
+  run2: SpriteId;
+  dash: SpriteId;
+} {
+  if (charId === 'phantom') {
+    return { run1: 'phantom_run1', run2: 'phantom_run2', dash: 'phantom_dash' };
+  }
+  if (charId === 'architect') {
+    return { run1: 'architect_run1', run2: 'architect_run2', dash: 'architect_dash' };
+  }
+  return { run1: 'player_run1', run2: 'player_run2', dash: 'player_dash' };
+}
 
 const cache = new Map<string, HTMLCanvasElement>();
 
