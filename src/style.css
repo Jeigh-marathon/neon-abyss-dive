@@ -84,11 +84,12 @@ body,
 
 /* HUD */
 .hud-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: minmax(145px, 240px) minmax(0, 1fr) auto;
+  align-items: start;
   gap: 8px;
   width: 100%;
+  max-width: 100%;
 }
 
 .hud-box {
@@ -96,17 +97,17 @@ body,
   border: 2px solid rgba(0, 240, 255, 0.45);
   box-shadow: 0 0 12px rgba(0, 240, 255, 0.18), inset 0 0 10px rgba(0, 240, 255, 0.08);
   padding: 6px 10px;
+  min-width: 0;
 }
 
 .hud-left {
-  min-width: 165px;
-  max-width: 260px;
-  flex: 1;
+  width: 100%;
 }
 
 .hud-center {
   text-align: center;
-  min-width: 130px;
+  justify-self: center;
+  max-width: 100%;
 }
 
 .hud-right {
@@ -114,6 +115,8 @@ body,
   flex-direction: column;
   align-items: flex-end;
   gap: 4px;
+  min-width: 0;
+  flex-shrink: 0;
 }
 
 .depth-value {
@@ -121,13 +124,17 @@ body,
   font-size: 16px;
   color: var(--cyan);
   text-shadow: 0 0 8px rgba(0, 240, 255, 0.7);
+  white-space: nowrap;
 }
 
 .zone-label {
   font-size: 11px;
   color: var(--text-dim);
   margin-top: 2px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .bar-row {
@@ -676,19 +683,60 @@ body,
   margin-top: 10px;
 }
 
-@media (max-width: 520px) {
+@media (max-width: 640px) {
+  .hud-top {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+  }
   .hud-left {
-    min-width: 125px;
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .hud-right {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .hud-center {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+    justify-self: stretch;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 10px;
+    text-align: left;
+  }
+  .hud-box {
+    padding: 5px 8px;
   }
   .depth-value {
     font-size: 13px;
   }
+  .zone-label {
+    font-size: 10px;
+    margin-top: 0;
+  }
+  .bit-badge {
+    font-size: 10px;
+    white-space: nowrap;
+  }
+  .icon-btn {
+    font-size: 9px;
+    padding: 4px 6px;
+  }
   .action-btn {
-    min-width: 64px;
-    height: 62px;
+    min-width: 62px;
+    height: 60px;
   }
   .action-btn.dash {
-    min-width: 74px;
-    height: 68px;
+    min-width: 72px;
+    height: 66px;
+  }
+  .sub-action-btn {
+    min-height: 38px;
+    padding: 5px 9px;
+    font-size: 8px;
   }
 }
