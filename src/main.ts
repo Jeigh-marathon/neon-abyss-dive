@@ -23,6 +23,7 @@ ui.update(
     expToNext: 28,
     level: 1,
     depth: 0,
+    nextBossDepth: 1000,
     biomeName: 'LAYER 01 // SURFACE GATE',
     biomeAccent: '#00f0ff',
     runBits: 0,
@@ -35,9 +36,14 @@ ui.update(
     overdriveMaxCd: 14,
     overdriveActive: 0,
     overclockBuff: 0,
+    holdMode: false,
+    threatLevel: 0,
+    pendingLevelUps: 0,
+    activeRouteName: 'STANDARD',
     activeBoss: null,
     protocolStacks: {},
     pendingChoices: [],
+    pendingRoutes: [],
     lastRun: null
   },
   engine.getSave()
@@ -55,6 +61,10 @@ window.addEventListener('keydown', (e) => {
     engine.triggerEmp();
   } else if (e.code === 'KeyE' || e.code === 'Digit2') {
     engine.triggerOverdrive();
+  } else if (e.code === 'KeyF' || e.code === 'Digit3') {
+    engine.openPendingProtocol();
+  } else if (e.code === 'KeyH') {
+    engine.toggleHoldMode();
   }
 });
 

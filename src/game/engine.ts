@@ -1,5 +1,5 @@
 import { audio } from './audio';
-import { BIOMES, PROTOCOL_DEFS, getBiomeForDepth, getUpgradeCost, getUpgradeDef } from './constants';
+import { BIOMES, PROTOCOL_DEFS, ROUTE_CHOICES, getBiomeForDepth, getUpgradeCost, getUpgradeDef } from './constants';
 import { drawSprite } from './sprites';
 import { loadSaveData, persistSaveData, resetSaveData } from './storage';
 import type {
@@ -12,6 +12,7 @@ import type {
   Projectile,
   ProtocolDef,
   ProtocolId,
+  RouteId,
   RunStats,
   SaveData,
   UpgradeId
@@ -72,8 +73,12 @@ export class GameEngine {
   private expToNext = 30;
   private level = 1;
   private depth = 0;
-  private nextBossDepth = 300;
+  private nextBossDepth = 1000;
   private bossCount = 0;
+  private holdMode = false;
+  private threatLevel = 0;
+  private pendingLevelUps = 0;
+  private activeRoute: RouteId | null = null;
 
   // Run counters
   private runKills = 0;
@@ -236,8 +241,12 @@ export class GameEngine {
   public startRun(): void {
     this.mode = 'playing';
     this.depth = 0;
-    this.nextBossDepth = 300;
+    this.nextBossDepth = 1000;
     this.bossCount = 0;
+    this.holdMode = false;
+    this.threatLevel = 0;
+    this.pendingLevelUps = 0;
+    this.activeRoute = null;
     this.runKills = 0;
     this.runBossKills = 0;
     this.runBits = 0;
@@ -381,10 +390,46 @@ export class GameEngine {
     this.emitHud();
   }
 
+  public toggleHoldMode(): void {
+    if (this.mode !== 'playing') return;
+    this.holdMode = !this.holdMode;
+    this.addFloatingText(
+      this.playerX,
+      this.playerY - 34,
+      this.holdMode ? 'HOLD: FARMING' : 'ADVANCE!',
+      this.holdMode ? '#ff7b00' : '#00f0ff',
+      1.05
+    );
+    this.emitHud();
+  }
+
+  public openPendingProtocol(): void {
+    if (this.mode !== 'playing' || this.pendingLevelUps <= 0) return;
+
+    const available = PROTOCOL_DEFS.filter((p) => this.getStack(p.id) < p.maxStacks);
+    const pool = [...available];
+    const picked: ProtocolDef[] = [];
+    while (picked.length < 3 && pool.length > 0) {
+      const idx = Math.floor(Math.random() * pool.length);
+      picked.push(pool.splice(idx, 1)[0]);
+    }
+
+    if (picked.length > 0) {
+      this.pendingChoices = picked;
+      this.mode = 'levelup';
+      audio.levelUp();
+      this.emitHud();
+    } else {
+      this.pendingLevelUps = 0;
+      this.emitHud();
+    }
+  }
+
   public selectProtocol(id: ProtocolId): void {
     if (this.mode !== 'levelup') return;
     const current = this.getStack(id);
     this.protocolStacks[id] = current + 1;
+    this.pendingLevelUps = Math.max(0, this.pendingLevelUps - 1);
 
     if (id === 'repair') {
       const bonus = Math.floor(this.calcBaseMaxHp() * 0.15);
@@ -394,6 +439,28 @@ export class GameEngine {
     }
 
     this.pendingChoices = [];
+    this.mode = 'playing';
+    audio.upgradeBuy();
+    this.emitHud();
+  }
+
+  public selectRoute(id: RouteId): void {
+    if (this.mode !== 'route') return;
+    this.activeRoute = id;
+    this.threatLevel = Math.max(0, this.threatLevel - 1.5);
+
+    if (id === 'safe') {
+      const heal = Math.floor(this.maxHp * 0.5);
+      this.hp = Math.min(this.maxHp, this.hp + heal);
+      this.addFloatingText(this.playerX, this.playerY - 36, `+${heal} HP`, '#39ff14', 1.2);
+      this.showBanner('ROUTE // SAFE SECTOR');
+    } else if (id === 'elite') {
+      this.showBanner('ROUTE // ELITE HUNT (+45% REWARD)');
+    } else if (id === 'overclock') {
+      this.pendingLevelUps += 1;
+      this.showBanner('ROUTE // HIGH RISK (+70% BIT)');
+    }
+
     this.mode = 'playing';
     audio.upgradeBuy();
     this.emitHud();
@@ -475,16 +542,27 @@ export class GameEngine {
     if (this.bannerTimer > 0) this.bannerTimer = Math.max(0, this.bannerTimer - rawDt);
 
     const activeBoss = this.enemies.find((e) => e.isBoss);
-    const dashSpeedMult = this.dashTimer > 0 ? 2.1 : 1.0;
-    const scrollSpeed = (activeBoss ? 110 : 175) * dashSpeedMult;
+    const inCombat = this.enemies.length > 0;
+    const dashSpeedMult = this.dashTimer > 0 ? 1.85 : 1.0;
+
+    // Threat builds up during HOLD farming, cools down while advancing
+    if (this.holdMode && !activeBoss) {
+      this.threatLevel = Math.min(5, this.threatLevel + dt * 0.14);
+    } else {
+      this.threatLevel = Math.max(0, this.threatLevel - dt * 0.18);
+    }
+
+    const baseScroll = activeBoss ? 95 : this.holdMode ? 75 : inCombat ? 115 : 185;
+    const scrollSpeed = baseScroll * dashSpeedMult;
 
     this.scrollFar += scrollSpeed * 0.18 * dt;
     this.scrollNear += scrollSpeed * 0.45 * dt;
     this.scrollFloor += scrollSpeed * 1.1 * dt;
 
-    // Depth progress (paused while fighting boss)
-    if (!activeBoss) {
-      const depthRate = (14 + Math.min(12, this.depth * 0.008)) * dashSpeedMult;
+    // Depth progress (paused while fighting boss or in HOLD mode)
+    if (!activeBoss && !this.holdMode) {
+      const combatSlow = inCombat ? 0.44 : 1.0;
+      const depthRate = (12.0 + Math.min(6, this.depth * 0.002)) * combatSlow * dashSpeedMult;
       this.depth += depthRate * dt;
 
       const biome = getBiomeForDepth(this.depth);
@@ -525,8 +603,10 @@ export class GameEngine {
     if (this.spawnTimer <= 0) {
       if (!activeBoss) {
         this.spawnRegularEnemy();
-        const minInterval = Math.max(0.42, 1.35 - this.depth * 0.00055);
-        this.spawnTimer = minInterval + Math.random() * 0.45;
+        const routeFreq = this.activeRoute === 'overclock' ? 0.82 : 1.0;
+        const holdFreq = this.holdMode ? 0.85 : 1.0;
+        const minInterval = Math.max(0.42, (1.32 - this.depth * 0.00025) * routeFreq * holdFreq);
+        this.spawnTimer = minInterval + Math.random() * 0.42;
       } else {
         // Occasional add during boss
         if (this.enemies.length < 3) {
@@ -624,13 +704,26 @@ export class GameEngine {
 
   private spawnRegularEnemy(lightOnly = false): void {
     const d = this.depth;
-    const scale = 1 + d / 260 + Math.pow(d / 600, 1.35);
+    const threatMult = 1 + this.threatLevel * 0.14;
+    const routeHpMult = this.activeRoute === 'overclock' ? 1.2 : 1.0;
+    const routeDmgMult = this.activeRoute === 'safe' ? 0.88 : 1.0;
+    const scale = (1 + d / 480 + Math.pow(d / 1150, 1.35)) * threatMult * routeHpMult;
+
+    const eliteChance = lightOnly
+      ? 0
+      : Math.min(
+          0.65,
+          (d > 120 ? 0.1 : 0.04) +
+            this.threatLevel * 0.09 +
+            (this.activeRoute === 'elite' ? 0.16 : 0)
+        );
+    const isElite = Math.random() < eliteChance;
 
     const roll = Math.random();
     let kind: EnemyKind = 'drone';
     if (!lightOnly) {
-      if (d > 160 && roll < 0.22) kind = 'shielder';
-      else if (d > 80 && roll < 0.48) kind = 'turret';
+      if (d > 260 && roll < 0.22) kind = 'shielder';
+      else if (d > 120 && roll < 0.48) kind = 'turret';
       else if (roll < 0.74) kind = 'rusher';
     } else {
       kind = roll < 0.5 ? 'drone' : 'rusher';
@@ -641,8 +734,8 @@ export class GameEngine {
     let width = 34;
     let height = 30;
     let hp = 28 * scale;
-    let speed = 95 + Math.min(80, d * 0.05);
-    let damage = 11 * (1 + d / 380);
+    let speed = 95 + Math.min(80, d * 0.03);
+    let damage = 11 * (1 + d / 620) * threatMult * routeDmgMult;
     let expValue = 10;
     let bitValue = 2;
     let fireCooldown = 1.6;
@@ -655,8 +748,8 @@ export class GameEngine {
     } else if (kind === 'rusher') {
       y = this.groundY - 18;
       hp = 22 * scale;
-      speed = 195 + Math.min(110, d * 0.08);
-      damage = 15 * (1 + d / 340);
+      speed = 195 + Math.min(100, d * 0.05);
+      damage = 15 * (1 + d / 580) * threatMult * routeDmgMult;
       fireCooldown = 99;
       expValue = 12;
       bitValue = 3;
@@ -675,11 +768,26 @@ export class GameEngine {
       height = 38;
       hp = 78 * scale;
       speed = 58;
-      damage = 18 * (1 + d / 340);
+      damage = 18 * (1 + d / 580) * threatMult * routeDmgMult;
       fireCooldown = 2.2;
       expValue = 22;
       bitValue = 6;
     }
+
+    if (isElite) {
+      width = Math.round(width * 1.25);
+      height = Math.round(height * 1.25);
+      hp *= 2.4;
+      damage *= 1.32;
+      expValue = Math.round(expValue * 3.2);
+      bitValue = Math.round(bitValue * 3.8);
+      fireCooldown *= 0.82;
+    }
+
+    const rewardThreatMult = 1 + this.threatLevel * 0.16;
+    const routeExpMult = this.activeRoute === 'elite' ? 1.45 : 1.0;
+    const routeBitMult =
+      this.activeRoute === 'overclock' ? 1.7 : this.activeRoute === 'elite' ? 1.45 : 1.0;
 
     this.enemies.push({
       id: this.enemySeq++,
@@ -693,20 +801,22 @@ export class GameEngine {
       maxHp: Math.round(hp),
       speed,
       damage: Math.round(damage),
-      expValue,
-      bitValue,
+      expValue: Math.round(expValue * rewardThreatMult * routeExpMult),
+      bitValue: Math.max(1, Math.round(bitValue * rewardThreatMult * routeBitMult)),
       fireCooldown,
       phase: Math.random() * Math.PI * 2,
       hitFlash: 0,
+      isElite,
       isBoss: false
     });
   }
 
   private spawnBoss(): void {
     this.bossCount += 1;
-    this.nextBossDepth += 300;
-    const scale = 1 + this.depth / 210 + Math.pow(this.bossCount, 1.35) * 0.45;
-    const hp = Math.round(320 * scale);
+    this.nextBossDepth += 1000;
+    this.holdMode = false;
+    const scale = 1 + this.depth / 420 + Math.pow(this.bossCount, 1.4) * 0.55;
+    const hp = Math.round(420 * scale);
     const bossName = `GUARDIAN MK-${this.bossCount}`;
 
     this.enemies.push({
@@ -720,12 +830,13 @@ export class GameEngine {
       hp,
       maxHp: hp,
       speed: 70,
-      damage: Math.round(22 * (1 + this.depth / 360)),
-      expValue: 80,
-      bitValue: 35 + this.bossCount * 22,
+      damage: Math.round(22 * (1 + this.depth / 620)),
+      expValue: 110,
+      bitValue: 55 + this.bossCount * 35,
       fireCooldown: 1.5,
       phase: 0,
       hitFlash: 0,
+      isElite: false,
       isBoss: true,
       bossName
     });
@@ -928,38 +1039,41 @@ export class GameEngine {
         this.hp = Math.min(this.maxHp, this.hp + heal);
       }
 
+      // Elite kill drops emergency HP repair
+      if (enemy.isElite) {
+        const heal = Math.max(8, Math.round(this.maxHp * 0.08));
+        this.hp = Math.min(this.maxHp, this.hp + heal);
+        this.addFloatingText(enemy.x, enemy.y - 26, `ELITE! +${heal}HP`, '#ffd43b', 1.15);
+      }
+
+      // Level up without pausing gameplay (player chooses when to open protocol modal)
+      while (this.exp >= this.expToNext) {
+        this.exp -= this.expToNext;
+        this.grantLevelUp();
+      }
+
       if (enemy.isBoss) {
         this.runBossKills += 1;
         this.screenShake = 12;
+        // Clear enemy projectiles so route selection is completely safe
+        this.projectiles = this.projectiles.filter((p) => p.fromPlayer);
+        this.grantLevelUp();
         this.addFloatingText(enemy.x, enemy.y - 20, `GUARDIAN DOWN! +${enemy.bitValue} BIT`, '#ffd43b', 1.3);
-        this.triggerLevelUp();
-      } else if (this.exp >= this.expToNext) {
-        this.exp -= this.expToNext;
-        this.triggerLevelUp();
+        this.mode = 'route';
+        this.emitHud();
       }
     } else {
       audio.hit();
     }
   }
 
-  private triggerLevelUp(): void {
+  private grantLevelUp(): void {
     this.level += 1;
     this.expToNext = Math.floor(28 * Math.pow(1.24, this.level - 1));
-
-    const available = PROTOCOL_DEFS.filter((p) => this.getStack(p.id) < p.maxStacks);
-    const pool = [...available];
-    const picked: ProtocolDef[] = [];
-    while (picked.length < 3 && pool.length > 0) {
-      const idx = Math.floor(Math.random() * pool.length);
-      picked.push(pool.splice(idx, 1)[0]);
-    }
-
-    if (picked.length > 0) {
-      this.pendingChoices = picked;
-      this.mode = 'levelup';
-      audio.levelUp();
-      this.emitHud();
-    }
+    this.pendingLevelUps += 1;
+    audio.levelUp();
+    this.addFloatingText(this.playerX, this.playerY - 40, `LV ${this.level}! PROTOCOL READY`, '#39ff14', 1.15);
+    this.emitHud();
   }
 
   private damagePlayer(rawDamage: number): void {
@@ -1203,16 +1317,26 @@ export class GameEngine {
         shielder: 'enemy_shielder',
         boss: 'enemy_boss'
       };
-      const scale = e.isBoss ? 4.2 : 3.2;
+      if (e.isElite) {
+        ctx.save();
+        ctx.strokeStyle = '#ffd43b';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, Math.max(e.width, e.height) * 0.62 + Math.sin(this.elapsed * 12) * 2.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      const scale = e.isBoss ? 4.2 : e.isElite ? 4.0 : 3.2;
       drawSprite(ctx, spriteMap[e.kind], e.x, e.y, scale, { flashWhite: e.hitFlash > 0 });
 
-      if (!e.isBoss && e.hp < e.maxHp) {
-        const bw = 32;
+      if (!e.isBoss && (e.hp < e.maxHp || e.isElite)) {
+        const bw = e.isElite ? 42 : 32;
         const bx = e.x - bw / 2;
-        const by = e.y - e.height * 0.65;
-        ctx.fillStyle = 'rgba(0,0,0,0.7)';
+        const by = e.y - e.height * 0.68;
+        ctx.fillStyle = 'rgba(0,0,0,0.75)';
         ctx.fillRect(bx, by, bw, 4);
-        ctx.fillStyle = '#ff2a85';
+        ctx.fillStyle = e.isElite ? '#ffd43b' : '#ff2a85';
         ctx.fillRect(bx, by, bw * Math.max(0, e.hp / e.maxHp), 4);
       }
     }
@@ -1315,6 +1439,7 @@ export class GameEngine {
   private emitHud(): void {
     const biome = getBiomeForDepth(this.depth);
     const boss = this.enemies.find((e) => e.isBoss);
+    const routeDef = ROUTE_CHOICES.find((r) => r.id === this.activeRoute);
     const snapshot: HudSnapshot = {
       mode: this.mode,
       hp: Math.ceil(this.hp),
@@ -1323,6 +1448,7 @@ export class GameEngine {
       expToNext: this.expToNext,
       level: this.level,
       depth: Math.floor(this.depth),
+      nextBossDepth: this.nextBossDepth,
       biomeName: biome.name,
       biomeAccent: biome.accent,
       runBits: this.runBits,
@@ -1335,11 +1461,16 @@ export class GameEngine {
       overdriveMaxCd: this.getOverdriveMaxCd(),
       overdriveActive: this.overdriveActive,
       overclockBuff: this.overclockBuff,
+      holdMode: this.holdMode,
+      threatLevel: this.threatLevel,
+      pendingLevelUps: this.pendingLevelUps,
+      activeRouteName: routeDef ? routeDef.tag : 'STANDARD',
       activeBoss: boss
         ? { name: boss.bossName ?? 'GUARDIAN', hp: Math.max(0, Math.ceil(boss.hp)), maxHp: boss.maxHp }
         : null,
       protocolStacks: { ...this.protocolStacks },
       pendingChoices: this.pendingChoices,
+      pendingRoutes: ROUTE_CHOICES,
       lastRun: this.lastRun
     };
     this.onHudUpdate(snapshot, this.save);

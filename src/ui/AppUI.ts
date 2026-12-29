@@ -1,6 +1,6 @@
 import { PROTOCOL_DEFS, UPGRADE_DEFS, getUpgradeCost } from '../game/constants';
 import type { GameEngine } from '../game/engine';
-import type { GameMode, HudSnapshot, ProtocolId, SaveData, UpgradeId } from '../game/types';
+import type { GameMode, HudSnapshot, ProtocolId, RouteId, SaveData, UpgradeId } from '../game/types';
 
 export class AppUI {
   private root: HTMLElement;
@@ -15,6 +15,7 @@ export class AppUI {
   private expText?: HTMLElement;
   private depthVal?: HTMLElement;
   private zoneLabel?: HTMLElement;
+  private bossDistLabel?: HTMLElement;
   private bitVal?: HTMLElement;
   private soundBtn?: HTMLButtonElement;
   private bossWrap?: HTMLElement;
@@ -22,6 +23,8 @@ export class AppUI {
   private bossHpText?: HTMLElement;
   private bossFill?: HTMLElement;
   private buffsWrap?: HTMLElement;
+  private levelUpBtn?: HTMLButtonElement;
+  private holdBtn?: HTMLButtonElement;
   private dashBtn?: HTMLButtonElement;
   private dashMask?: HTMLElement;
   private dashCdText?: HTMLElement;
@@ -73,6 +76,14 @@ export class AppUI {
       if (modeChanged) {
         this.renderedMode = 'levelup';
         this.renderLevelUp(hud);
+      }
+      return;
+    }
+
+    if (hud.mode === 'route') {
+      if (modeChanged) {
+        this.renderedMode = 'route';
+        this.renderRouteChoice(hud);
       }
       return;
     }
@@ -223,6 +234,41 @@ export class AppUI {
     });
   }
 
+  private renderRouteChoice(hud: HudSnapshot): void {
+    const cardsHtml = hud.pendingRoutes
+      .map(
+        (route) => `
+          <button class="choice-card" data-route="${route.id}" style="border-color: ${route.accent};">
+            <span class="choice-tag" style="color: ${route.accent};">[${route.tag}]</span>
+            <span class="choice-title">${route.name}</span>
+            <span class="choice-desc">${route.description}</span>
+          </button>
+        `
+      )
+      .join('');
+
+    this.root.innerHTML = `
+      <div class="overlay-backdrop">
+        <div class="modal-panel gold">
+          <div class="pixel-num" style="color: var(--gold); font-size: 13px; text-align: center;">
+            GUARDIAN CLEARED // NEXT SECTOR BRANCH
+          </div>
+          <div class="hint-text" style="margin-top: 4px;">
+            次の1000m区間（${hud.nextBossDepth}m ボスまで）の進行ルートを選択してください
+          </div>
+          <div class="choice-grid">${cardsHtml}</div>
+        </div>
+      </div>
+    `;
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-route]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.route as RouteId;
+        this.engine.selectRoute(id);
+      });
+    });
+  }
+
   private renderGameOver(hud: HudSnapshot, save: SaveData): void {
     const run = hud.lastRun;
     if (!run) return;
@@ -290,6 +336,7 @@ export class AppUI {
           <div class="hud-box hud-center">
             <div class="depth-value" id="hud-depth">0m</div>
             <div class="zone-label" id="hud-zone">LAYER 01</div>
+            <div class="zone-label" id="hud-boss-dist" style="color: var(--gold);">BOSS 1000m</div>
           </div>
 
           <div class="hud-right">
@@ -314,25 +361,35 @@ export class AppUI {
 
       <div class="hud-bottom">
         <div class="run-buffs" id="hud-buffs"></div>
-        <div class="action-controls interactive">
-          <button class="action-btn skill-emp" id="btn-emp">
-            <span class="action-btn-title">EMP</span>
-            <span class="action-btn-sub">弾消去+全体</span>
-            <div class="action-cd-mask" id="emp-mask" style="height: 0%"></div>
-            <div class="action-cd-text" id="emp-cd"></div>
-          </button>
-          <button class="action-btn skill-overdrive" id="btn-od">
-            <span class="action-btn-title">DRIVE</span>
-            <span class="action-btn-sub">連射2倍</span>
-            <div class="action-cd-mask" id="od-mask" style="height: 0%"></div>
-            <div class="action-cd-text" id="od-cd"></div>
-          </button>
-          <button class="action-btn dash" id="btn-dash">
-            <span class="action-btn-title">PHASE</span>
-            <span class="action-btn-sub">無敵回避</span>
-            <div class="action-cd-mask" id="dash-mask" style="height: 0%"></div>
-            <div class="action-cd-text" id="dash-cd"></div>
-          </button>
+        <div class="action-stack interactive">
+          <div class="action-subbar">
+            <button class="sub-action-btn levelup-ready" id="btn-levelup-open" style="display: none;">
+              ★ SKILL UP (+1)
+            </button>
+            <button class="sub-action-btn" id="btn-hold-toggle">
+              ▶ ADVANCE
+            </button>
+          </div>
+          <div class="action-controls">
+            <button class="action-btn skill-emp" id="btn-emp">
+              <span class="action-btn-title">EMP</span>
+              <span class="action-btn-sub">弾消去+全体</span>
+              <div class="action-cd-mask" id="emp-mask" style="height: 0%"></div>
+              <div class="action-cd-text" id="emp-cd"></div>
+            </button>
+            <button class="action-btn skill-overdrive" id="btn-od">
+              <span class="action-btn-title">DRIVE</span>
+              <span class="action-btn-sub">連射2倍</span>
+              <div class="action-cd-mask" id="od-mask" style="height: 0%"></div>
+              <div class="action-cd-text" id="od-cd"></div>
+            </button>
+            <button class="action-btn dash" id="btn-dash">
+              <span class="action-btn-title">PHASE</span>
+              <span class="action-btn-sub">無敵回避</span>
+              <div class="action-cd-mask" id="dash-mask" style="height: 0%"></div>
+              <div class="action-cd-text" id="dash-cd"></div>
+            </button>
+          </div>
         </div>
       </div>
     `;
@@ -343,6 +400,7 @@ export class AppUI {
     this.expText = this.root.querySelector('#hud-exp-text') as HTMLElement;
     this.depthVal = this.root.querySelector('#hud-depth') as HTMLElement;
     this.zoneLabel = this.root.querySelector('#hud-zone') as HTMLElement;
+    this.bossDistLabel = this.root.querySelector('#hud-boss-dist') as HTMLElement;
     this.bitVal = this.root.querySelector('#hud-bits') as HTMLElement;
     this.soundBtn = this.root.querySelector('#hud-sound-btn') as HTMLButtonElement;
     this.bossWrap = this.root.querySelector('#hud-boss-wrap') as HTMLElement;
@@ -350,6 +408,8 @@ export class AppUI {
     this.bossHpText = this.root.querySelector('#hud-boss-hp') as HTMLElement;
     this.bossFill = this.root.querySelector('#hud-boss-fill') as HTMLElement;
     this.buffsWrap = this.root.querySelector('#hud-buffs') as HTMLElement;
+    this.levelUpBtn = this.root.querySelector('#btn-levelup-open') as HTMLButtonElement;
+    this.holdBtn = this.root.querySelector('#btn-hold-toggle') as HTMLButtonElement;
 
     this.dashBtn = this.root.querySelector('#btn-dash') as HTMLButtonElement;
     this.dashMask = this.root.querySelector('#dash-mask') as HTMLElement;
@@ -361,6 +421,14 @@ export class AppUI {
     this.odMask = this.root.querySelector('#od-mask') as HTMLElement;
     this.odCdText = this.root.querySelector('#od-cd') as HTMLElement;
 
+    this.levelUpBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.engine.openPendingProtocol();
+    });
+    this.holdBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.engine.toggleHoldMode();
+    });
     this.dashBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       this.engine.triggerDash();
@@ -390,7 +458,34 @@ export class AppUI {
       this.depthVal.style.color = hud.biomeAccent;
     }
     if (this.zoneLabel) this.zoneLabel.textContent = hud.biomeName;
+    if (this.bossDistLabel) {
+      const remain = Math.max(0, hud.nextBossDepth - hud.depth);
+      this.bossDistLabel.textContent = hud.activeBoss
+        ? 'BOSS ENGAGED'
+        : `BOSS ${remain}m // ${hud.activeRouteName}`;
+    }
     if (this.bitVal) this.bitVal.textContent = `◆ +${hud.runBits}`;
+
+    if (this.levelUpBtn) {
+      if (hud.pendingLevelUps > 0) {
+        this.levelUpBtn.style.display = 'inline-flex';
+        this.levelUpBtn.textContent = `★ SKILL UP (+${hud.pendingLevelUps})`;
+      } else {
+        this.levelUpBtn.style.display = 'none';
+      }
+    }
+
+    if (this.holdBtn) {
+      if (hud.holdMode) {
+        this.holdBtn.classList.add('hold-active');
+        this.holdBtn.textContent = `■ HOLD (THREAT ${hud.threatLevel.toFixed(1)})`;
+      } else {
+        this.holdBtn.classList.remove('hold-active');
+        this.holdBtn.textContent = hud.threatLevel > 0.2
+          ? `▶ ADVANCE (T:${hud.threatLevel.toFixed(1)})`
+          : '▶ ADVANCE';
+      }
+    }
     if (this.soundBtn) this.soundBtn.textContent = save.soundEnabled ? 'SFX:ON' : 'SFX:OFF';
 
     if (this.bossWrap && this.bossName && this.bossHpText && this.bossFill) {

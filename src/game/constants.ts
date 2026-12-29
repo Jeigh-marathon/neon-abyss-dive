@@ -1,4 +1,4 @@
-import type { BiomeDef, ProtocolDef, UpgradeDef, UpgradeId } from './types';
+import type { BiomeDef, ProtocolDef, RouteChoiceDef, UpgradeDef, UpgradeId } from './types';
 
 export const UPGRADE_DEFS: UpgradeDef[] = [
   {
@@ -148,6 +148,30 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
   }
 ];
 
+export const ROUTE_CHOICES: RouteChoiceDef[] = [
+  {
+    id: 'safe',
+    tag: 'SAFE SECTOR',
+    name: '安定回廊ルート',
+    description: 'HPを50%即時回復。次の1000m区間の敵攻撃力 -12%。堅実に深層を目指す。',
+    accent: '#00f0ff'
+  },
+  {
+    id: 'elite',
+    tag: 'ELITE HUNT',
+    name: 'エリート強襲ルート',
+    description: 'エリート敵の出現率が大幅UP。次の区間のEXP＆BIT獲得量 +45%。',
+    accent: '#ff2a85'
+  },
+  {
+    id: 'overclock',
+    tag: 'HIGH RISK',
+    name: '高密度採掘ルート',
+    description: '敵の出現頻度とHPが上昇するが、BIT獲得量 +70%＆即座にプロトコル選択権 +1。',
+    accent: '#ffd43b'
+  }
+];
+
 export const BIOMES: BiomeDef[] = [
   {
     id: 'surface',
@@ -164,7 +188,7 @@ export const BIOMES: BiomeDef[] = [
   {
     id: 'corridor',
     name: 'LAYER 02 // NEON CORRIDOR',
-    minDepth: 300,
+    minDepth: 1000,
     bgTop: '#160724',
     bgBottom: '#2d0c3d',
     gridColor: 'rgba(255, 42, 133, 0.24)',
@@ -176,7 +200,7 @@ export const BIOMES: BiomeDef[] = [
   {
     id: 'vault',
     name: 'LAYER 03 // ENCRYPTED VAULT',
-    minDepth: 700,
+    minDepth: 2000,
     bgTop: '#051610',
     bgBottom: '#0b2d22',
     gridColor: 'rgba(57, 255, 20, 0.22)',
@@ -188,7 +212,7 @@ export const BIOMES: BiomeDef[] = [
   {
     id: 'abyss',
     name: 'LAYER 04 // CORE ABYSS',
-    minDepth: 1200,
+    minDepth: 3000,
     bgTop: '#1d050c',
     bgBottom: '#3a0b16',
     gridColor: 'rgba(255, 212, 59, 0.24)',

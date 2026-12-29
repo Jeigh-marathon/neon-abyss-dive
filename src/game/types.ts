@@ -1,4 +1,4 @@
-export type GameMode = 'title' | 'playing' | 'levelup' | 'gameover' | 'upgrades';
+export type GameMode = 'title' | 'playing' | 'levelup' | 'route' | 'gameover' | 'upgrades';
 
 export type UpgradeId =
   | 'hull'
@@ -63,6 +63,16 @@ export interface BiomeDef {
 
 export type EnemyKind = 'drone' | 'rusher' | 'turret' | 'shielder' | 'boss';
 
+export type RouteId = 'safe' | 'elite' | 'overclock';
+
+export interface RouteChoiceDef {
+  id: RouteId;
+  tag: string;
+  name: string;
+  description: string;
+  accent: string;
+}
+
 export interface Enemy {
   id: number;
   kind: EnemyKind;
@@ -80,6 +90,7 @@ export interface Enemy {
   fireCooldown: number;
   phase: number;
   hitFlash: number;
+  isElite: boolean;
   isBoss: boolean;
   bossName?: string;
 }
@@ -138,6 +149,7 @@ export interface HudSnapshot {
   expToNext: number;
   level: number;
   depth: number;
+  nextBossDepth: number;
   biomeName: string;
   biomeAccent: string;
   runBits: number;
@@ -150,8 +162,13 @@ export interface HudSnapshot {
   overdriveMaxCd: number;
   overdriveActive: number;
   overclockBuff: number;
+  holdMode: boolean;
+  threatLevel: number;
+  pendingLevelUps: number;
+  activeRouteName: string;
   activeBoss: { name: string; hp: number; maxHp: number } | null;
   protocolStacks: Partial<Record<ProtocolId, number>>;
   pendingChoices: ProtocolDef[];
+  pendingRoutes: RouteChoiceDef[];
   lastRun: RunStats | null;
 }
