@@ -187,7 +187,8 @@ export interface UpgradeDef {
   description: string;
   maxLevel: number;
   baseCost: number;
-  costGrowth: number;
+  linearCost: number;
+  curveCost: number;
   effectText: (level: number) => string;
 }
 

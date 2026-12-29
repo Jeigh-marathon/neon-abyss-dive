@@ -25,7 +25,7 @@ import {
   isCreditNodeUnlocked,
   isSpecialUpgradeAvailable
 } from '../game/characters';
-import { PROTOCOL_DEFS, UPGRADE_DEFS, getUpgradeCost } from '../game/constants';
+import { PROTOCOL_DEFS, UPGRADE_DEFS, calcUpgradeBulk, getUpgradeCost } from '../game/constants';
 import type { GameEngine } from '../game/engine';
 import { getCharacterSprites, getSpriteDataUrl } from '../game/sprites';
 import type {
@@ -66,10 +66,11 @@ export class AppUI {
   private viewingChar: CharacterId = 'striker';
   private selectedNode: SelectedTreeTarget = { kind: 'core' };
 
-  // Preserve tree scroll position across node selection / upgrades!
+  // Preserve scroll positions across node selection / upgrades!
   private treeScrollLeft: number | null = null;
   private treeScrollTop: number | null = null;
   private needsCenterTree = true;
+  private globalScrollTop = 0;
 
   // Cached playing HUD elements
   private hpFill?: HTMLElement;
@@ -147,6 +148,9 @@ export class AppUI {
     }
 
     if (hud.mode === 'global_upgrades') {
+      if (modeChanged) {
+        this.globalScrollTop = 0;
+      }
       const key = `global_${save.bits}_${save.cores}_${save.selectedChar}_${JSON.stringify(save.upgrades)}`;
       if (modeChanged || this.renderedKey !== key) {
         this.renderedMode = 'global_upgrades';
@@ -266,41 +270,66 @@ export class AppUI {
   }
 
   // =========================================================
-  // DEDICATED GLOBAL UPGRADES SCREEN (Separated from Character Tree!)
+  // DEDICATED GLOBAL UPGRADES SCREEN (500 Lv + Scroll Preservation!)
   // =========================================================
   private renderGlobalUpgradesScreen(save: SaveData): void {
+    const prevPanel = this.root.querySelector('#global-upgrade-panel') as HTMLElement | null;
+    if (prevPanel) {
+      this.globalScrollTop = prevPanel.scrollTop;
+    }
+
     const cardsHtml = UPGRADE_DEFS.map((def) => {
       const lv = save.upgrades[def.id];
       const isMax = lv >= def.maxLevel;
-      const cost = getUpgradeCost(def, lv);
-      const canBuy = !isMax && save.bits >= cost;
+      const cost1 = getUpgradeCost(def, lv);
+      const bulk10 = calcUpgradeBulk(def, lv, save.bits, 10);
+      const bulkMax = calcUpgradeBulk(def, lv, save.bits, def.maxLevel);
       return `
         <div class="upgrade-item">
           <div>
             <div class="upgrade-top">
               <span class="upgrade-name">${def.name}</span>
-              <span class="upgrade-lv">LV ${lv}/${def.maxLevel}</span>
+              <span class="upgrade-lv">LV ${lv} / ${def.maxLevel}</span>
             </div>
             <div class="upgrade-desc">${def.description}<br/><strong>${def.effectText(lv)}</strong></div>
           </div>
-          <button
-            class="upgrade-buy-btn"
-            data-upgrade="${def.id}"
-            ${canBuy ? '' : 'disabled'}
-          >
-            ${isMax ? 'MAXED' : `UPGRADE // ◆ ${cost}`}
-          </button>
+          <div class="bulk-btn-row" style="margin-top: 4px;">
+            <button
+              class="upgrade-buy-btn"
+              data-upgrade="${def.id}"
+              data-buy-count="1"
+              ${isMax || save.bits < cost1 ? 'disabled' : ''}
+            >
+              ${isMax ? 'MAX' : `+1 (◆${cost1})`}
+            </button>
+            <button
+              class="upgrade-buy-btn"
+              data-upgrade="${def.id}"
+              data-buy-count="10"
+              ${isMax || bulk10.levelsToBuy === 0 ? 'disabled' : ''}
+            >
+              ${isMax ? 'MAX' : `+${bulk10.levelsToBuy || 10} (◆${bulk10.totalCost || '-'})`}
+            </button>
+            <button
+              class="upgrade-buy-btn"
+              data-upgrade="${def.id}"
+              data-buy-count="500"
+              ${isMax || bulkMax.levelsToBuy === 0 ? 'disabled' : ''}
+            >
+              ${isMax ? 'MAX' : `+MAX (+${bulkMax.levelsToBuy})`}
+            </button>
+          </div>
         </div>
       `;
     }).join('');
 
     this.root.innerHTML = `
       <div class="overlay-backdrop">
-        <div class="modal-panel wide-modal">
+        <div class="modal-panel wide-modal" id="global-upgrade-panel">
           <div class="upgrade-header">
             <div>
-              <div class="pixel-num" style="color: var(--cyan); font-size: 13px;">GLOBAL CORE // 共通強化</div>
-              <div style="font-size: 12px; color: var(--text-dim);">全キャラクターに常時適用される基礎能力強化</div>
+              <div class="pixel-num" style="color: var(--cyan); font-size: 13px;">GLOBAL CORE // 共通強化 (MAX 500)</div>
+              <div style="font-size: 12px; color: var(--text-dim);">全キャラクターに常時適用される基礎能力強化（コツコツ積み上げ型）</div>
             </div>
             <div class="bit-badge">◆ ${save.bits} CREDIT</div>
           </div>
@@ -316,10 +345,20 @@ export class AppUI {
       </div>
     `;
 
+    // Restore scroll position immediately so buying upgrades NEVER jumps back to top!
+    const panelEl = this.root.querySelector('#global-upgrade-panel') as HTMLElement | null;
+    if (panelEl) {
+      panelEl.scrollTop = this.globalScrollTop;
+      panelEl.addEventListener('scroll', () => {
+        this.globalScrollTop = panelEl.scrollTop;
+      });
+    }
+
     this.root.querySelectorAll<HTMLButtonElement>('[data-upgrade]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.dataset.upgrade as UpgradeId;
-        this.engine.buyUpgrade(id);
+        const count = Number(btn.dataset.buyCount || '1');
+        this.engine.buyUpgrade(id, count);
       });
     });
     this.root.querySelector('#btn-gl-dive')?.addEventListener('click', () => this.engine.startRun());

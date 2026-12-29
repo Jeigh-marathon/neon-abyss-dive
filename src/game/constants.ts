@@ -14,66 +14,93 @@ export const UPGRADE_DEFS: UpgradeDef[] = [
     id: 'hull',
     code: 'HULL',
     name: '共通フレーム (BASE HP)',
-    description: '全キャラ共通の最大HPを少しずつ確実に底上げする。',
-    maxLevel: 50,
-    baseCost: 15,
-    costGrowth: 1.24,
-    effectText: (lv) => `共通HP: +${lv * 14}`
+    description: '全キャラ共通の最大HPを500段階で少しずつ確実に底上げする。',
+    maxLevel: 500,
+    baseCost: 12,
+    linearCost: 3.8,
+    curveCost: 0.34,
+    effectText: (lv) => `共通HP: +${Math.floor(lv * 1.2)} (Lv.500で +600)`
   },
   {
     id: 'output',
     code: 'OUTPUT',
     name: '共通出力コア (BASE ATK)',
-    description: '全キャラ共通の基本ダメージを段階的に底上げする。',
-    maxLevel: 50,
-    baseCost: 18,
-    costGrowth: 1.25,
-    effectText: (lv) => `共通ATK: +${lv * 2}`
+    description: '全キャラ共通の基本ダメージを500段階で少しずつ底上げする。',
+    maxLevel: 500,
+    baseCost: 14,
+    linearCost: 4.2,
+    curveCost: 0.38,
+    effectText: (lv) => `共通ATK: +${(lv * 0.24).toFixed(1)} (Lv.500で +120.0)`
   },
   {
     id: 'clock',
     code: 'CLOCK',
     name: '共通クロック (SPEED)',
-    description: '全キャラ共通の攻撃速度を細かく向上させる。',
-    maxLevel: 40,
-    baseCost: 22,
-    costGrowth: 1.27,
-    effectText: (lv) => `攻撃速度: +${lv * 3}%`
+    description: '全キャラ共通の攻撃速度を500段階で細かく向上させる。',
+    maxLevel: 500,
+    baseCost: 16,
+    linearCost: 4.6,
+    curveCost: 0.42,
+    effectText: (lv) => `攻撃速度: +${(lv * 0.16).toFixed(2)}% (Lv.500で +80%)`
   },
   {
     id: 'firewall',
     code: 'FIREWALL',
     name: '共通ファイアウォール (DEF)',
-    description: '全キャラ共通の被ダメージ軽減率を段階的に上げる。',
-    maxLevel: 35,
-    baseCost: 22,
-    costGrowth: 1.28,
-    effectText: (lv) => `ダメージ軽減: +${Math.min(42, lv * 1.2).toFixed(1)}%`
+    description: '全キャラ共通の被ダメージ軽減率を500段階で細かく引き上げる。',
+    maxLevel: 500,
+    baseCost: 16,
+    linearCost: 4.6,
+    curveCost: 0.42,
+    effectText: (lv) => `ダメージ軽減: +${Math.min(35, lv * 0.07).toFixed(2)}% (Lv.500で +35%)`
   },
   {
     id: 'mining',
     code: 'MINING',
     name: '共通データ抽出 (CREDIT)',
-    description: '獲得クレジット(BIT)の基礎倍率を細かく増やす。',
-    maxLevel: 40,
-    baseCost: 25,
-    costGrowth: 1.26,
-    effectText: (lv) => `獲得倍率: x${(1 + lv * 0.1).toFixed(2)}`
+    description: '獲得クレジット(BIT)の基礎倍率を500段階で着実に増やす。',
+    maxLevel: 500,
+    baseCost: 18,
+    linearCost: 5.0,
+    curveCost: 0.45,
+    effectText: (lv) => `獲得倍率: x${(1 + lv * 0.006).toFixed(3)} (Lv.500で x4.00)`
   },
   {
     id: 'phase',
     code: 'PHASE',
     name: '共通戦術バリア (SKILL 3)',
-    description: '第3スキル（回避/パリィ/ガード）発動時に小シールドを獲得する。',
-    maxLevel: 25,
-    baseCost: 30,
-    costGrowth: 1.3,
-    effectText: (lv) => `発動時シールド: +${lv * 4}`
+    description: '第3スキル（回避/パリィ/ガード）発動時の補助シールドを500段階で強化する。',
+    maxLevel: 500,
+    baseCost: 18,
+    linearCost: 4.8,
+    curveCost: 0.44,
+    effectText: (lv) => `発動時シールド: +${Math.floor(lv * 0.5)} (Lv.500で +250)`
   }
 ];
 
 export function getUpgradeCost(def: UpgradeDef, currentLevel: number): number {
-  return Math.floor(def.baseCost * Math.pow(def.costGrowth, currentLevel));
+  return Math.floor(
+    def.baseCost + currentLevel * def.linearCost + Math.pow(currentLevel, 1.72) * def.curveCost
+  );
+}
+
+export function calcUpgradeBulk(
+  def: UpgradeDef,
+  currentLevel: number,
+  availableBits: number,
+  requestedLevels: number
+): { levelsToBuy: number; totalCost: number } {
+  let lv = currentLevel;
+  let totalCost = 0;
+  let count = 0;
+  while (lv < def.maxLevel && count < requestedLevels) {
+    const c = getUpgradeCost(def, lv);
+    if (totalCost + c > availableBits) break;
+    totalCost += c;
+    lv += 1;
+    count += 1;
+  }
+  return { levelsToBuy: count, totalCost };
 }
 
 export function getUpgradeDef(id: UpgradeId): UpgradeDef {

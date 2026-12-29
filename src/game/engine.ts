@@ -15,8 +15,8 @@ import {
 import {
   BIOMES,
   ROUTE_CHOICES,
+  calcUpgradeBulk,
   getBiomeForDepth,
-  getUpgradeCost,
   getUpgradeDef,
   rollBossRelicChoices,
   rollProtocolChoices
@@ -516,15 +516,15 @@ export class GameEngine {
     return true;
   }
 
-  public buyUpgrade(id: UpgradeId): boolean {
+  public buyUpgrade(id: UpgradeId, requestedLevels = 1): boolean {
     const def = getUpgradeDef(id);
     const lv = this.save.upgrades[id];
     if (lv >= def.maxLevel) return false;
-    const cost = getUpgradeCost(def, lv);
-    if (this.save.bits < cost) return false;
+    const { levelsToBuy, totalCost } = calcUpgradeBulk(def, lv, this.save.bits, requestedLevels);
+    if (levelsToBuy <= 0 || this.save.bits < totalCost) return false;
 
-    this.save.bits -= cost;
-    this.save.upgrades[id] = lv + 1;
+    this.save.bits -= totalCost;
+    this.save.upgrades[id] = lv + levelsToBuy;
     persistSaveData(this.save);
     audio.upgradeBuy();
     this.emitHud();
@@ -1122,7 +1122,8 @@ export class GameEngine {
     this.skill3Cd = this.getSkill3MaxCd();
     this.applySkillCastBonuses();
     if (this.save.upgrades.phase > 0) {
-      this.grantHealingOrShield(this.save.upgrades.phase * 4, true);
+      const phaseShield = Math.floor(this.save.upgrades.phase * 0.5);
+      if (phaseShield > 0) this.grantHealingOrShield(phaseShield, true);
     }
     if (this.getStack('energy_drink') > 0) {
       this.reflexBuffTimer = 3.0;
@@ -1550,7 +1551,7 @@ export class GameEngine {
     const d3 = this.getNodeLv('def_3');
 
     const flatBase =
-      charDef.baseHp + this.save.upgrades.hull * 14 + d1 * 7 + d2 * 13 + d3 * 20;
+      charDef.baseHp + Math.floor(this.save.upgrades.hull * 1.2) + d1 * 7 + d2 * 13 + d3 * 20;
     let mult = 1 + d1 * 0.0045;
     if (d1 >= 50) mult *= 1.12;
     mult *= 1 + this.getStack('repair') * 0.15;
@@ -1565,7 +1566,7 @@ export class GameEngine {
     const a2 = this.getNodeLv('atk_2');
     const a3 = this.getNodeLv('atk_3');
 
-    const flat = charDef.baseAtk + this.save.upgrades.output * 2 + Math.floor(a1 * 0.35);
+    const flat = charDef.baseAtk + this.save.upgrades.output * 0.24 + Math.floor(a1 * 0.35);
     let mult = 1 + a1 * 0.009 + a2 * 0.0115 + a3 * 0.0145;
     if (a3 >= 1) mult *= 1.2;
     if (a3 >= 250) mult *= 1.35;
@@ -1693,7 +1694,7 @@ export class GameEngine {
 
     let speedMult =
       1 +
-      this.save.upgrades.clock * 0.03 +
+      this.save.upgrades.clock * 0.0016 +
       s1 * 0.0035 +
       this.getStack('overclock') * 0.18 +
       this.getStack('boss_overload_core') * 0.25;
@@ -1729,7 +1730,8 @@ export class GameEngine {
     const d2 = this.getNodeLv('def_2');
     const d3 = this.getNodeLv('def_3');
 
-    let red = Math.min(0.42, this.save.upgrades.firewall * 0.012) + Math.min(0.16, d2 * 0.0009);
+    let red =
+      Math.min(0.35, this.save.upgrades.firewall * 0.0007) + Math.min(0.16, d2 * 0.0009);
     if (d2 >= 1) red += 0.07;
     if (fromEliteOrBoss && d3 >= 1) red += 0.14;
 
@@ -1761,7 +1763,7 @@ export class GameEngine {
     const d1 = this.getNodeLv('def_1');
     const d3 = this.getNodeLv('def_3');
 
-    let mult = 1 + this.save.upgrades.mining * 0.1 + d1 * 0.004 + d3 * 0.0055;
+    let mult = 1 + this.save.upgrades.mining * 0.006 + d1 * 0.004 + d3 * 0.0055;
     if (d3 >= 1) mult += 0.3;
     mult *= 1 + this.getStack('boss_abyss_miner') * 0.55;
     return mult;
