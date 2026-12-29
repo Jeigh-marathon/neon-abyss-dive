@@ -1,4 +1,4 @@
-import { CREDIT_NODES, createDefaultCharTree } from './characters';
+import { CREDIT_NODES, DEFAULT_SLOT_MAX_LEVEL, VARIANT_NODE_MAX_LEVEL, createDefaultCharTree } from './characters';
 import type {
   CharacterId,
   CharacterTreeState,
@@ -22,6 +22,7 @@ const DEFAULT_UPGRADES: Record<UpgradeId, number> = {
 };
 
 const CHAR_IDS: CharacterId[] = ['striker', 'phantom', 'architect'];
+const SLOTS: SlotKey[] = ['top', 'mid', 'bot'];
 const VARIANT_IDS: VariantNodeId[] = [
   'top_v1',
   'top_v2',
@@ -47,7 +48,9 @@ const SPECIAL_UPGRADE_IDS: SpecialUpgradeNodeId[] = [
 
 interface RawTreeData {
   creditNodes?: Partial<Record<CreditNodeId, number>>;
+  defaultLevels?: Partial<Record<SlotKey, number>>;
   unlockedVariants?: VariantNodeId[];
+  variantLevels?: Partial<Record<VariantNodeId, number>>;
   equippedVariants?: Partial<Record<SlotKey, 0 | 1 | 2>>;
   specialLevels?: Partial<Record<SpecialUpgradeNodeId, number>>;
 }
@@ -65,13 +68,34 @@ function sanitizeCharTree(raw?: RawTreeData): CharacterTreeState {
     }
   }
 
+  if (raw.defaultLevels && typeof raw.defaultLevels === 'object') {
+    for (const slot of SLOTS) {
+      const val = raw.defaultLevels[slot];
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        base.defaultLevels[slot] = Math.max(0, Math.min(DEFAULT_SLOT_MAX_LEVEL, Math.floor(val)));
+      }
+    }
+  }
+
   if (Array.isArray(raw.unlockedVariants)) {
     base.unlockedVariants = raw.unlockedVariants.filter((v) => VARIANT_IDS.includes(v));
   }
 
+  for (const vid of VARIANT_IDS) {
+    const isUnl = base.unlockedVariants.includes(vid);
+    const rawLv = raw.variantLevels?.[vid];
+    if (isUnl) {
+      base.variantLevels[vid] =
+        typeof rawLv === 'number' && Number.isFinite(rawLv)
+          ? Math.max(1, Math.min(VARIANT_NODE_MAX_LEVEL, Math.floor(rawLv)))
+          : 1;
+    } else {
+      base.variantLevels[vid] = 0;
+    }
+  }
+
   if (raw.equippedVariants && typeof raw.equippedVariants === 'object') {
-    const slots: SlotKey[] = ['top', 'mid', 'bot'];
-    for (const slot of slots) {
+    for (const slot of SLOTS) {
       const eq = raw.equippedVariants[slot];
       if (eq === 1 && base.unlockedVariants.includes(`${slot}_v1` as VariantNodeId)) {
         base.equippedVariants[slot] = 1;

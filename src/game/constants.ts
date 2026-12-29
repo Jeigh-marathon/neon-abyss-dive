@@ -63,12 +63,12 @@ export const UPGRADE_DEFS: UpgradeDef[] = [
   {
     id: 'phase',
     code: 'PHASE',
-    name: '共通戦術コア (SKILL 3)',
-    description: '第3スキル（回避/パリィ/ガード）のクールダウンを短縮。',
+    name: '共通戦術バリア (SKILL 3)',
+    description: '第3スキル（回避/パリィ/ガード）発動時に小シールドを獲得する。',
     maxLevel: 25,
     baseCost: 30,
     costGrowth: 1.3,
-    effectText: (lv) => `第3スキルCT: -${(lv * 1.2).toFixed(1)}%`
+    effectText: (lv) => `発動時シールド: +${lv * 4}`
   }
 ];
 
@@ -134,8 +134,8 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     rarity: 'common',
     tag: 'COMMON // TACTICAL',
     name: 'リフレックス・ブースター',
-    shortName: '防御技短縮',
-    description: '第3スキル（回避/パリィ/ガード）のCT -15%',
+    shortName: '戦術火力',
+    description: '第3スキル（回避/パリィ/ガード）発動後3秒間、基本攻撃力 +20%',
     maxStacks: 5
   },
   {
@@ -198,9 +198,9 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     id: 'emp_boost',
     rarity: 'uncommon',
     tag: 'UNCOMMON // CELL',
-    name: 'フューエル・セル',
-    shortName: 'スキル電池',
-    description: '全アクティブスキルのCT -15%・スキル威力 +28%',
+    name: 'ハイパワー・セル',
+    shortName: 'スキル増幅',
+    description: '全アクティブスキルのダメージ・効果量 +32%',
     maxStacks: 5
   },
 
@@ -228,8 +228,8 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     rarity: 'rare',
     tag: 'RARE // LEGENDARY',
     name: 'エイリアン・ヘッドコア',
-    shortName: '全CT短縮',
-    description: '【レア】全3スキルのクールダウン -28%・全ダメージ +25%！',
+    shortName: '異星演算核',
+    description: '【レア】全ダメージ +25%・全スキルのクールダウン -10%（最大2個）',
     maxStacks: 2
   },
   {

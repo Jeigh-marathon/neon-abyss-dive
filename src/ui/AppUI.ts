@@ -1,19 +1,25 @@
 import {
   CHARACTERS,
   CREDIT_NODES,
+  DEFAULT_SLOT_MAX_LEVEL,
   calcCreditNodeBulk,
+  calcDefaultSlotBulk,
   calcSpecialUpgradeBulk,
+  calcVariantUpgradeBulk,
   getActiveSkill1Info,
   getActiveSkill3Info,
   getCharacterDef,
   getCreditNodeCost,
   getCreditNodeDef,
+  getDefaultSlotCost,
+  getDefaultSlotStatText,
   getEquippedPrimaryName,
   getSpecialUpgradeCost,
   getSpecialUpgradeDef,
   getTotalSpecialLevel,
   getTotalTreeLevel,
   getVariantDef,
+  getVariantUpgradeCost,
   getVariantUpgradeLevels,
   isCreditNodeUnlocked,
   isSpecialUpgradeAvailable
@@ -494,6 +500,7 @@ export class AppUI {
         const xPct = ((defNodeX / W) * 100).toFixed(2);
         const yPct = ((rowY[idx] / H) * 100).toFixed(2);
         const isEquipped = tree.equippedVariants[slot] === 0;
+        const defLv = tree.defaultLevels[slot] ?? 0;
         const isSelected =
           this.selectedNode.kind === 'default_slot' && this.selectedNode.slot === slot;
 
@@ -502,10 +509,10 @@ export class AppUI {
             class="tree-node-circle default-zero ${isEquipped ? 'is-equipped' : ''} ${isSelected ? 'is-selected' : ''}"
             style="left: ${xPct}%; top: ${yPct}%;"
             data-sel-default="${slot}"
-            title="初期装備に戻す / 詳細"
+            title="初期装備の強化 / 装着"
           >
             <span class="node-code">初期</span>
-            <span class="node-lv" style="color: ${isEquipped ? '#39ff14' : '#7f95b8'};">${isEquipped ? 'EQUIP' : 'OWN'}</span>
+            <span class="node-lv" style="color: ${isEquipped ? '#39ff14' : '#9af9ff'};">L${defLv}</span>
           </button>
         `;
       })
@@ -517,6 +524,7 @@ export class AppUI {
         const xPct = ((variantX / W) * 100).toFixed(2);
         const yPct = ((y / H) * 100).toFixed(2);
         const unlocked = tree.unlockedVariants.includes(v.id);
+        const vLv = tree.variantLevels[v.id] ?? (unlocked ? 1 : 0);
         const equipped = tree.equippedVariants[v.slot] === v.variantNum;
         const isSelected =
           this.selectedNode.kind === 'variant' && this.selectedNode.id === v.id;
@@ -529,7 +537,7 @@ export class AppUI {
             title="${v.name}"
           >
             <span class="variant-num">${v.variantNum}</span>
-            <span class="variant-sub">${equipped ? 'EQUIP' : unlocked ? 'OWN' : `★${v.unlockCoreCost}`}</span>
+            <span class="variant-sub">${unlocked ? `L${vLv}` : `★${v.unlockCoreCost}`}</span>
           </button>
         `;
       })
@@ -588,7 +596,7 @@ export class AppUI {
     return `
       <div class="tree-map-scroll">
         <div class="tree-map-board">
-          <div class="tree-side-caption left">◀ 専用Lv強化(橙) ── ①/②つけかえ(黄) ── [初期]</div>
+          <div class="tree-side-caption left">◀ 専用極限(橙) ── ①/②開放＆強化(黄) ── [初期]強化</div>
           <div class="tree-side-caption right">クレジット段階強化 (◆) ▶</div>
           <svg class="tree-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
             ${svgLines.join('')}
@@ -703,6 +711,12 @@ export class AppUI {
     if (this.selectedNode.kind === 'default_slot') {
       const slot = this.selectedNode.slot;
       const isThisEquipped = tree.equippedVariants[slot] === 0;
+      const lv = tree.defaultLevels[slot] ?? 0;
+      const isMax = lv >= DEFAULT_SLOT_MAX_LEVEL;
+      const cost1 = getDefaultSlotCost(lv);
+      const bulk5 = calcDefaultSlotBulk(lv, save.cores, 5);
+      const bulkMax = calcDefaultSlotBulk(lv, save.cores, DEFAULT_SLOT_MAX_LEVEL);
+
       const name =
         slot === 'top'
           ? charDef.primaryName
@@ -720,18 +734,55 @@ export class AppUI {
         <div class="node-inspector" style="border-color: var(--cyan);">
           ${this.buildSlotQuickSwitchBar(save, slot)}
           <div class="upgrade-top">
-            <span class="upgrade-name" style="color: var(--cyan);">[初期装備] ${name}</span>
-            <span class="upgrade-lv" style="color: ${isThisEquipped ? 'var(--lime)' : 'var(--text-dim)'};">
-              ${isThisEquipped ? '★ 装着中' : '待機中'}
+            <div>
+              <span class="choice-tag" style="color: var(--cyan); font-size: 9px;">
+                [初期装備マスタリー // 極めるとCT・連射効率が最強クラスへ成長]
+              </span>
+              <div class="upgrade-name" style="color: var(--cyan); margin-top: 1px;">
+                ${name} ${isThisEquipped ? '<span style="color: var(--lime); font-size: 11px;">(★装着中)</span>' : ''}
+              </div>
+            </div>
+            <span class="upgrade-lv" style="color: var(--cyan);">
+              LV ${lv} / ${DEFAULT_SLOT_MAX_LEVEL}
             </span>
           </div>
+          <div class="tree-stat-line" style="color: #9af9ff;">${getDefaultSlotStatText(slot, lv)}</div>
           <div class="upgrade-desc">${desc}</div>
+          <div class="bulk-btn-row" style="margin-top: 4px;">
+            <button
+              class="upgrade-buy-btn"
+              data-default-buy="${slot}"
+              data-buy-count="1"
+              style="border-color: var(--cyan); color: #9af9ff;"
+              ${isMax || save.cores < cost1 ? 'disabled' : ''}
+            >
+              ${isMax ? 'MAX' : `+1 (★${cost1})`}
+            </button>
+            <button
+              class="upgrade-buy-btn"
+              data-default-buy="${slot}"
+              data-buy-count="5"
+              style="border-color: var(--cyan); color: #9af9ff;"
+              ${isMax || bulk5.levelsToBuy === 0 ? 'disabled' : ''}
+            >
+              ${isMax ? 'MAX' : `+${bulk5.levelsToBuy || 5} (★${bulk5.totalCost || '-'})`}
+            </button>
+            <button
+              class="upgrade-buy-btn"
+              data-default-buy="${slot}"
+              data-buy-count="30"
+              style="border-color: var(--cyan); color: #9af9ff;"
+              ${isMax || bulkMax.levelsToBuy === 0 ? 'disabled' : ''}
+            >
+              ${isMax ? 'MAX' : `+MAX (+${bulkMax.levelsToBuy})`}
+            </button>
+          </div>
           ${
-            isThisEquipped
-              ? `<div style="font-size: 11px; color: var(--lime);">✓ 初期装備を装着中（右クレジット強化を進めるほど威力＆演出が進化）</div>`
-              : `<button class="cyber-btn primary" data-quick-equip="${slot}:0" style="min-height: 34px; padding: 5px; font-size: 12px;">
-                  初期装備「${name}」に戻す
+            !isThisEquipped
+              ? `<button class="cyber-btn primary" data-quick-equip="${slot}:0" style="margin-top: 4px; min-height: 32px; padding: 5px; font-size: 11px;">
+                  初期装備「${name}」を装着する
                 </button>`
+              : ''
           }
         </div>
       `;
@@ -798,9 +849,17 @@ export class AppUI {
     if (this.selectedNode.kind === 'variant') {
       const vDef = getVariantDef(charDef, this.selectedNode.id);
       const unlocked = tree.unlockedVariants.includes(vDef.id);
+      const vLv = tree.variantLevels[vDef.id] ?? (unlocked ? 1 : 0);
+      const isMax = vLv >= vDef.maxLevel;
       const curEquipped = tree.equippedVariants[vDef.slot];
       const isThisEquipped = curEquipped === vDef.variantNum;
       const br = getVariantUpgradeLevels(tree, vDef.slot, vDef.variantNum);
+
+      const cost1 = unlocked ? getVariantUpgradeCost(vDef, vLv) : 0;
+      const bulk5 = unlocked ? calcVariantUpgradeBulk(vDef, vLv, save.cores, 5) : { levelsToBuy: 0, totalCost: 0 };
+      const bulkMax = unlocked
+        ? calcVariantUpgradeBulk(vDef, vLv, save.cores, vDef.maxLevel)
+        : { levelsToBuy: 0, totalCost: 0 };
 
       const defaultName =
         vDef.slot === 'top'
@@ -816,28 +875,65 @@ export class AppUI {
             <div>
               <span class="choice-tag" style="color: #ff4d4d; font-size: 9px;">${vDef.styleTag}</span>
               <div class="upgrade-name" style="color: #f7e018; margin-top: 1px;">
-                ${vDef.name} <span style="font-size: 11px; color: #ff9f1c;">(計Lv.${br.total}/50 ・ VFX STAGE ${br.vfxTier})</span>
+                ${vDef.name}
+                <span style="font-size: 11px; color: ${isThisEquipped ? 'var(--lime)' : '#ff9f1c'};">
+                  ${isThisEquipped ? '(★装着中' : '(VFX'} STAGE ${br.vfxTier})
+                </span>
               </div>
             </div>
-            <span class="upgrade-lv" style="color: ${isThisEquipped ? 'var(--lime)' : '#f7e018'};">
-              ${isThisEquipped ? '★ 装着中' : unlocked ? '解放済み' : `★ ${vDef.unlockCoreCost}`}
+            <span class="upgrade-lv" style="color: #f7e018;">
+              ${unlocked ? `LV ${vLv} / ${vDef.maxLevel}` : `解放 ★ ${vDef.unlockCoreCost}`}
             </span>
           </div>
+          ${unlocked ? `<div class="tree-stat-line" style="color: #fff3bf;">${vDef.levelStatText(vLv)}</div>` : ''}
           <div class="upgrade-desc">${vDef.description}</div>
           ${
             !unlocked
               ? `<button class="upgrade-buy-btn evo-buy" data-variant-unlock="${vDef.id}" style="margin-top: 4px; border-color: #f7e018; color: #f7e018;" ${
                   save.cores >= vDef.unlockCoreCost ? '' : 'disabled'
                 }>
-                  解放して装着 // ★ ${vDef.unlockCoreCost} SPECIAL ITEM
+                  解放して装着（ビルド変化！） // ★ ${vDef.unlockCoreCost} SPECIAL ITEM
                 </button>`
-              : isThisEquipped
-                ? `<button class="cyber-btn ghost" data-quick-equip="${vDef.slot}:0" style="margin-top: 4px; min-height: 32px; padding: 5px; font-size: 11px;">
-                    初期装備「${defaultName}」に戻す
-                  </button>`
-                : `<button class="cyber-btn primary" data-quick-equip="${vDef.slot}:${vDef.variantNum}" style="margin-top: 4px; min-height: 32px; padding: 5px; font-size: 11px;">
-                    「${vDef.name}」につけかえる（装着）
-                  </button>`
+              : `
+                <div class="bulk-btn-row" style="margin-top: 4px;">
+                  <button
+                    class="upgrade-buy-btn evo-buy"
+                    data-variant-buy="${vDef.id}"
+                    data-buy-count="1"
+                    style="border-color: #f7e018; color: #fff3bf;"
+                    ${isMax || save.cores < cost1 ? 'disabled' : ''}
+                  >
+                    ${isMax ? 'MAX' : `+1 (★${cost1})`}
+                  </button>
+                  <button
+                    class="upgrade-buy-btn evo-buy"
+                    data-variant-buy="${vDef.id}"
+                    data-buy-count="5"
+                    style="border-color: #f7e018; color: #fff3bf;"
+                    ${isMax || bulk5.levelsToBuy === 0 ? 'disabled' : ''}
+                  >
+                    ${isMax ? 'MAX' : `+${bulk5.levelsToBuy || 5} (★${bulk5.totalCost || '-'})`}
+                  </button>
+                  <button
+                    class="upgrade-buy-btn evo-buy"
+                    data-variant-buy="${vDef.id}"
+                    data-buy-count="20"
+                    style="border-color: #f7e018; color: #fff3bf;"
+                    ${isMax || bulkMax.levelsToBuy === 0 ? 'disabled' : ''}
+                  >
+                    ${isMax ? 'MAX' : `+MAX (+${bulkMax.levelsToBuy})`}
+                  </button>
+                </div>
+                ${
+                  isThisEquipped
+                    ? `<button class="cyber-btn ghost" data-quick-equip="${vDef.slot}:0" style="margin-top: 4px; min-height: 30px; padding: 4px; font-size: 11px;">
+                        初期装備「${defaultName}」に戻す
+                      </button>`
+                    : `<button class="cyber-btn primary" data-quick-equip="${vDef.slot}:${vDef.variantNum}" style="margin-top: 4px; min-height: 30px; padding: 4px; font-size: 11px;">
+                        「${vDef.name}」につけかえる（装着）
+                      </button>`
+                }
+              `
           }
         </div>
       `;
@@ -858,25 +954,28 @@ export class AppUI {
     const bulk5 = calcSpecialUpgradeBulk(uDef, lv, save.cores, 5);
     const bulkMax = calcSpecialUpgradeBulk(uDef, lv, save.cores, uDef.maxLevel);
 
+    const parentVarLv = tree.variantLevels[uDef.parentVariantId] ?? 0;
+
     return `
       <div class="node-inspector" style="border-color: #ff9f1c;">
         ${this.buildSlotQuickSwitchBar(save, uDef.slot)}
         <div class="upgrade-top">
           <div>
             <span class="choice-tag" style="color: #ffd43b; font-size: 9px;">
-              [${parentVar.name} 専用] VFX STAGE ${br.vfxTier} / 3
+              [${parentVar.name} 専用${uDef.cdrPerLevel ? ' // 専用CT短縮ノード' : ''}] VFX STAGE ${br.vfxTier} / 3
             </span>
             <div class="upgrade-name" style="color: #ff9f1c; margin-top: 1px;">${uDef.name}</div>
           </div>
           <span class="upgrade-lv" style="color: #ff9f1c;">LV ${lv} / ${uDef.maxLevel}</span>
         </div>
+        <div class="tree-stat-line" style="color: #ffd8a8;">${uDef.statText(lv)}</div>
         <div class="step-bonus-line" style="border-left-color: #ff9f1c; color: #ffd8a8;">
           ✨ ${uDef.vfxNote}
         </div>
         ${
-          !tree.unlockedVariants.includes(uDef.parentVariantId)
+          !tree.unlockedVariants.includes(uDef.parentVariantId) || parentVarLv < uDef.reqVariantLevel
             ? `<div style="font-size: 12px; color: var(--danger); margin-top: 2px;">
-                🔒 解放条件: 右隣の黄色ノード「${parentVar.name}」を先に解放
+                🔒 解放条件: 右隣の黄色ノード「${parentVar.name}」を解放し Lv.${uDef.reqVariantLevel} 以上に強化（現在 Lv.${parentVarLv}）
               </div>`
             : !avail && parentUpg
               ? `<div style="font-size: 12px; color: var(--danger); margin-top: 2px;">
@@ -945,15 +1044,8 @@ export class AppUI {
       btn.addEventListener('click', () => {
         const slot = btn.dataset.selDefault as SlotKey;
         this.selectedNode = { kind: 'default_slot', slot };
-        if (
-          save.unlockedChars.includes(this.viewingChar) &&
-          save.charTrees[this.viewingChar].equippedVariants[slot] !== 0
-        ) {
-          this.engine.equipVariant(this.viewingChar, slot, 0);
-        } else {
-          this.renderedKey = '';
-          this.renderSkillTreeScreen(this.engine.getSave());
-        }
+        this.renderedKey = '';
+        this.renderSkillTreeScreen(this.engine.getSave());
       });
     });
 
@@ -1010,10 +1102,26 @@ export class AppUI {
       });
     });
 
+    this.root.querySelectorAll<HTMLButtonElement>('[data-default-buy]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const slot = btn.dataset.defaultBuy as SlotKey;
+        const count = Number(btn.dataset.buyCount || '1');
+        this.engine.upgradeDefaultSlot(this.viewingChar, slot, count);
+      });
+    });
+
     this.root.querySelectorAll<HTMLButtonElement>('[data-variant-unlock]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const vId = btn.dataset.variantUnlock as VariantNodeId;
         this.engine.unlockVariant(this.viewingChar, vId);
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-variant-buy]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const vId = btn.dataset.variantBuy as VariantNodeId;
+        const count = Number(btn.dataset.buyCount || '1');
+        this.engine.upgradeVariantNode(this.viewingChar, vId, count);
       });
     });
 

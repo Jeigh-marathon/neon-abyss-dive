@@ -79,9 +79,13 @@ export interface VariantSkillDef {
   name: string;
   buttonCode: string;
   buttonSub: string;
-  unlockCoreCost: number; // High premium cost
+  unlockCoreCost: number;
+  maxLevel: number; // Direct leveling on the yellow node itself (1..20)
+  baseUpgradeCost: number;
+  upgradeCostGrowth: number;
   cdOverride?: number;
   description: string;
+  levelStatText: (lv: number) => string;
 }
 
 export interface SpecialUpgradeNodeDef {
@@ -89,8 +93,9 @@ export interface SpecialUpgradeNodeDef {
   slot: SlotKey;
   row: TreeRow;
   variantNum: 1 | 2;
-  tier: 1 | 2; // 1: inner orange (Lv 0..10), 2: outer orange (Lv 0..10, requires tier 1 Lv >= 5)
+  tier: 1 | 2; // 1: inner orange (Lv 0..25), 2: outer orange (Lv 0..25, exclusive CDR!)
   parentVariantId: VariantNodeId;
+  reqVariantLevel: number;
   parentUpgradeId?: SpecialUpgradeNodeId;
   reqParentLevel?: number;
   name: string;
@@ -98,6 +103,7 @@ export interface SpecialUpgradeNodeDef {
   maxLevel: number;
   baseCoreCost: number;
   coreCostGrowth: number;
+  cdrPerLevel?: number; // Dedicated skill cooldown reduction per level!
   description: string;
   vfxNote: string;
   statText: (lv: number) => string;
@@ -105,9 +111,11 @@ export interface SpecialUpgradeNodeDef {
 
 export interface CharacterTreeState {
   creditNodes: Record<CreditNodeId, number>;
+  defaultLevels: Record<SlotKey, number>; // 0..30 leveling on Default [初期] nodes!
   unlockedVariants: VariantNodeId[];
+  variantLevels: Record<VariantNodeId, number>; // 1..20 leveling on Yellow ①/② nodes!
   equippedVariants: Record<SlotKey, 0 | 1 | 2>; // 0: Default, 1: Variant 1, 2: Variant 2
-  specialLevels: Record<SpecialUpgradeNodeId, number>; // 0..maxLevel for each of the 12 orange nodes
+  specialLevels: Record<SpecialUpgradeNodeId, number>; // 0..25 on Orange nodes
 }
 
 export interface CharacterSkillInfo {
