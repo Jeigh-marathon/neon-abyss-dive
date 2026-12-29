@@ -668,9 +668,67 @@ body,
 .tree-map-board {
   position: relative;
   width: 100%;
-  min-width: 640px;
-  height: 292px;
-  background: radial-gradient(circle at 50.5% 50%, rgba(255, 42, 85, 0.1), #02040a 68%);
+  min-width: 680px;
+  height: 332px;
+  background: radial-gradient(circle at 55.5% 50%, rgba(255, 42, 85, 0.1), #02040a 68%);
+}
+
+.tree-node-circle.default-zero {
+  width: 38px;
+  height: 38px;
+  border: 2px solid #9af9ff;
+  background: #081224;
+  gap: 1px;
+}
+
+.tree-node-circle.default-zero.is-equipped {
+  border-color: #39ff14;
+  background: rgba(57, 255, 20, 0.22);
+  box-shadow: 0 0 12px rgba(57, 255, 20, 0.65);
+}
+
+.slot-switcher-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 6px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.slot-switcher-label {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.slot-switcher-btns {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.slot-sw-btn {
+  background: rgba(12, 18, 36, 0.9);
+  border: 1px solid rgba(127, 149, 184, 0.4);
+  color: var(--text-main);
+  font-family: var(--font-jp);
+  font-size: 11px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.slot-sw-btn.active {
+  border-color: var(--lime);
+  background: rgba(57, 255, 20, 0.2);
+  color: var(--lime);
+  font-weight: bold;
+}
+
+.slot-sw-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .tree-row-tag {
@@ -797,8 +855,8 @@ body,
 }
 
 .tree-node-circle.variant-yellow {
-  width: 42px;
-  height: 42px;
+  width: 39px;
+  height: 39px;
   border: 2.5px solid #f7e018;
   box-shadow: 0 0 10px rgba(247, 224, 24, 0.3);
   gap: 1px;
@@ -816,7 +874,7 @@ body,
 
 .variant-num {
   font-family: var(--font-pixel);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: bold;
   color: #ff3b3b;
   line-height: 1;
@@ -824,21 +882,21 @@ body,
 
 .variant-sub {
   font-family: var(--font-pixel);
-  font-size: 6.5px;
+  font-size: 6px;
   color: #eaf6ff;
   line-height: 1;
 }
 
 .tree-node-circle.special-orange {
-  width: 44px;
-  height: 44px;
+  width: 39px;
+  height: 39px;
   border: 2.5px solid #ff9f1c;
   box-shadow: 0 0 12px rgba(255, 159, 28, 0.38);
 }
 
 .tree-node-circle.special-orange.tier2 {
-  width: 40px;
-  height: 40px;
+  width: 37px;
+  height: 37px;
 }
 
 .tree-node-circle.is-locked {

@@ -3,9 +3,9 @@ import type {
   CharacterId,
   CharacterTreeState,
   CreditNodeId,
-  PowerupNodeId,
   SaveData,
   SlotKey,
+  SpecialUpgradeNodeId,
   UpgradeId,
   VariantNodeId
 } from './types';
@@ -30,20 +30,26 @@ const VARIANT_IDS: VariantNodeId[] = [
   'bot_v1',
   'bot_v2'
 ];
-const POWERUP_IDS: PowerupNodeId[] = [
-  'top_p1',
-  'top_p2',
-  'mid_p1',
-  'mid_p2',
-  'bot_p1',
-  'bot_p2'
+const SPECIAL_UPGRADE_IDS: SpecialUpgradeNodeId[] = [
+  'top_v1_p1',
+  'top_v1_p2',
+  'top_v2_p1',
+  'top_v2_p2',
+  'mid_v1_p1',
+  'mid_v1_p2',
+  'mid_v2_p1',
+  'mid_v2_p2',
+  'bot_v1_p1',
+  'bot_v1_p2',
+  'bot_v2_p1',
+  'bot_v2_p2'
 ];
 
 interface RawTreeData {
   creditNodes?: Partial<Record<CreditNodeId, number>>;
   unlockedVariants?: VariantNodeId[];
   equippedVariants?: Partial<Record<SlotKey, 0 | 1 | 2>>;
-  unlockedPowerups?: PowerupNodeId[];
+  specialLevels?: Partial<Record<SpecialUpgradeNodeId, number>>;
 }
 
 function sanitizeCharTree(raw?: RawTreeData): CharacterTreeState {
@@ -77,8 +83,13 @@ function sanitizeCharTree(raw?: RawTreeData): CharacterTreeState {
     }
   }
 
-  if (Array.isArray(raw.unlockedPowerups)) {
-    base.unlockedPowerups = raw.unlockedPowerups.filter((p) => POWERUP_IDS.includes(p));
+  if (raw.specialLevels && typeof raw.specialLevels === 'object') {
+    for (const id of SPECIAL_UPGRADE_IDS) {
+      const val = raw.specialLevels[id];
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        base.specialLevels[id] = Math.max(0, Math.min(10, Math.floor(val)));
+      }
+    }
   }
 
   return base;

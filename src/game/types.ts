@@ -22,7 +22,7 @@ export type CreditNodeId =
   | 'def_3';
 
 export type CreditNodeTier = 'red' | 'blue' | 'cyan';
-export type TreeRow = 0 | 1 | 2; // 0: top (Primary), 1: mid (Main Skill), 2: bot (Defense/Mobility Skill)
+export type TreeRow = 0 | 1 | 2; // 0: top (Primary), 1: mid (Skill 1), 2: bot (Skill 3: Evade/Parry/Guard)
 export type SlotKey = 'top' | 'mid' | 'bot';
 
 export interface CreditNodeDef {
@@ -42,9 +42,11 @@ export interface CreditNodeDef {
   statText: (lv: number) => string;
 }
 
-// Left-side Special Tree (Matching 2nd diagram):
-// Each of 3 rows splits into Variant 1 (Peaky/Action) and Variant 2 (Stable/Strong),
-// then merges into Power-up Tier 1 -> Power-up Tier 2 (Orange nodes).
+// Left-side Special Tree (Non-merging independent branches!):
+// Each of 3 slots has:
+// - Default [0] (always unlocked, can always switch back!)
+// - Branch 1 (Peaky/Action): Variant 1 unlock -> Powerup 1A (Lv 0..10) -> Powerup 1B (Lv 0..10)
+// - Branch 2 (Stable/Strong): Variant 2 unlock -> Powerup 2A (Lv 0..10) -> Powerup 2B (Lv 0..10)
 export type VariantNodeId =
   | 'top_v1'
   | 'top_v2'
@@ -53,13 +55,19 @@ export type VariantNodeId =
   | 'bot_v1'
   | 'bot_v2';
 
-export type PowerupNodeId =
-  | 'top_p1'
-  | 'top_p2'
-  | 'mid_p1'
-  | 'mid_p2'
-  | 'bot_p1'
-  | 'bot_p2';
+export type SpecialUpgradeNodeId =
+  | 'top_v1_p1'
+  | 'top_v1_p2'
+  | 'top_v2_p1'
+  | 'top_v2_p2'
+  | 'mid_v1_p1'
+  | 'mid_v1_p2'
+  | 'mid_v2_p1'
+  | 'mid_v2_p2'
+  | 'bot_v1_p1'
+  | 'bot_v1_p2'
+  | 'bot_v2_p1'
+  | 'bot_v2_p2';
 
 export interface VariantSkillDef {
   id: VariantNodeId;
@@ -68,30 +76,37 @@ export interface VariantSkillDef {
   variantNum: 1 | 2; // 1: Peaky/Action, 2: Stable/Strong
   styleTag: string;
   name: string;
-  buttonCode: string; // Shown on HUD button when equipped (for mid/bot slots)
+  buttonCode: string;
   buttonSub: string;
-  coreCost: number;
+  unlockCoreCost: number; // High premium cost
   cdOverride?: number;
   description: string;
 }
 
-export interface PowerupNodeDef {
-  id: PowerupNodeId;
+export interface SpecialUpgradeNodeDef {
+  id: SpecialUpgradeNodeId;
   slot: SlotKey;
   row: TreeRow;
-  tier: 1 | 2; // 1: inner orange, 2: outer orange
+  variantNum: 1 | 2;
+  tier: 1 | 2; // 1: inner orange (Lv 0..10), 2: outer orange (Lv 0..10, requires tier 1 Lv >= 5)
+  parentVariantId: VariantNodeId;
+  parentUpgradeId?: SpecialUpgradeNodeId;
+  reqParentLevel?: number;
   name: string;
   shortLabel: string;
-  coreCost: number;
-  parentId?: PowerupNodeId;
+  maxLevel: number;
+  baseCoreCost: number;
+  coreCostGrowth: number;
   description: string;
+  vfxNote: string;
+  statText: (lv: number) => string;
 }
 
 export interface CharacterTreeState {
   creditNodes: Record<CreditNodeId, number>;
   unlockedVariants: VariantNodeId[];
-  equippedVariants: Record<SlotKey, 0 | 1 | 2>; // 0: Default, 1: Variant 1 (Peaky), 2: Variant 2 (Stable)
-  unlockedPowerups: PowerupNodeId[];
+  equippedVariants: Record<SlotKey, 0 | 1 | 2>; // 0: Default, 1: Variant 1, 2: Variant 2
+  specialLevels: Record<SpecialUpgradeNodeId, number>; // 0..maxLevel for each of the 12 orange nodes
 }
 
 export interface CharacterSkillInfo {
@@ -113,9 +128,11 @@ export interface CharacterDef {
   description: string;
   primaryName: string;
   primaryDesc: string;
-  skill1: CharacterSkillInfo; // Main offensive skill (Mid row swappable)
-  skill2: CharacterSkillInfo; // Secondary tactical skill
-  skill3: CharacterSkillInfo; // Evade / Parry / Guard (Bot row swappable)
+  skill1: CharacterSkillInfo;
+  skill1Desc: string;
+  skill2: CharacterSkillInfo;
+  skill3: CharacterSkillInfo;
+  skill3Desc: string;
   baseHp: number;
   baseAtk: number;
   baseFireInterval: number;
@@ -123,7 +140,7 @@ export interface CharacterDef {
   skill2Cd: number;
   skill3Cd: number;
   variants: VariantSkillDef[];
-  powerups: PowerupNodeDef[];
+  specialUpgrades: SpecialUpgradeNodeDef[];
 }
 
 export type UpgradeId =
@@ -302,6 +319,7 @@ export interface Projectile {
   homing?: boolean;
   splashRadius?: number;
   isSlash?: boolean;
+  vfxTier?: number; // 0..3 flashy visual tier!
   life?: number;
   hitIds?: Set<number>;
 }
@@ -312,6 +330,7 @@ export interface GravityWell {
   life: number;
   tickTimer: number;
   damage: number;
+  vfxTier: number;
 }
 
 export interface Particle {
@@ -362,7 +381,7 @@ export interface HudSnapshot {
   biomeAccent: string;
   inEncounter: boolean;
   waveEnemiesLeft: number;
-  primaryChargeRatio: number; // 0..1 visual charge bar when using charge weapon/slash/cannon!
+  primaryChargeRatio: number;
   runBits: number;
   runCores: number;
   totalBits: number;
