@@ -31,6 +31,7 @@ ui.update(
     biomeAccent: '#00f0ff',
     inEncounter: false,
     waveEnemiesLeft: 0,
+    primaryChargeRatio: 0,
     runBits: 0,
     runCores: 0,
     totalBits: initSave.bits,

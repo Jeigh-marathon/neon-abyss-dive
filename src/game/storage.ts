@@ -3,9 +3,11 @@ import type {
   CharacterId,
   CharacterTreeState,
   CreditNodeId,
+  PowerupNodeId,
   SaveData,
-  SpecialNodeId,
-  UpgradeId
+  SlotKey,
+  UpgradeId,
+  VariantNodeId
 } from './types';
 
 const STORAGE_KEY = 'neon_abyss_dive_save_v1';
@@ -20,41 +22,31 @@ const DEFAULT_UPGRADES: Record<UpgradeId, number> = {
 };
 
 const CHAR_IDS: CharacterId[] = ['striker', 'phantom', 'architect'];
-const SPECIAL_IDS: SpecialNodeId[] = [
-  'sp_top_1',
-  'sp_top_2',
-  'sp_mid_1',
-  'sp_mid_2',
-  'sp_bot_1',
-  'sp_bot_2'
+const VARIANT_IDS: VariantNodeId[] = [
+  'top_v1',
+  'top_v2',
+  'mid_v1',
+  'mid_v2',
+  'bot_v1',
+  'bot_v2'
+];
+const POWERUP_IDS: PowerupNodeId[] = [
+  'top_p1',
+  'top_p2',
+  'mid_p1',
+  'mid_p2',
+  'bot_p1',
+  'bot_p2'
 ];
 
-interface LegacyCharTree {
-  branches?: { weapon?: number; tactical?: number; agility?: number; chassis?: number };
+interface RawTreeData {
   creditNodes?: Partial<Record<CreditNodeId, number>>;
-  unlockedSpecials?: SpecialNodeId[];
-  activeSpecials?: SpecialNodeId[];
+  unlockedVariants?: VariantNodeId[];
+  equippedVariants?: Partial<Record<SlotKey, 0 | 1 | 2>>;
+  unlockedPowerups?: PowerupNodeId[];
 }
 
-function distributeLegacyLevel(
-  total: number,
-  n1: CreditNodeId,
-  n2: CreditNodeId,
-  n3: CreditNodeId,
-  out: Record<CreditNodeId, number>
-): void {
-  if (total <= 0) return;
-  const v1 = Math.min(100, total);
-  const rem1 = Math.max(0, total - 100);
-  const v2 = Math.min(150, rem1);
-  const rem2 = Math.max(0, rem1 - 150);
-  const v3 = Math.min(250, rem2);
-  out[n1] = Math.max(out[n1], v1);
-  out[n2] = Math.max(out[n2], v2);
-  out[n3] = Math.max(out[n3], v3);
-}
-
-function sanitizeCharTree(raw?: LegacyCharTree): CharacterTreeState {
+function sanitizeCharTree(raw?: RawTreeData): CharacterTreeState {
   const base = createDefaultCharTree();
   if (!raw) return base;
 
@@ -65,25 +57,30 @@ function sanitizeCharTree(raw?: LegacyCharTree): CharacterTreeState {
         base.creditNodes[def.id] = Math.max(0, Math.min(def.maxLevel, Math.floor(val)));
       }
     }
-  } else if (raw.branches && typeof raw.branches === 'object') {
-    // Migrate from previous 4-branch structure smoothly
-    distributeLegacyLevel(raw.branches.weapon ?? 0, 'atk_1', 'atk_2', 'atk_3', base.creditNodes);
-    distributeLegacyLevel(
-      Math.max(raw.branches.tactical ?? 0, raw.branches.agility ?? 0),
-      'skl_1',
-      'skl_2',
-      'skl_3',
-      base.creditNodes
-    );
-    distributeLegacyLevel(raw.branches.chassis ?? 0, 'def_1', 'def_2', 'def_3', base.creditNodes);
   }
 
-  if (Array.isArray(raw.unlockedSpecials)) {
-    base.unlockedSpecials = raw.unlockedSpecials.filter((s) => SPECIAL_IDS.includes(s));
+  if (Array.isArray(raw.unlockedVariants)) {
+    base.unlockedVariants = raw.unlockedVariants.filter((v) => VARIANT_IDS.includes(v));
   }
-  if (Array.isArray(raw.activeSpecials)) {
-    base.activeSpecials = raw.activeSpecials.filter((s) => base.unlockedSpecials.includes(s));
+
+  if (raw.equippedVariants && typeof raw.equippedVariants === 'object') {
+    const slots: SlotKey[] = ['top', 'mid', 'bot'];
+    for (const slot of slots) {
+      const eq = raw.equippedVariants[slot];
+      if (eq === 1 && base.unlockedVariants.includes(`${slot}_v1` as VariantNodeId)) {
+        base.equippedVariants[slot] = 1;
+      } else if (eq === 2 && base.unlockedVariants.includes(`${slot}_v2` as VariantNodeId)) {
+        base.equippedVariants[slot] = 2;
+      } else {
+        base.equippedVariants[slot] = 0;
+      }
+    }
   }
+
+  if (Array.isArray(raw.unlockedPowerups)) {
+    base.unlockedPowerups = raw.unlockedPowerups.filter((p) => POWERUP_IDS.includes(p));
+  }
+
   return base;
 }
 
@@ -126,7 +123,7 @@ export function loadSaveData(): SaveData {
         ? parsed.selectedChar
         : 'striker';
 
-    const rawTrees = (parsed.charTrees ?? {}) as Partial<Record<CharacterId, LegacyCharTree>>;
+    const rawTrees = (parsed.charTrees ?? {}) as Partial<Record<CharacterId, RawTreeData>>;
 
     return {
       bits: typeof parsed.bits === 'number' ? Math.max(0, Math.floor(parsed.bits)) : 0,

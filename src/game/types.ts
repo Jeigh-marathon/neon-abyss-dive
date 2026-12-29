@@ -22,12 +22,13 @@ export type CreditNodeId =
   | 'def_3';
 
 export type CreditNodeTier = 'red' | 'blue' | 'cyan';
-export type TreeRow = 0 | 1 | 2; // 0: top, 1: mid, 2: bot
+export type TreeRow = 0 | 1 | 2; // 0: top (Primary), 1: mid (Main Skill), 2: bot (Defense/Mobility Skill)
+export type SlotKey = 'top' | 'mid' | 'bot';
 
 export interface CreditNodeDef {
   id: CreditNodeId;
   row: TreeRow;
-  col: 1 | 2 | 3; // 1: red, 2: blue, 3: cyan
+  col: 1 | 2 | 3;
   tier: CreditNodeTier;
   name: string;
   shortLabel: string;
@@ -37,38 +38,60 @@ export interface CreditNodeDef {
   baseCost: number;
   costMult: number;
   description: string;
-  stepBonusDesc: string; // Milestone bonus unlocked upon reaching Lv.1 / Lv.Max of this tier
+  stepBonusDesc: string;
   statText: (lv: number) => string;
 }
 
-// Left-side Special Item Tree: 3 lines (top/mid/bot) x 2 tiers (yellow -> orange) = 6 nodes per char
-export type SpecialNodeId =
-  | 'sp_top_1'
-  | 'sp_top_2'
-  | 'sp_mid_1'
-  | 'sp_mid_2'
-  | 'sp_bot_1'
-  | 'sp_bot_2';
+// Left-side Special Tree (Matching 2nd diagram):
+// Each of 3 rows splits into Variant 1 (Peaky/Action) and Variant 2 (Stable/Strong),
+// then merges into Power-up Tier 1 -> Power-up Tier 2 (Orange nodes).
+export type VariantNodeId =
+  | 'top_v1'
+  | 'top_v2'
+  | 'mid_v1'
+  | 'mid_v2'
+  | 'bot_v1'
+  | 'bot_v2';
 
-export type SpecialNodeTier = 'yellow' | 'orange';
+export type PowerupNodeId =
+  | 'top_p1'
+  | 'top_p2'
+  | 'mid_p1'
+  | 'mid_p2'
+  | 'bot_p1'
+  | 'bot_p2';
 
-export interface SpecialNodeDef {
-  id: SpecialNodeId;
+export interface VariantSkillDef {
+  id: VariantNodeId;
+  slot: SlotKey;
   row: TreeRow;
-  col: 1 | 2; // 1: inner yellow, 2: outer orange
-  tier: SpecialNodeTier;
+  variantNum: 1 | 2; // 1: Peaky/Action, 2: Stable/Strong
+  styleTag: string;
+  name: string;
+  buttonCode: string; // Shown on HUD button when equipped (for mid/bot slots)
+  buttonSub: string;
+  coreCost: number;
+  cdOverride?: number;
+  description: string;
+}
+
+export interface PowerupNodeDef {
+  id: PowerupNodeId;
+  slot: SlotKey;
+  row: TreeRow;
+  tier: 1 | 2; // 1: inner orange, 2: outer orange
   name: string;
   shortLabel: string;
   coreCost: number;
-  parentId?: SpecialNodeId;
+  parentId?: PowerupNodeId;
   description: string;
-  isToggleableBuild?: boolean;
 }
 
 export interface CharacterTreeState {
   creditNodes: Record<CreditNodeId, number>;
-  unlockedSpecials: SpecialNodeId[];
-  activeSpecials: SpecialNodeId[];
+  unlockedVariants: VariantNodeId[];
+  equippedVariants: Record<SlotKey, 0 | 1 | 2>; // 0: Default, 1: Variant 1 (Peaky), 2: Variant 2 (Stable)
+  unlockedPowerups: PowerupNodeId[];
 }
 
 export interface CharacterSkillInfo {
@@ -89,16 +112,18 @@ export interface CharacterDef {
   accent: string;
   description: string;
   primaryName: string;
-  skill1: CharacterSkillInfo;
-  skill2: CharacterSkillInfo;
-  skill3: CharacterSkillInfo; // Evade (Striker) / Parry (Phantom) / Guard (Titan)
+  primaryDesc: string;
+  skill1: CharacterSkillInfo; // Main offensive skill (Mid row swappable)
+  skill2: CharacterSkillInfo; // Secondary tactical skill
+  skill3: CharacterSkillInfo; // Evade / Parry / Guard (Bot row swappable)
   baseHp: number;
   baseAtk: number;
   baseFireInterval: number;
   skill1Cd: number;
   skill2Cd: number;
   skill3Cd: number;
-  specialNodes: SpecialNodeDef[];
+  variants: VariantSkillDef[];
+  powerups: PowerupNodeDef[];
 }
 
 export type UpgradeId =
@@ -237,6 +262,7 @@ export interface Enemy {
   hitFlash: number;
   slowTimer: number;
   stunTimer: number;
+  weakenTimer: number;
   enrageTimer: number;
   attackState: EnemyAttackState;
   attackType: EnemyAttackType;
@@ -276,7 +302,6 @@ export interface Projectile {
   homing?: boolean;
   splashRadius?: number;
   isSlash?: boolean;
-  isBeam?: boolean;
   life?: number;
   hitIds?: Set<number>;
 }
@@ -337,6 +362,7 @@ export interface HudSnapshot {
   biomeAccent: string;
   inEncounter: boolean;
   waveEnemiesLeft: number;
+  primaryChargeRatio: number; // 0..1 visual charge bar when using charge weapon/slash/cannon!
   runBits: number;
   runCores: number;
   totalBits: number;
