@@ -14,61 +14,61 @@ export const UPGRADE_DEFS: UpgradeDef[] = [
     id: 'hull',
     code: 'HULL',
     name: '共通フレーム (BASE HP)',
-    description: '全キャラ共通の最大HPを底上げする。',
-    maxLevel: 20,
-    baseCost: 20,
-    costGrowth: 1.45,
-    effectText: (lv) => `共通HP: +${lv * 28}`
+    description: '全キャラ共通の最大HPを少しずつ確実に底上げする。',
+    maxLevel: 50,
+    baseCost: 15,
+    costGrowth: 1.24,
+    effectText: (lv) => `共通HP: +${lv * 14}`
   },
   {
     id: 'output',
     code: 'OUTPUT',
     name: '共通出力コア (BASE ATK)',
-    description: '全キャラ共通の基本ダメージを強化する。',
-    maxLevel: 20,
-    baseCost: 25,
-    costGrowth: 1.48,
-    effectText: (lv) => `共通ATK: +${lv * 4}`
+    description: '全キャラ共通の基本ダメージを段階的に底上げする。',
+    maxLevel: 50,
+    baseCost: 18,
+    costGrowth: 1.25,
+    effectText: (lv) => `共通ATK: +${lv * 2}`
   },
   {
     id: 'clock',
     code: 'CLOCK',
     name: '共通クロック (SPEED)',
-    description: '全キャラ共通の攻撃速度を向上させる。',
-    maxLevel: 15,
-    baseCost: 30,
-    costGrowth: 1.55,
-    effectText: (lv) => `攻撃速度: +${lv * 8}%`
+    description: '全キャラ共通の攻撃速度を細かく向上させる。',
+    maxLevel: 40,
+    baseCost: 22,
+    costGrowth: 1.27,
+    effectText: (lv) => `攻撃速度: +${lv * 3}%`
   },
   {
     id: 'firewall',
     code: 'FIREWALL',
     name: '共通ファイアウォール (DEF)',
-    description: '全キャラ共通の被ダメージ軽減率を上げる。',
-    maxLevel: 15,
-    baseCost: 30,
-    costGrowth: 1.52,
-    effectText: (lv) => `ダメージ軽減: +${Math.min(45, lv * 3)}%`
+    description: '全キャラ共通の被ダメージ軽減率を段階的に上げる。',
+    maxLevel: 35,
+    baseCost: 22,
+    costGrowth: 1.28,
+    effectText: (lv) => `ダメージ軽減: +${Math.min(42, lv * 1.2).toFixed(1)}%`
   },
   {
     id: 'mining',
     code: 'MINING',
     name: '共通データ抽出 (CREDIT)',
-    description: '獲得クレジット(BIT)の基礎倍率を増やす。',
-    maxLevel: 15,
-    baseCost: 35,
-    costGrowth: 1.55,
-    effectText: (lv) => `獲得倍率: x${(1 + lv * 0.22).toFixed(2)}`
+    description: '獲得クレジット(BIT)の基礎倍率を細かく増やす。',
+    maxLevel: 40,
+    baseCost: 25,
+    costGrowth: 1.26,
+    effectText: (lv) => `獲得倍率: x${(1 + lv * 0.1).toFixed(2)}`
   },
   {
     id: 'phase',
     code: 'PHASE',
     name: '共通戦術コア (SKILL 3)',
     description: '第3スキル（回避/パリィ/ガード）のクールダウンを短縮。',
-    maxLevel: 10,
-    baseCost: 40,
-    costGrowth: 1.6,
-    effectText: (lv) => `第3スキルCT: -${lv * 3}%`
+    maxLevel: 25,
+    baseCost: 30,
+    costGrowth: 1.3,
+    effectText: (lv) => `第3スキルCT: -${(lv * 1.2).toFixed(1)}%`
   }
 ];
 

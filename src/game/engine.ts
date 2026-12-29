@@ -330,6 +330,11 @@ export class GameEngine {
     this.emitHud();
   }
 
+  public openGlobalUpgrades(): void {
+    this.mode = 'global_upgrades';
+    this.emitHud();
+  }
+
   public grantTestResources(): void {
     this.save.bits += 50000;
     this.save.cores += 250;
@@ -607,7 +612,7 @@ export class GameEngine {
       if (midVar === 1) {
         // [1: Peaky] RAILCANNON SNIPE
         const br = this.getBranchStats('mid', 1);
-        const pwrMult = (1 + br.p1 * 0.24) * (1 + br.p2 * 0.2);
+        const pwrMult = (1 + br.p1 * 0.1) * (1 + br.p2 * 0.08);
         const { mult: critMult } = this.calcCritStats();
         const railDmg = Math.round(
           this.calcAttackDamage() * 4.8 * critMult * 0.78 * skillMult * pwrMult * (1 + exStacks * 0.8)
@@ -663,7 +668,7 @@ export class GameEngine {
       } else if (midVar === 2) {
         // [2: Stable] SINGULARITY DOME
         const br = this.getBranchStats('mid', 2);
-        const pwrMult = (1 + br.p1 * 0.2) * (1 + br.p2 * 0.18);
+        const pwrMult = (1 + br.p1 * 0.085) * (1 + br.p2 * 0.075);
         audio.emp();
         this.screenShake = 10 + br.vfxTier * 3;
         this.clearAllEnemyBullets('#00f0ff');
@@ -720,7 +725,7 @@ export class GameEngine {
       if (midVar === 1) {
         // [1: Peaky] SHURA DIMENSION SLASH
         const br = this.getBranchStats('mid', 1);
-        const pwrMult = (1 + br.p1 * 0.25) * (1 + br.p2 * 0.2);
+        const pwrMult = (1 + br.p1 * 0.105) * (1 + br.p2 * 0.085);
 
         if (br.p2 > 0) {
           this.grantHealingOrShield(Math.round(this.maxHp * (0.04 + br.p2 * 0.015)), false);
@@ -747,7 +752,7 @@ export class GameEngine {
       } else if (midVar === 2) {
         // [2: Stable] WARD CRESCENT
         const br = this.getBranchStats('mid', 2);
-        const pwrMult = (1 + br.p1 * 0.2) * (1 + br.p2 * 0.17);
+        const pwrMult = (1 + br.p1 * 0.085) * (1 + br.p2 * 0.075);
         audio.emp();
         this.screenShake = 8 + br.vfxTier * 2;
         this.clearAllEnemyBullets('#00f0ff');
@@ -818,7 +823,7 @@ export class GameEngine {
       if (midVar === 1) {
         // [1: Peaky] PILE BUNKER CRASH
         const br = this.getBranchStats('mid', 1);
-        const pwrMult = (1 + br.p1 * 0.26) * (1 + br.p2 * 0.21);
+        const pwrMult = (1 + br.p1 * 0.11) * (1 + br.p2 * 0.085);
 
         let consumedBonus = 1.0;
         if (this.shield > 0) {
@@ -861,7 +866,7 @@ export class GameEngine {
       } else if (midVar === 2) {
         // [2: Stable] FORTRESS CANNON
         const br = this.getBranchStats('mid', 2);
-        const pwrMult = (1 + br.p1 * 0.2) * (1 + br.p2 * 0.17);
+        const pwrMult = (1 + br.p1 * 0.085) * (1 + br.p2 * 0.075);
         audio.emp();
         this.screenShake = 11 + br.vfxTier * 3;
         this.grantHealingOrShield(Math.round(this.maxHp * (0.28 + br.p1 * 0.03)), true);
@@ -1376,9 +1381,9 @@ export class GameEngine {
     const d3 = this.getNodeLv('def_3');
 
     const flatBase =
-      charDef.baseHp + this.save.upgrades.hull * 28 + d1 * 12 + d2 * 18 + d3 * 26;
-    let mult = 1 + d1 * 0.008;
-    if (d1 >= 50) mult *= 1.15;
+      charDef.baseHp + this.save.upgrades.hull * 14 + d1 * 7 + d2 * 13 + d3 * 20;
+    let mult = 1 + d1 * 0.0045;
+    if (d1 >= 50) mult *= 1.12;
     mult *= 1 + this.getStack('repair') * 0.15;
     mult *= 1 + this.getStack('boss_guardian_heart') * 0.35;
 
@@ -1391,10 +1396,10 @@ export class GameEngine {
     const a2 = this.getNodeLv('atk_2');
     const a3 = this.getNodeLv('atk_3');
 
-    const flat = charDef.baseAtk + this.save.upgrades.output * 4 + Math.floor(a1 * 0.6);
-    let mult = 1 + a1 * 0.016 + a2 * 0.018 + a3 * 0.022;
-    if (a3 >= 1) mult *= 1.25;
-    if (a3 >= 250) mult *= 1.4;
+    const flat = charDef.baseAtk + this.save.upgrades.output * 2 + Math.floor(a1 * 0.35);
+    let mult = 1 + a1 * 0.009 + a2 * 0.0115 + a3 * 0.0145;
+    if (a3 >= 1) mult *= 1.2;
+    if (a3 >= 250) mult *= 1.35;
 
     mult *= 1 + this.getStack('overclock') * 0.12;
     mult *= 1 + this.getStack('alien_core') * 0.25;
@@ -1410,7 +1415,7 @@ export class GameEngine {
       }
       if (this.guardVariantActive === 2) {
         const br = this.getBranchStats('bot', 2);
-        if (br.p2 > 0) mult *= 1.25 + br.p2 * 0.06;
+        if (br.p2 > 0) mult *= 1.15 + br.p2 * 0.03;
       }
     }
 
@@ -1429,12 +1434,12 @@ export class GameEngine {
       mult += 0.35;
       if (this.activeChar === 'phantom') {
         const br = this.getBranchStats('top', 1);
-        mult += br.p2 * 0.12;
+        mult += br.p2 * 0.05;
       }
     }
 
     if (a2 >= 1) chance += 0.08;
-    mult += a2 * 0.004;
+    mult += a2 * 0.0025;
     if (a3 >= 150) mult += 0.45;
 
     chance += this.getStack('crit') * 0.12;
@@ -1456,8 +1461,8 @@ export class GameEngine {
     const s2 = this.getNodeLv('skl_2');
     const s3 = this.getNodeLv('skl_3');
 
-    let mult = 1 + s1 * 0.015 + s2 * 0.018 + s3 * 0.021;
-    if (s3 >= 250) mult *= 1.45;
+    let mult = 1 + s1 * 0.0085 + s2 * 0.011 + s3 * 0.0135;
+    if (s3 >= 250) mult *= 1.4;
 
     mult *= 1 + this.getStack('emp_boost') * 0.28;
     mult *= 1 + this.getStack('boss_overload_core') * 0.35;
@@ -1468,9 +1473,9 @@ export class GameEngine {
     const s2 = this.getNodeLv('skl_2');
     const s3 = this.getNodeLv('skl_3');
 
-    let factor = 1 - Math.min(0.2, s2 * 0.0012);
-    if (s2 >= 1) factor *= 0.9;
-    if (s3 >= 150) factor *= 0.86;
+    let factor = 1 - Math.min(0.18, s2 * 0.001);
+    if (s2 >= 1) factor *= 0.92;
+    if (s3 >= 150) factor *= 0.88;
     factor *= Math.pow(0.85, this.getStack('emp_boost'));
     factor *= Math.pow(0.72, this.getStack('alien_core'));
     return Math.max(0.24, factor);
@@ -1487,7 +1492,7 @@ export class GameEngine {
       const br = this.getBranchStats('top', 1);
       baseInterval =
         (this.activeChar === 'architect' ? 1.15 : this.activeChar === 'phantom' ? 0.94 : 0.96) *
-        Math.max(0.6, 1 - br.p1 * 0.04);
+        Math.max(0.58, 1 - br.p1 * 0.018);
     } else if (topVar === 2) {
       baseInterval =
         this.activeChar === 'architect' ? 0.22 : this.activeChar === 'phantom' ? 0.2 : 0.3;
@@ -1495,13 +1500,13 @@ export class GameEngine {
 
     let speedMult =
       1 +
-      this.save.upgrades.clock * 0.08 +
-      s1 * 0.005 +
+      this.save.upgrades.clock * 0.03 +
+      s1 * 0.0035 +
       this.getStack('overclock') * 0.18 +
       this.getStack('boss_overload_core') * 0.25;
 
-    if (s1 >= 50) speedMult += 0.14;
-    if (s3 >= 1) speedMult += 0.25;
+    if (s1 >= 50) speedMult += 0.12;
+    if (s3 >= 1) speedMult += 0.2;
 
     if (this.activeChar === 'striker' && this.skill2Active > 0) {
       speedMult *= 1.85;
@@ -1521,9 +1526,9 @@ export class GameEngine {
     const d2 = this.getNodeLv('def_2');
     const d3 = this.getNodeLv('def_3');
 
-    let red = Math.min(0.45, this.save.upgrades.firewall * 0.03) + Math.min(0.18, d2 * 0.001);
-    if (d2 >= 1) red += 0.08;
-    if (fromEliteOrBoss && d3 >= 1) red += 0.15;
+    let red = Math.min(0.42, this.save.upgrades.firewall * 0.012) + Math.min(0.16, d2 * 0.0009);
+    if (d2 >= 1) red += 0.07;
+    if (fromEliteOrBoss && d3 >= 1) red += 0.14;
 
     let remain = Math.max(0.2, 1 - red);
 
@@ -1544,8 +1549,8 @@ export class GameEngine {
     const d1 = this.getNodeLv('def_1');
     const d3 = this.getNodeLv('def_3');
 
-    let mult = 1 + this.save.upgrades.mining * 0.22 + d1 * 0.006 + d3 * 0.008;
-    if (d3 >= 1) mult += 0.35;
+    let mult = 1 + this.save.upgrades.mining * 0.1 + d1 * 0.004 + d3 * 0.0055;
+    if (d3 >= 1) mult += 0.3;
     mult *= 1 + this.getStack('boss_abyss_miner') * 0.55;
     return mult;
   }
@@ -1558,7 +1563,7 @@ export class GameEngine {
       const vDef = getVariantDef(def, midVar === 1 ? 'mid_v1' : 'mid_v2');
       if (vDef.cdOverride) base = vDef.cdOverride;
       const br = this.getBranchStats('mid', midVar);
-      base *= Math.max(0.65, 1 - br.p1 * 0.025);
+      base *= Math.max(0.62, 1 - br.p1 * 0.012);
     }
     return Math.max(2.0, base * this.calcSkillCooldownFactor());
   }
@@ -1576,10 +1581,10 @@ export class GameEngine {
       const vDef = getVariantDef(def, botVar === 1 ? 'bot_v1' : 'bot_v2');
       if (vDef.cdOverride) base = vDef.cdOverride;
       const br = this.getBranchStats('bot', botVar);
-      base *= Math.max(0.65, 1 - br.p1 * 0.022);
+      base *= Math.max(0.62, 1 - br.p1 * 0.012);
     }
 
-    let cd = base * (1 - this.save.upgrades.phase * 0.03);
+    let cd = base * (1 - this.save.upgrades.phase * 0.012);
     cd *= Math.pow(0.85, this.getStack('energy_drink'));
     cd *= this.calcSkillCooldownFactor();
     return Math.max(0.55, cd);
@@ -2371,8 +2376,8 @@ export class GameEngine {
       if (topVar === 1) {
         // [1: Peaky] CHARGE BUSTER LASER (Escalates into 3-beam Hyper Genocide Laser!)
         const br = this.getBranchStats('top', 1);
-        const pwrMult = (1 + br.p1 * 0.22) * (1 + br.p2 * 0.18);
-        const subBeams = br.p2 >= 8 ? 2 : br.p2 >= 1 ? 1 : 0;
+        const pwrMult = (1 + br.p1 * 0.095) * (1 + br.p2 * 0.08);
+        const subBeams = br.p2 >= 16 ? 2 : br.p2 >= 1 ? 1 : 0;
         const beamCount = 1 + extraCount + subBeams;
         const beamDmg = Math.round(baseAttack * 3.7 * pwrMult);
 
@@ -2413,8 +2418,8 @@ export class GameEngine {
       if (topVar === 2) {
         // [2: Stable] HOMING MULTI-LASER (Escalates into rainbow prism homing swarm!)
         const br = this.getBranchStats('top', 2);
-        const pwrMult = (1 + br.p1 * 0.18) * (1 + br.p2 * 0.16);
-        const bonusShots = (br.p1 >= 5 ? 1 : 0) + (br.p2 > 0 ? 1 + Math.floor(br.p2 / 4) : 0);
+        const pwrMult = (1 + br.p1 * 0.08) * (1 + br.p2 * 0.07);
+        const bonusShots = (br.p1 >= 10 ? 1 : 0) + (br.p2 > 0 ? 1 + Math.floor(br.p2 / 10) : 0);
         const count = 2 + extraCount + bonusShots;
         const dmg = Math.round(baseAttack * 0.85 * pwrMult);
         const baseAngle = Math.atan2(target.y - (this.playerY - 4), target.x - (this.playerX + 18));
@@ -2487,7 +2492,7 @@ export class GameEngine {
         const br = this.getBranchStats('top', 1);
         if (Math.abs(target.x - this.playerX) > 155 + br.vfxTier * 20) return;
 
-        const pwrMult = (1 + br.p1 * 0.22) * (1 + br.p2 * 0.19);
+        const pwrMult = (1 + br.p1 * 0.095) * (1 + br.p2 * 0.08);
         const iaiDmg = Math.round(baseAttack * 3.5 * pwrMult);
         this.screenShake = Math.max(this.screenShake, 6 + br.vfxTier * 3);
         if (br.vfxTier >= 2) this.triggerScreenFlash('#ff2a85', 0.15);
@@ -3236,7 +3241,7 @@ export class GameEngine {
 
       if (this.guardVariantActive === 1) {
         const br = this.getBranchStats('bot', 1);
-        const pwrMult = (1 + br.p1 * 0.26) * (1 + br.p2 * 0.22);
+        const pwrMult = (1 + br.p1 * 0.11) * (1 + br.p2 * 0.09);
         if (br.p2 > 0) {
           this.grantHealingOrShield(Math.round(this.maxHp * 0.06), true);
         }

@@ -5,7 +5,8 @@ export type GameMode =
   | 'boss_reward'
   | 'route'
   | 'gameover'
-  | 'upgrades';
+  | 'upgrades'
+  | 'global_upgrades';
 
 export type CharacterId = 'striker' | 'phantom' | 'architect';
 

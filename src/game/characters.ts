@@ -23,11 +23,11 @@ export const CREDIT_NODES: CreditNodeDef[] = [
     name: '出力コア I [赤]',
     shortLabel: 'ATK I',
     maxLevel: 100,
-    baseCost: 14,
-    costMult: 1.0,
-    description: '基礎攻撃力を段階的に引き上げる第1ティア。Lv.50到達で次の青ノードが解放される。',
+    baseCost: 10,
+    costMult: 0.75,
+    description: '基礎攻撃力を細かく積み上げる第1ティア。Lv.50到達で次の青ノードが解放される。',
     stepBonusDesc: 'Lv.50達成: 青ノード解放＆弾速/チャージ速度 +15%・攻撃エフェクト強化',
-    statText: (lv) => `基礎攻撃力 +${(lv * 1.6).toFixed(0)}% (固定+${Math.floor(lv * 0.6)})`
+    statText: (lv) => `基礎攻撃力 +${(lv * 0.9).toFixed(1)}% (固定+${Math.floor(lv * 0.35)})`
   },
   {
     id: 'atk_2',
@@ -39,11 +39,11 @@ export const CREDIT_NODES: CreditNodeDef[] = [
     maxLevel: 150,
     parentId: 'atk_1',
     reqParentLevel: 50,
-    baseCost: 220,
-    costMult: 1.4,
-    description: '攻撃出力をさらに高めつつ、クリティカル性能を強化する第2ティア。',
+    baseCost: 260,
+    costMult: 1.55,
+    description: '中盤以降の火力を底上げしつつクリティカル性能を強化する第2ティア。',
     stepBonusDesc: '解放: 会心率 +8% / Lv.75達成: 通常攻撃の連撃・ビーム数 +1＆水色ノード解放',
-    statText: (lv) => `追加攻撃力 +${(lv * 1.8).toFixed(0)}% / 会心威力 +${(lv * 0.4).toFixed(0)}%`
+    statText: (lv) => `追加攻撃力 +${(lv * 1.15).toFixed(1)}% / 会心威力 +${(lv * 0.25).toFixed(1)}%`
   },
   {
     id: 'atk_3',
@@ -55,11 +55,11 @@ export const CREDIT_NODES: CreditNodeDef[] = [
     maxLevel: 250,
     parentId: 'atk_2',
     reqParentLevel: 75,
-    baseCost: 900,
-    costMult: 1.9,
+    baseCost: 1600,
+    costMult: 3.1,
     description: '深層ボスの重装甲を打ち破る最終火力ティア（初期装備も極限エフェクト＆高火力へ進化！）。',
-    stepBonusDesc: '解放: 最終与ダメ x1.25 / Lv.150: 貫通+1 / Lv.250 MASTER: 最終与ダメさらに x1.4',
-    statText: (lv) => `極限攻撃力 +${(lv * 2.2).toFixed(0)}%`
+    stepBonusDesc: '解放: 最終与ダメ x1.2 / Lv.150: 貫通+1 / Lv.250 MASTER: 最終与ダメさらに x1.35',
+    statText: (lv) => `極限攻撃力 +${(lv * 1.45).toFixed(1)}%`
   },
 
   // === MID ROW: SKILL / SPEED LINE (Total 500 Lv) ===
@@ -71,11 +71,11 @@ export const CREDIT_NODES: CreditNodeDef[] = [
     name: '戦術クロック I [赤]',
     shortLabel: 'SKL I',
     maxLevel: 100,
-    baseCost: 14,
-    costMult: 1.0,
-    description: '基本攻撃の回転速度と全スキルの威力を引き上げる第1ティア。Lv.50で青ノード解放。',
-    stepBonusDesc: 'Lv.50達成: 青ノード解放＆攻撃/チャージ速度 +14%',
-    statText: (lv) => `スキル威力 +${(lv * 1.5).toFixed(0)}% / 攻撃速度 +${(lv * 0.5).toFixed(0)}%`
+    baseCost: 10,
+    costMult: 0.75,
+    description: '基本攻撃の回転速度と全スキルの威力を細かく伸ばす第1ティア。Lv.50で青ノード解放。',
+    stepBonusDesc: 'Lv.50達成: 青ノード解放＆攻撃/チャージ速度 +12%',
+    statText: (lv) => `スキル威力 +${(lv * 0.85).toFixed(1)}% / 攻撃速度 +${(lv * 0.35).toFixed(1)}%`
   },
   {
     id: 'skl_2',
@@ -87,11 +87,11 @@ export const CREDIT_NODES: CreditNodeDef[] = [
     maxLevel: 150,
     parentId: 'skl_1',
     reqParentLevel: 50,
-    baseCost: 220,
-    costMult: 1.4,
+    baseCost: 260,
+    costMult: 1.55,
     description: '全アクティブスキル（回避・パリィ・ガード含む）の回転率と効果を高める第2ティア。',
-    stepBonusDesc: '解放: 全スキルCT -10% / Lv.75達成: スキル使用時に小シールド付与＆水色ノード解放',
-    statText: (lv) => `スキル威力 +${(lv * 1.8).toFixed(0)}% / CT軽減 +${Math.min(20, lv * 0.12).toFixed(1)}%`
+    stepBonusDesc: '解放: 全スキルCT -8% / Lv.75達成: スキル使用時に小シールド付与＆水色ノード解放',
+    statText: (lv) => `スキル威力 +${(lv * 1.1).toFixed(1)}% / CT軽減 +${Math.min(18, lv * 0.1).toFixed(1)}%`
   },
   {
     id: 'skl_3',
@@ -103,11 +103,11 @@ export const CREDIT_NODES: CreditNodeDef[] = [
     maxLevel: 250,
     parentId: 'skl_2',
     reqParentLevel: 75,
-    baseCost: 900,
-    costMult: 1.9,
+    baseCost: 1600,
+    costMult: 3.1,
     description: 'スキル回転率と攻撃速度を極限まで高める最終戦術ティア（ライン合計Lv.500）。',
-    stepBonusDesc: '解放: 攻撃速度 +25% / Lv.150: 全スキルCTさらに -14% / Lv.250 MASTER: 全スキル威力 x1.45',
-    statText: (lv) => `極限スキル出力 +${(lv * 2.1).toFixed(0)}%`
+    stepBonusDesc: '解放: 攻撃速度 +20% / Lv.150: 全スキルCTさらに -12% / Lv.250 MASTER: 全スキル威力 x1.4',
+    statText: (lv) => `極限スキル出力 +${(lv * 1.35).toFixed(1)}%`
   },
 
   // === BOTTOM ROW: SURVIVAL / CREDIT LINE (Total 500 Lv) ===
@@ -119,11 +119,11 @@ export const CREDIT_NODES: CreditNodeDef[] = [
     name: '装甲＆採掘フレーム I [赤]',
     shortLabel: 'DEF I',
     maxLevel: 100,
-    baseCost: 14,
-    costMult: 1.0,
-    description: '最大HPと獲得クレジット効率を同時に伸ばす第1ティア。Lv.50で青ノード解放。',
-    stepBonusDesc: 'Lv.50達成: 青ノード解放＆最大HP +15%',
-    statText: (lv) => `最大HP +${lv * 12} (+${(lv * 0.8).toFixed(0)}%) / CREDIT +${(lv * 0.6).toFixed(0)}%`
+    baseCost: 10,
+    costMult: 0.75,
+    description: '最大HPと獲得クレジット効率を細かく伸ばす第1ティア。Lv.50で青ノード解放。',
+    stepBonusDesc: 'Lv.50達成: 青ノード解放＆最大HP +12%',
+    statText: (lv) => `最大HP +${lv * 7} (+${(lv * 0.45).toFixed(1)}%) / CREDIT +${(lv * 0.4).toFixed(1)}%`
   },
   {
     id: 'def_2',
@@ -135,11 +135,11 @@ export const CREDIT_NODES: CreditNodeDef[] = [
     maxLevel: 150,
     parentId: 'def_1',
     reqParentLevel: 50,
-    baseCost: 220,
-    costMult: 1.4,
+    baseCost: 260,
+    costMult: 1.55,
     description: '被ダメージ軽減と持久戦のための再生能力を獲得する第2ティア。',
-    stepBonusDesc: '解放: 被ダメージ -8% / Lv.75達成: 毎秒HPオートリジェネ解放＆水色ノード解放',
-    statText: (lv) => `最大HP +${lv * 18} / 被ダメ軽減 +${Math.min(18, lv * 0.1).toFixed(1)}%`
+    stepBonusDesc: '解放: 被ダメージ -7% / Lv.75達成: 毎秒HPオートリジェネ解放＆水色ノード解放',
+    statText: (lv) => `最大HP +${lv * 13} / 被ダメ軽減 +${Math.min(16, lv * 0.09).toFixed(1)}%`
   },
   {
     id: 'def_3',
@@ -151,11 +151,11 @@ export const CREDIT_NODES: CreditNodeDef[] = [
     maxLevel: 250,
     parentId: 'def_2',
     reqParentLevel: 75,
-    baseCost: 900,
-    costMult: 1.9,
+    baseCost: 1600,
+    costMult: 3.1,
     description: '高深度の強敵の猛攻を耐え抜く最終サバイバルティア（ライン合計Lv.500）。',
-    stepBonusDesc: '解放: CREDIT獲得 +35%＆対ボス軽減 +15% / Lv.250 MASTER: 1ラン1回致死攻撃をHP1で耐える',
-    statText: (lv) => `極限HP +${lv * 26} / CREDITさらに +${(lv * 0.8).toFixed(0)}%`
+    stepBonusDesc: '解放: CREDIT獲得 +30%＆対ボス軽減 +14% / Lv.250 MASTER: 1ラン1回致死攻撃をHP1で耐える',
+    statText: (lv) => `極限HP +${lv * 20} / CREDITさらに +${(lv * 0.55).toFixed(1)}%`
   }
 ];
 
@@ -186,9 +186,9 @@ function makeBranchUpgrades(
       parentVariantId: vId,
       name: name1,
       shortLabel: `①②`[variantNum - 1] + '強化I',
-      maxLevel: 10,
-      baseCoreCost: 15,
-      coreCostGrowth: 1.38,
+      maxLevel: 25,
+      baseCoreCost: 6,
+      coreCostGrowth: 1.22,
       description: desc1,
       vfxNote: vfx1,
       statText: stat1
@@ -201,12 +201,12 @@ function makeBranchUpgrades(
       tier: 2,
       parentVariantId: vId,
       parentUpgradeId: p1Id,
-      reqParentLevel: 5,
+      reqParentLevel: 10,
       name: name2,
       shortLabel: `①②`[variantNum - 1] + '極限II',
-      maxLevel: 10,
-      baseCoreCost: 45,
-      coreCostGrowth: 1.45,
+      maxLevel: 25,
+      baseCoreCost: 24,
+      coreCostGrowth: 1.25,
       description: desc2,
       vfxNote: vfx2,
       statText: stat2
@@ -807,8 +807,8 @@ export function isCreditNodeUnlocked(tree: CharacterTreeState, def: CreditNodeDe
 export function getCreditNodeCost(def: CreditNodeDef, currentLevel: number): number {
   return Math.floor(
     def.baseCost +
-      currentLevel * 7 * def.costMult +
-      Math.pow(currentLevel, 1.52) * 1.35 * def.costMult
+      currentLevel * 5.5 * def.costMult +
+      Math.pow(currentLevel, 1.62) * 1.15 * def.costMult
   );
 }
 
@@ -888,7 +888,7 @@ export function getVariantUpgradeLevels(
   const p1 = tree.specialLevels[`${slot}_v${variantNum}_p1` as SpecialUpgradeNodeId] ?? 0;
   const p2 = tree.specialLevels[`${slot}_v${variantNum}_p2` as SpecialUpgradeNodeId] ?? 0;
   const total = p1 + p2;
-  const vfxTier = total >= 15 ? 3 : total >= 7 ? 2 : total >= 1 ? 1 : 0;
+  const vfxTier = total >= 35 ? 3 : total >= 16 ? 2 : total >= 4 ? 1 : 0;
   return { p1, p2, total, vfxTier };
 }
 

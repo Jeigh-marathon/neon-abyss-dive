@@ -87,7 +87,7 @@ function sanitizeCharTree(raw?: RawTreeData): CharacterTreeState {
     for (const id of SPECIAL_UPGRADE_IDS) {
       const val = raw.specialLevels[id];
       if (typeof val === 'number' && Number.isFinite(val)) {
-        base.specialLevels[id] = Math.max(0, Math.min(10, Math.floor(val)));
+        base.specialLevels[id] = Math.max(0, Math.min(25, Math.floor(val)));
       }
     }
   }
