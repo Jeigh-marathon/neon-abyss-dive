@@ -1059,16 +1059,16 @@ export class GameEngine {
 
     if (this.activeChar === 'striker') {
       if (botVar === 2) {
-        // [2: Stable] AEGIS BLINK
+        // [2: Stable] AEGIS BLINK (controlled shield + close-range bullet clear)
         const br = this.getBranchStats('bot', 2);
         const vMult = 1 + Math.max(0, br.vLv - 1) * 0.075;
-        this.evadeTimer = 0.68;
+        this.evadeTimer = 0.42;
         this.grantHealingOrShield(
-          Math.round(this.maxHp * (0.18 + br.p1 * 0.014) * (1 + Math.max(0, br.vLv - 1) * 0.02)),
+          Math.round(this.maxHp * (0.1 + br.p1 * 0.008) * (1 + Math.max(0, br.vLv - 1) * 0.015)),
           true
         );
         if (br.p2 > 0) {
-          this.grantHealingOrShield(Math.round(this.maxHp * (br.p2 * 0.005)), false);
+          this.grantHealingOrShield(Math.round(this.maxHp * (br.p2 * 0.003)), false);
           const feathers = 3 + Math.floor(br.p2 / 3);
           const fDmg = Math.round(this.calcAttackDamage() * (1.2 + br.p2 * 0.08) * vMult);
           for (let i = 0; i < feathers; i++) {
@@ -1083,13 +1083,13 @@ export class GameEngine {
         }
         this.projectiles = this.projectiles.filter((p) => {
           if (p.fromPlayer) return true;
-          if (Math.hypot(p.x - this.playerX, p.y - this.playerY) < 230) {
+          if (Math.hypot(p.x - this.playerX, p.y - this.playerY) < 115) {
             this.spawnBurst(p.x, p.y, '#00f0ff', 4);
             return false;
           }
           return true;
         });
-        this.spawnMultiShockwaves(this.playerX, this.playerY, 130 + br.vfxTier * 30, '#00f0ff', 1 + br.vfxTier);
+        this.spawnMultiShockwaves(this.playerX, this.playerY, 120 + br.vfxTier * 24, '#00f0ff', 1 + br.vfxTier);
         audio.justDodge();
         this.addFloatingText(this.playerX, this.playerY - 36, 'BLINK +SHIELD!', '#00f0ff', 1.15);
       } else {
@@ -1097,24 +1097,24 @@ export class GameEngine {
         const br = isFlash
           ? this.getBranchStats('bot', 1)
           : { vLv: 1, p1: 0, p2: 0, total: 0, vfxTier: this.getDefaultCreditVfxTier(2) };
-        this.evadeTimer = isFlash ? 0.34 : 0.44 + Math.min(0.14, defBotLv * 0.004);
+        this.evadeTimer = isFlash ? 0.24 : 0.3 + Math.min(0.08, defBotLv * 0.0025);
         const nearThreat = this.isThreatImminent();
 
         if (nearThreat) {
-          this.overclockBuff = 3.6 + (isFlash ? br.p1 * 0.08 : defBotLv * 0.04);
-          this.slowMoTimer = 0.15;
+          this.overclockBuff = 3.0 + (isFlash ? br.p1 * 0.06 : defBotLv * 0.03);
+          this.slowMoTimer = 0.1;
           audio.justDodge();
 
           if (isFlash) {
             const pwrMult =
               (1 + Math.max(0, br.vLv - 1) * 0.075) * (1 + br.p1 * 0.11) * (1 + br.p2 * 0.09);
-            this.flashCritBuff = 3.6 + br.p1 * 0.08;
-            // Refund scales smoothly with specialized outer node p2!
-            const s12Keep = Math.max(0.6, 0.85 - br.p2 * 0.01);
-            const s3Keep = Math.max(0.45, 0.75 - br.p2 * 0.012);
+            this.flashCritBuff = 3.0 + br.p1 * 0.06;
+            // Controlled refund: never allows spamming!
+            const s12Keep = Math.max(0.75, 0.9 - br.p2 * 0.006);
+            const s3Keep = Math.max(0.7, 0.88 - br.p2 * 0.0072);
             this.skill1Cd = Math.max(0, this.skill1Cd * s12Keep);
             this.skill2Cd = Math.max(0, this.skill2Cd * s12Keep);
-            this.skill3Cd = Math.max(0.55, this.skill3Cd * s3Keep);
+            this.skill3Cd = Math.max(2.0, this.skill3Cd * s3Keep);
             if (br.vfxTier >= 2) this.triggerScreenFlash('#ffd43b', 0.24);
 
             const boltDmg = Math.round(
@@ -1153,7 +1153,7 @@ export class GameEngine {
             this.spawnMultiShockwaves(this.playerX, this.playerY, 150 + br.vfxTier * 40, '#ffd43b', 1 + br.vfxTier);
             this.addFloatingText(this.playerX + 12, this.playerY - 44, 'FLASH COUNTER!!', '#ffd43b', 1.3);
           } else {
-            this.skill3Cd = Math.max(0.45, this.skill3Cd * 0.78);
+            this.skill3Cd = Math.max(1.8, this.skill3Cd * 0.88);
             this.spawnMultiShockwaves(this.playerX, this.playerY, 115 + br.vfxTier * 20, '#ffd43b', 1 + Math.min(2, br.vfxTier));
             this.addFloatingText(this.playerX + 10, this.playerY - 38, 'JUST EVADE!!', '#ffd43b', 1.25);
           }
@@ -1172,7 +1172,7 @@ export class GameEngine {
     } else if (this.activeChar === 'phantom') {
       this.parryVariantActive = botVar;
       this.parryTimer =
-        botVar === 1 ? 0.35 : botVar === 2 ? 0.92 : 0.52 + Math.min(0.15, defBotLv * 0.005);
+        botVar === 1 ? 0.28 : botVar === 2 ? 0.68 : 0.4 + Math.min(0.1, defBotLv * 0.003);
       audio.dash();
       this.addFloatingText(
         this.playerX,
@@ -1220,19 +1220,19 @@ export class GameEngine {
 
   private isThreatImminent(): boolean {
     for (const p of this.projectiles) {
-      if (!p.fromPlayer && Math.hypot(p.x - this.playerX, p.y - this.playerY) < 84) {
+      if (!p.fromPlayer && Math.hypot(p.x - this.playerX, p.y - this.playerY) < 52) {
         return true;
       }
     }
     for (const b of this.mortarBombs) {
-      if (b.progress > 0.65 && Math.abs(b.targetX - this.playerX) < b.radius + 30) {
+      if (b.progress > 0.78 && Math.abs(b.targetX - this.playerX) < b.radius + 18) {
         return true;
       }
     }
     for (const e of this.enemies) {
       if (
-        (e.attackState === 'telegraph' && e.stateTimer < 0.36) ||
-        e.attackState === 'executing'
+        (e.attackState === 'telegraph' && e.stateTimer < 0.22) ||
+        (e.attackState === 'executing' && Math.abs(e.x - this.playerX) < 110)
       ) {
         return true;
       }
@@ -1250,39 +1250,39 @@ export class GameEngine {
           : { vLv: 1, p1: 0, p2: 0, total: 0, vfxTier: this.getDefaultCreditVfxTier(2) };
 
     this.parryTimer = 0;
-    this.hitInvuln = 0.65;
-    this.slowMoTimer = 0.18;
+    this.hitInvuln = 0.35;
+    this.slowMoTimer = 0.12;
     this.screenShake = 12 + br.vfxTier * 4;
     audio.justDodge();
 
     const exParry = this.getStack('ex_phantom_parry');
-    let healPct = exParry * 0.12;
-    if (pVar === 1 && br.p2 > 0) healPct += 0.15;
+    let healPct = exParry * 0.1;
+    if (pVar === 1 && br.p2 > 0) healPct += 0.12;
     if (healPct > 0) {
       this.grantHealingOrShield(Math.round(this.maxHp * healPct), false);
     }
     if (pVar === 2 && br.p2 > 0) {
-      this.grantHealingOrShield(Math.round(this.maxHp * 0.25), true);
+      this.grantHealingOrShield(Math.round(this.maxHp * 0.18), true);
     }
 
     if (pVar === 1) {
-      // Refund scales from 35% (unupgraded) up to 80% when specialized outer node p2 is maxed!
-      const refund = Math.min(0.8, 0.35 + br.p2 * 0.018);
+      // Controlled refund: 15% base up to 45% at maxed outer node p2 (never instant infinite loop!)
+      const refund = Math.min(0.45, 0.15 + br.p2 * 0.012);
       this.skill1Cd = Math.max(0, this.skill1Cd * (1 - refund));
       this.skill2Cd = Math.max(0, this.skill2Cd * (1 - refund));
-      this.skill3Cd = Math.max(0.45, this.skill3Cd * (1 - refund));
-      this.parryCritBuff = 3.0 + br.p1 * 0.08;
+      this.skill3Cd = Math.max(2.2, this.skill3Cd * (1 - refund));
+      this.parryCritBuff = 2.6 + br.p1 * 0.06;
       if (br.vfxTier >= 1) {
         this.triggerScreenFlash('#ffd43b', 0.2 + br.vfxTier * 0.07);
         this.spawnFullScreenSlashes(4 + br.vfxTier * 3, '#ffd43b', '#00f0ff');
       }
     } else {
-      this.skill3Cd = Math.max(0.55, this.skill3Cd * 0.72);
+      this.skill3Cd = Math.max(2.2, this.skill3Cd * 0.85);
     }
 
     this.projectiles = this.projectiles.filter((p) => {
       if (p.fromPlayer) return true;
-      if (Math.hypot(p.x - this.playerX, p.y - this.playerY) < 240) {
+      if (Math.hypot(p.x - this.playerX, p.y - this.playerY) < 130) {
         this.spawnBurst(p.x, p.y, '#ffd43b', 4);
         return false;
       }
@@ -1309,8 +1309,8 @@ export class GameEngine {
     const range = pVar === 1 || (pVar === 2 && br.p2 > 0) ? this.width + 80 : 310;
     for (const e of [...this.enemies]) {
       if (e.x <= this.playerX + range) {
-        if (!e.isBoss || pVar === 1) {
-          this.interruptAndStunEnemy(e, 1.3);
+        if (!e.isBoss) {
+          this.interruptAndStunEnemy(e, 0.6);
         }
         this.arcs.push({
           x1: this.playerX,
@@ -1700,7 +1700,7 @@ export class GameEngine {
       dedicatedCdrFactor = Math.max(0.55, 1 - this.getDefaultLv('bot') * 0.015);
     }
 
-    return Math.max(1.25, base * dedicatedCdrFactor * this.calcSkillCooldownFactor());
+    return Math.max(2.6, base * dedicatedCdrFactor * this.calcSkillCooldownFactor());
   }
 
   private showBanner(text: string): void {
@@ -1728,13 +1728,13 @@ export class GameEngine {
     if (this.skill2Cd > 0) this.skill2Cd = Math.max(0, this.skill2Cd - rawDt);
     if (this.skill3Cd > 0) this.skill3Cd = Math.max(0, this.skill3Cd - rawDt);
     if (this.skill2Active > 0) this.skill2Active = Math.max(0, this.skill2Active - rawDt);
-    if (this.evadeTimer > 0) this.evadeTimer = Math.max(0, this.evadeTimer - dt);
+    if (this.evadeTimer > 0) this.evadeTimer = Math.max(0, this.evadeTimer - rawDt);
 
     if (this.parryTimer > 0) {
       this.parryTimer = Math.max(0, this.parryTimer - rawDt);
       if (this.parryTimer <= 0 && this.parryVariantActive === 2) {
-        this.grantHealingOrShield(Math.round(this.maxHp * 0.15), true);
-        this.skill3Cd *= 0.8;
+        this.grantHealingOrShield(Math.round(this.maxHp * 0.1), true);
+        this.skill3Cd = Math.max(2.6, this.skill3Cd * 0.9);
         this.addFloatingText(this.playerX, this.playerY - 32, 'GUARD REFUND!', '#00f0ff', 0.95);
       }
     }
@@ -2110,14 +2110,18 @@ export class GameEngine {
       if (e.weakenTimer > 0) e.weakenTimer = Math.max(0, e.weakenTimer - dt);
 
       e.enrageTimer += dt;
-      const enrageMult = e.enrageTimer > 18 ? 1.45 : 1.0;
+      // Escalating DPS check: stalling with evade/defense loops becomes impossible without real attack upgrades!
+      const enrageDmgMult =
+        e.enrageTimer > 28 ? 4.0 : e.enrageTimer > 20 ? 2.4 : e.enrageTimer > 12 ? 1.5 : 1.0;
+      const enrageSpdMult =
+        e.enrageTimer > 28 ? 2.3 : e.enrageTimer > 20 ? 1.85 : e.enrageTimer > 12 ? 1.4 : 1.0;
 
       if (e.stunTimer > 0) {
         e.stunTimer = Math.max(0, e.stunTimer - dt);
         continue;
       }
 
-      const speedMult = (e.slowTimer > 0 ? 0.55 : 1.0) * enrageMult;
+      const speedMult = (e.slowTimer > 0 ? 0.55 : 1.0) * enrageSpdMult;
       e.phase += dt * 2.8 * speedMult;
 
       if (e.attackState !== 'executing' && e.x > e.homeX + 4) {
@@ -2146,10 +2150,10 @@ export class GameEngine {
         }
         e.stateTimer -= dt * speedMult;
         if (e.stateTimer <= 0) {
-          this.executeEnemyAttack(e, enrageMult);
+          this.executeEnemyAttack(e, enrageDmgMult);
         }
       } else if (e.attackState === 'executing') {
-        this.updateExecutingEnemyAttack(e, dt, enrageMult);
+        this.updateExecutingEnemyAttack(e, dt, enrageDmgMult);
       } else if (e.attackState === 'recover') {
         e.stateTimer -= dt * speedMult;
         if (e.stateTimer <= 0) {

@@ -284,7 +284,7 @@ export const CHARACTERS: CharacterDef[] = [
     baseFireInterval: 0.35,
     skill1Cd: 13.5,
     skill2Cd: 18.0,
-    skill3Cd: 3.8,
+    skill3Cd: 6.5,
     variants: [
       makeVariantDef(
         'top_v1',
@@ -346,8 +346,8 @@ export const CHARACTERS: CharacterDef[] = [
         'FLASH',
         'ジャスト落雷反撃',
         10,
-        '短い無敵でジャスト回避を決めると全敵へ落雷カウンター＋CT還元！極限強化するほど全画面サンダーストーム＆大幅CT還元ループへド派手に進化！',
-        3.6
+        '極短無敵で直前ジャスト回避を決めると全敵へ落雷カウンター＋小CT還元！極限強化するほどサンダーストーム＆CT還元効率が上昇する！',
+        6.2
       ),
       makeVariantDef(
         'bot_v2',
@@ -357,10 +357,10 @@ export const CHARACTERS: CharacterDef[] = [
         '② 絶対安定バリア // 回避技',
         'イージス・ブリンク',
         'BLINK',
-        '長無敵+バリア付与',
+        '無敵+バリア付与',
         10,
-        '長時間の無敵に加え、発動するだけでバリア獲得＆周囲弾消去！強化するほどバリア量が増え、ブリンク時に大量の自動追尾プラズマ羽根を一斉展開する！',
-        4.5
+        '無敵回避と同時にバリア獲得＆近距離の敵弾を消去！強化するほどバリア量が増え、ブリンク時に自動追尾プラズマ羽根を展開する！',
+        8.5
       )
     ],
     specialUpgrades: [
@@ -472,7 +472,7 @@ export const CHARACTERS: CharacterDef[] = [
     baseFireInterval: 0.34,
     skill1Cd: 10.5,
     skill2Cd: 17.0,
-    skill3Cd: 4.2,
+    skill3Cd: 6.8,
     variants: [
       makeVariantDef(
         'top_v1',
@@ -532,10 +532,10 @@ export const CHARACTERS: CharacterDef[] = [
         '① 極限アクション見切り // パリィ技',
         '心眼・無明一閃返し',
         'ISSEN',
-        '短受付+全CT大幅還元',
+        '短受付+全CT還元',
         10,
-        'シビアな受付で見切ると会心100%＋超絶反撃＋全スキルCT大幅還元！極限IIまで極めればパリィ1発で全スキルCTが80%即回復する神速ループへ到達！',
-        4.2
+        'シビアな受付で見切ると会心100%＋超絶反撃＋全スキルCT還元！極限IIまで極めればパリィ成功ごとに全スキルCTを最大45%短縮する達人技へ到達！',
+        6.5
       ),
       makeVariantDef(
         'bot_v2',
@@ -547,8 +547,8 @@ export const CHARACTERS: CharacterDef[] = [
         'AEGIS-P',
         '長受付+不発バリア',
         10,
-        '約1秒の長い受付で確実にパリィ成功＆不発でもバリア還元！強化するほど成功時に極厚シールド＋広範囲カウンター衝撃波を放つ！',
-        4.8
+        '長い受付で確実にパリィ成功＆不発でも小バリア還元！強化するほど成功時に厚いシールド＋広範囲カウンター衝撃波を放つ！',
+        8.2
       )
     ],
     specialUpgrades: [
@@ -613,9 +613,9 @@ export const CHARACTERS: CharacterDef[] = [
         '演出進化: パリィ成功時、画面を貫く極太の黄金一閃レーザーと稲妻が炸裂！',
         (lv) => `一閃反撃威力 +${lv * 11}% / 会心バフ延長`,
         '無想の一太刀 II 【専用CT減】',
-        '専用CT短縮に加え、パリィ成功時の全スキルCT還元率を最大80%まで極限強化！',
+        '専用CT短縮に加え、パリィ成功時の全スキルCT還元率を最大45%まで極限強化！',
         '演出極限: 画面全体へ黄金クロス絶刀＋多重衝撃波＋HP15%即時回復！',
-        (lv) => `専用CT短縮 -${(lv * 1.2).toFixed(1)}% / 成功時全CT還元 ${35 + Math.round(lv * 1.8)}%`
+        (lv) => `専用CT短縮 -${(lv * 1.2).toFixed(1)}% / 成功時全CT還元 ${15 + Math.round(lv * 1.2)}%`
       ),
       ...makeBranchUpgrades(
         'bot',
@@ -660,7 +660,7 @@ export const CHARACTERS: CharacterDef[] = [
     baseFireInterval: 0.46,
     skill1Cd: 12.0,
     skill2Cd: 16.5,
-    skill3Cd: 8.5,
+    skill3Cd: 11.5,
     variants: [
       makeVariantDef(
         'top_v1',
@@ -723,7 +723,7 @@ export const CHARACTERS: CharacterDef[] = [
         '短時間90%減+極砲',
         10,
         '短時間90%ダメージカットし、被弾した瞬間に全敵へ極太リベンジレーザーを撃ち返す！強化するほど反撃ビームが超極太化＆落雷追撃が発生！',
-        7.2
+        10.5
       ),
       makeVariantDef(
         'bot_v2',
@@ -736,7 +736,7 @@ export const CHARACTERS: CharacterDef[] = [
         '長80%軽減+HP再生',
         10,
         '80%ダメージカット＋毎秒HP自動回復の移動要塞モードへ激変！強化するほど黄金の多重イージス陣が展開しガード中の全攻撃力も大幅ブースト！',
-        9.5
+        13.5
       )
     ],
     specialUpgrades: [
