@@ -1685,7 +1685,7 @@ export class GameEngine {
     if (topVar === 1) {
       const br = this.getBranchStats('top', 1);
       baseInterval =
-        (this.activeChar === 'architect' ? 1.15 : this.activeChar === 'phantom' ? 0.94 : 0.96) *
+        (this.activeChar === 'architect' ? 3.2 : this.activeChar === 'phantom' ? 2.6 : 3.0) *
         Math.max(0.54, 1 - br.p1 * 0.014 - br.p2 * 0.012);
     } else if (topVar === 2) {
       baseInterval =
@@ -1722,7 +1722,7 @@ export class GameEngine {
       speedMult *= 1.3;
     }
 
-    const minCap = topVar === 1 ? 0.28 : 0.068;
+    const minCap = topVar === 1 ? 0.72 : 0.068;
     return Math.max(minCap, baseInterval / speedMult);
   }
 
@@ -2725,7 +2725,7 @@ export class GameEngine {
           (1 + Math.max(0, br.vLv - 1) * 0.07) * (1 + br.p1 * 0.095) * (1 + br.p2 * 0.08);
         const subBeams = br.p2 >= 16 ? 2 : br.p2 >= 1 ? 1 : 0;
         const beamCount = 1 + extraCount + subBeams;
-        const beamDmg = Math.round(baseAttack * 3.7 * pwrMult);
+        const beamDmg = Math.round(baseAttack * 6.5 * pwrMult);
 
         this.screenShake = Math.max(this.screenShake, 5 + br.vfxTier * 3);
         if (br.vfxTier >= 2) this.triggerScreenFlash('#00f0ff', 0.12 + br.vfxTier * 0.05);
@@ -2841,7 +2841,7 @@ export class GameEngine {
 
         const pwrMult =
           (1 + Math.max(0, br.vLv - 1) * 0.07) * (1 + br.p1 * 0.095) * (1 + br.p2 * 0.08);
-        const iaiDmg = Math.round(baseAttack * 3.5 * pwrMult);
+        const iaiDmg = Math.round(baseAttack * 5.6 * pwrMult);
         this.screenShake = Math.max(this.screenShake, 6 + br.vfxTier * 3);
         if (br.vfxTier >= 2) this.triggerScreenFlash('#ff2a85', 0.15);
 
@@ -2995,7 +2995,7 @@ export class GameEngine {
       const pwrMult =
         (1 + Math.max(0, br.vLv - 1) * 0.07) * (1 + br.p1 * 0.095) * (1 + br.p2 * 0.085);
       const count = 1 + extraCount;
-      const siegeDmg = Math.round(baseAttack * 3.8 * pwrMult);
+      const siegeDmg = Math.round(baseAttack * 6.5 * pwrMult);
       this.screenShake = Math.max(this.screenShake, 7 + br.vfxTier * 3);
 
       for (let i = 0; i < count; i++) {
