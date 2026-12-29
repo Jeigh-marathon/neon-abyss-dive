@@ -1,3 +1,11 @@
+import {
+  type AggregatedGearBonuses,
+  GEAR_RARITY_STYLES,
+  aggregateEquippedGear,
+  generateGearItem,
+  rollMilestoneGearDrop,
+  rollNormalKillGearDrop
+} from './accessories';
 import { audio } from './audio';
 import {
   calcCreditNodeBulk,
@@ -30,8 +38,12 @@ import type {
   Enemy,
   EnemyAttackType,
   EnemyKind,
+  EventDropMode,
   FloatingText,
   GameMode,
+  GearItem,
+  GearRarity,
+  GearSlot,
   GravityWell,
   HudSnapshot,
   MortarBomb,
@@ -134,6 +146,7 @@ export class GameEngine {
   private depth = 0;
   private nextWaveDepth = 22;
   private nextBossDepth = 1000;
+  private nextGearDepth = 100000;
   private bossCount = 0;
   private holdMode = false;
   private threatLevel = 0;
@@ -146,6 +159,8 @@ export class GameEngine {
   private runBossKills = 0;
   private runBits = 0;
   private runCores = 0;
+  private runGearDrops = 0;
+  private cursedDrainAccum = 0;
   private lastRun: RunStats | null = null;
 
   // Cooldowns & active skill timers
@@ -344,6 +359,78 @@ export class GameEngine {
 
   public openGlobalUpgrades(): void {
     this.mode = 'global_upgrades';
+    this.emitHud();
+  }
+
+  public openEquipment(): void {
+    this.mode = 'equipment';
+    this.emitHud();
+  }
+
+  private getGearBonuses(): AggregatedGearBonuses {
+    return aggregateEquippedGear(this.save.gearInventory, this.save.equippedGear);
+  }
+
+  public equipGear(uid: string): boolean {
+    const item = this.save.gearInventory.find((g) => g.uid === uid);
+    if (!item) return false;
+    this.save.equippedGear[item.slot] = item.uid;
+    persistSaveData(this.save);
+    audio.upgradeBuy();
+    this.emitHud();
+    return true;
+  }
+
+  public unequipGear(slot: GearSlot): boolean {
+    if (!this.save.equippedGear[slot]) return false;
+    this.save.equippedGear[slot] = null;
+    persistSaveData(this.save);
+    audio.upgradeBuy();
+    this.emitHud();
+    return true;
+  }
+
+  public salvageGear(uid: string): boolean {
+    const idx = this.save.gearInventory.findIndex((g) => g.uid === uid);
+    if (idx === -1) return false;
+    const item = this.save.gearInventory[idx];
+    if (this.save.equippedGear[item.slot] === item.uid) {
+      this.save.equippedGear[item.slot] = null;
+    }
+    this.save.gearInventory.splice(idx, 1);
+    this.save.bits += GEAR_RARITY_STYLES[item.rarity].salvageBits;
+    persistSaveData(this.save);
+    audio.upgradeBuy();
+    this.emitHud();
+    return true;
+  }
+
+  public setEventDropMode(mode: EventDropMode): void {
+    this.save.activeEventMode = mode;
+    persistSaveData(this.save);
+    audio.upgradeBuy();
+    this.emitHud();
+  }
+
+  public testRollGear(forcedRarity?: GearRarity): GearItem {
+    const item = forcedRarity
+      ? generateGearItem(forcedRarity)
+      : rollMilestoneGearDrop(this.save.activeEventMode);
+    this.save.gearInventory.unshift(item);
+    persistSaveData(this.save);
+    audio.levelUp();
+    this.emitHud();
+    return item;
+  }
+
+  private awardGearDrop(item: GearItem, reasonLabel: string): void {
+    this.save.gearInventory.unshift(item);
+    this.runGearDrops += 1;
+    persistSaveData(this.save);
+    const st = GEAR_RARITY_STYLES[item.rarity];
+    audio.levelUp();
+    this.showBanner(`${reasonLabel} // [${st.label}] ${item.name}`);
+    this.addFloatingText(this.playerX, this.playerY - 56, `★ ${st.jaLabel}: ${item.name}`, st.color, 1.3);
     this.emitHud();
   }
 
@@ -547,6 +634,7 @@ export class GameEngine {
     this.depth = 0;
     this.nextWaveDepth = 22;
     this.nextBossDepth = 1000;
+    this.nextGearDepth = 100000;
     this.bossCount = 0;
     this.holdMode = false;
     this.threatLevel = 0;
@@ -558,6 +646,8 @@ export class GameEngine {
     this.runBossKills = 0;
     this.runBits = 0;
     this.runCores = 0;
+    this.runGearDrops = 0;
+    this.cursedDrainAccum = 0;
     this.lastRun = null;
 
     this.protocolStacks = {};
@@ -1424,18 +1514,32 @@ export class GameEngine {
     }
   }
 
-  private grantHealingOrShield(amount: number, asDirectShield: boolean): void {
+  private grantHealingOrShield(
+    amount: number,
+    asDirectShield: boolean,
+    bypassCursedPenalty = false
+  ): void {
     if (amount <= 0) return;
+    const gear = this.getGearBonuses();
+    let finalAmt = amount;
+    if (!bypassCursedPenalty) {
+      if (asDirectShield && gear.cursedEffects.has('overload_hex')) {
+        finalAmt = Math.max(1, Math.round(finalAmt * 0.3));
+      }
+      if (!asDirectShield && gear.cursedEffects.has('blood_pact')) {
+        finalAmt = Math.max(1, Math.round(finalAmt * 0.5));
+      }
+    }
     if (asDirectShield) {
-      this.shield = Math.min(this.maxHp * 1.5, this.shield + amount);
+      this.shield = Math.min(this.maxHp * 1.5, this.shield + finalAmt);
       return;
     }
     const missing = this.maxHp - this.hp;
-    if (amount <= missing) {
-      this.hp += amount;
+    if (finalAmt <= missing) {
+      this.hp += finalAmt;
     } else {
       this.hp = this.maxHp;
-      const overflow = amount - missing;
+      const overflow = finalAmt - missing;
       const hasOverheal =
         this.activeChar === 'architect' &&
         ((this.getVariant('bot') === 2 && this.getBranchStats('bot', 2).p2 > 0) ||
@@ -1557,6 +1661,12 @@ export class GameEngine {
     mult *= 1 + this.getStack('repair') * 0.15;
     mult *= 1 + this.getStack('boss_guardian_heart') * 0.35;
 
+    const gear = this.getGearBonuses();
+    mult *= 1 + gear.hpPct / 100;
+    if (gear.cursedEffects.has('void_crown')) {
+      mult *= 0.55; // Major demerit: -45% Max HP
+    }
+
     return Math.max(30, Math.round(flatBase * mult));
   }
 
@@ -1609,6 +1719,12 @@ export class GameEngine {
       }
     }
 
+    const gear = this.getGearBonuses();
+    mult *= 1 + gear.atkPct / 100;
+    if (gear.cursedEffects.has('void_crown')) {
+      mult *= 1.28; // Cursed bonus: +28% final damage
+    }
+
     return flat * mult;
   }
 
@@ -1652,6 +1768,12 @@ export class GameEngine {
       if (this.parryCritBuff > 0) chance = 1.0;
     }
 
+    const gear = this.getGearBonuses();
+    chance += gear.critPct / 100;
+    if (gear.cursedEffects.has('blood_pact')) {
+      mult += 0.65; // Cursed bonus: +65% crit damage
+    }
+
     return { chance: Math.min(1.0, chance), mult };
   }
 
@@ -1667,12 +1789,22 @@ export class GameEngine {
 
     mult *= 1 + this.getStack('emp_boost') * 0.32;
     mult *= 1 + this.getStack('boss_overload_core') * 0.35;
+
+    const gear = this.getGearBonuses();
+    mult *= 1 + gear.sklPct / 100;
+    if (gear.cursedEffects.has('overload_hex')) {
+      mult *= 1.45;
+    }
     return mult;
   }
 
   // Generic CDR is strictly eliminated! Only Rare Legendary item Alien Core gives a modest -10%/stack (max 2).
   private calcSkillCooldownFactor(): number {
-    return Math.pow(0.9, this.getStack('alien_core'));
+    let factor = Math.pow(0.9, this.getStack('alien_core'));
+    if (this.getGearBonuses().cursedEffects.has('overload_hex')) {
+      factor *= 1.4; // Major demerit: +40% longer skill cooldowns!
+    }
+    return factor;
   }
 
   private calcFireInterval(): number {
@@ -1722,6 +1854,12 @@ export class GameEngine {
       speedMult *= 1.3;
     }
 
+    const gear = this.getGearBonuses();
+    speedMult *= 1 + gear.spdPct / 100;
+    if (gear.cursedEffects.has('overload_hex')) {
+      speedMult *= 1.3;
+    }
+
     const minCap = topVar === 1 ? 0.72 : 0.068;
     return Math.max(minCap, baseInterval / speedMult);
   }
@@ -1729,11 +1867,17 @@ export class GameEngine {
   private calcDamageReduction(fromEliteOrBoss = false): number {
     const d2 = this.getNodeLv('def_2');
     const d3 = this.getNodeLv('def_3');
+    const gear = this.getGearBonuses();
 
     let red =
-      Math.min(0.35, this.save.upgrades.firewall * 0.0007) + Math.min(0.16, d2 * 0.0009);
+      Math.min(0.35, this.save.upgrades.firewall * 0.0007) +
+      Math.min(0.16, d2 * 0.0009) +
+      gear.defPct / 100;
     if (d2 >= 1) red += 0.07;
     if (fromEliteOrBoss && d3 >= 1) red += 0.14;
+    if (gear.cursedEffects.has('abyss_greed')) {
+      red *= 0.5; // Major demerit: defense halved!
+    }
 
     let remain = Math.max(0.2, 1 - red);
 
@@ -1766,6 +1910,11 @@ export class GameEngine {
     let mult = 1 + this.save.upgrades.mining * 0.006 + d1 * 0.004 + d3 * 0.0055;
     if (d3 >= 1) mult += 0.3;
     mult *= 1 + this.getStack('boss_abyss_miner') * 0.55;
+    const gear = this.getGearBonuses();
+    mult *= 1 + gear.bitPct / 100;
+    if (gear.cursedEffects.has('abyss_greed')) {
+      mult *= 2.2; // Cursed bonus: +120% CREDIT
+    }
     return mult;
   }
 
@@ -2000,6 +2149,16 @@ export class GameEngine {
     const inEncounter = this.enemies.length > 0;
     const activeBoss = this.enemies.find((e) => e.isBoss);
 
+    // Cursed blood_pact demerit: continuous HP drain during combat!
+    if (inEncounter && this.getGearBonuses().cursedEffects.has('blood_pact')) {
+      this.cursedDrainAccum += dt;
+      if (this.cursedDrainAccum >= 0.5) {
+        this.cursedDrainAccum = 0;
+        const drain = Math.max(1, Math.round(this.maxHp * 0.011));
+        this.hp = Math.max(1, this.hp - drain);
+      }
+    }
+
     if (this.holdMode && !activeBoss) {
       this.threatLevel = Math.min(5, this.threatLevel + dt * 0.12);
     } else if (!inEncounter) {
@@ -2016,6 +2175,13 @@ export class GameEngine {
         this.scrollFloor += marchScroll * 1.1 * dt;
 
         this.depth += 24.0 * dt;
+
+        // 100,000m milestone accessory/gear drop roll!
+        while (this.depth >= this.nextGearDepth) {
+          this.nextGearDepth += 100000;
+          const dropped = rollMilestoneGearDrop(this.save.activeEventMode);
+          this.awardGearDrop(dropped, '100,000m REACHED');
+        }
 
         const biome = getBiomeForDepth(this.depth);
         if (biome.id !== this.lastBiomeId) {
@@ -2805,7 +2971,10 @@ export class GameEngine {
       const dmg = Math.round(baseAttack * (1 + this.getDefaultLv('top') * 0.06));
       const baseAngle = Math.atan2(target.y - (this.playerY - 4), target.x - (this.playerX + 18));
       const speed = 530 * (a1 >= 50 ? 1.15 : 1.0) * (1 + this.getStack('pierce') * 0.15);
-      let pierce = this.getStack('pierce') + (a3 >= 150 ? 1 : 0);
+      let pierce =
+        this.getStack('pierce') +
+        (a3 >= 150 ? 1 : 0) +
+        (this.getGearBonuses().cursedEffects.has('void_crown') ? 1 : 0);
       if (this.skill2Active > 0 && this.getStack('ex_striker_drive') > 0) pierce += 1;
 
       for (let i = 0; i < count; i++) {
@@ -3552,6 +3721,17 @@ export class GameEngine {
         this.grantHealingOrShield(vamp * 3, false);
       }
 
+      const gear = this.getGearBonuses();
+      if (gear.cursedEffects.has('blood_pact')) {
+        this.grantHealingOrShield(Math.max(2, Math.round(this.maxHp * 0.03)), false, true);
+      }
+
+      // Normal enemy kill random gear drop (Rare 0.01% normal, Epic+/Cursed only during events!)
+      const killGear = rollNormalKillGearDrop(this.save.activeEventMode);
+      if (killGear) {
+        this.awardGearDrop(killGear, 'LUCKY DROP');
+      }
+
       const wisp = this.getStack('wisp_blast');
       if (wisp > 0 && !isSecondaryBlast) {
         const wispDmg = Math.round(this.calcAttackDamage() * (1.5 + wisp * 0.85));
@@ -3573,7 +3753,8 @@ export class GameEngine {
       if (enemy.isElite) {
         const heal = Math.max(8, Math.round(this.maxHp * 0.08));
         this.grantHealingOrShield(heal, false);
-        const coreChance = 0.08 * (1 + this.getStack('boss_abyss_miner') * 1.5);
+        const greedMult = this.getGearBonuses().cursedEffects.has('abyss_greed') ? 2.0 : 1.0;
+        const coreChance = 0.08 * (1 + this.getStack('boss_abyss_miner') * 1.5) * greedMult;
         if (Math.random() < coreChance) {
           this.awardAbyssCores(2);
           this.addFloatingText(enemy.x, enemy.y - 34, '★ +2 SPECIAL!!', '#ffd43b', 1.3);
@@ -3643,9 +3824,13 @@ export class GameEngine {
     }
 
     const fromEliteOrBoss = Boolean(attacker && (attacker.isBoss || attacker.isElite));
+    const gear = this.getGearBonuses();
+    let cursedTakenMult = 1.0;
+    if (gear.cursedEffects.has('void_crown')) cursedTakenMult *= 1.35;
+    if (gear.cursedEffects.has('abyss_greed')) cursedTakenMult *= 1.55;
     let finalDmg = Math.max(
       1,
-      Math.round(rawDamage * (1 - this.calcDamageReduction(fromEliteOrBoss)))
+      Math.round(rawDamage * cursedTakenMult * (1 - this.calcDamageReduction(fromEliteOrBoss)))
     );
 
     if (this.activeChar === 'architect' && this.guardTimer > 0) {
@@ -4506,6 +4691,7 @@ export class GameEngine {
       primaryChargeRatio: chargeRatio,
       runBits: this.runBits,
       runCores: this.runCores,
+      runGearDrops: this.runGearDrops,
       totalBits: this.save.bits,
       totalCores: this.save.cores,
       skill1Cd: this.skill1Cd,

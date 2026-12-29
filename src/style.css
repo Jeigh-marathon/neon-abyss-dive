@@ -1305,3 +1305,149 @@ body,
     font-size: 8px;
   }
 }
+
+/* === Equipment & Accessories Neon Grid === */
+.gear-slots-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.gear-slot-card {
+  background: rgba(6, 12, 26, 0.92);
+  border: 2px solid rgba(127, 149, 184, 0.35);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gear-slot-card.empty {
+  border-style: dashed;
+  opacity: 0.72;
+}
+
+.gear-slot-card.is-cursed,
+.gear-inv-card.is-cursed {
+  border-style: double;
+  border-width: 3px;
+}
+
+.gear-slot-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+}
+
+.gear-slot-tag {
+  font-size: 10px;
+  color: var(--text-dim);
+  font-weight: bold;
+}
+
+.gear-rarity-pill {
+  font-size: 9px;
+  font-weight: bold;
+  padding: 1px 5px;
+  border: 1px solid currentColor;
+  background: rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+}
+
+.gear-item-name {
+  font-size: 12px;
+  font-weight: bold;
+  line-height: 1.25;
+}
+
+.gear-stat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 11px;
+  color: #eaf6ff;
+}
+
+.gear-cursed-mini {
+  font-size: 10px;
+  color: #ff5c77;
+  font-weight: bold;
+}
+
+.gear-cursed-detail {
+  margin-top: 4px;
+  padding: 4px 6px;
+  background: rgba(255, 23, 68, 0.14);
+  border-left: 2px solid #ff1744;
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.gear-summary-box {
+  background: rgba(6, 12, 26, 0.9);
+  border: 1px solid rgba(0, 240, 255, 0.35);
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cursed-active-box {
+  font-size: 11px;
+  padding: 5px 7px;
+  background: rgba(45, 4, 16, 0.85);
+  border: 1px solid rgba(255, 23, 68, 0.65);
+  line-height: 1.35;
+}
+
+.gear-event-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  background: rgba(10, 16, 34, 0.85);
+  border: 1px solid rgba(255, 224, 71, 0.25);
+}
+
+.gear-inv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.gear-inv-card {
+  background: rgba(6, 12, 26, 0.94);
+  border: 2px solid rgba(127, 149, 184, 0.4);
+  padding: 9px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 7px;
+}
+
+.gear-card-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.gear-mini-btn {
+  flex: 1;
+  background: rgba(8, 14, 28, 0.9);
+  border: 1px solid rgba(127, 149, 184, 0.45);
+  color: var(--text-main);
+  font-family: var(--font-jp);
+  font-size: 11px;
+  font-weight: bold;
+  padding: 4px 6px;
+  cursor: pointer;
+}
+
+.gear-mini-btn.salvage {
+  border-color: rgba(255, 212, 59, 0.45);
+  color: var(--gold);
+}

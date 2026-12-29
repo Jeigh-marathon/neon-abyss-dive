@@ -1,8 +1,12 @@
+import { GEAR_SLOTS } from './accessories';
 import { CREDIT_NODES, DEFAULT_SLOT_MAX_LEVEL, VARIANT_NODE_MAX_LEVEL, createDefaultCharTree } from './characters';
 import type {
   CharacterId,
   CharacterTreeState,
   CreditNodeId,
+  EventDropMode,
+  GearItem,
+  GearSlot,
   SaveData,
   SlotKey,
   SpecialUpgradeNodeId,
@@ -125,6 +129,14 @@ function sanitizeCharTree(raw?: RawTreeData): CharacterTreeState {
   return base;
 }
 
+const DEFAULT_EQUIPPED_GEAR: Record<GearSlot, string | null> = {
+  head: null,
+  body: null,
+  arms: null,
+  legs: null,
+  accessory: null
+};
+
 export function createDefaultSave(): SaveData {
   return {
     bits: 0,
@@ -140,7 +152,10 @@ export function createDefaultSave(): SaveData {
       phantom: createDefaultCharTree(),
       architect: createDefaultCharTree()
     },
-    upgrades: { ...DEFAULT_UPGRADES }
+    upgrades: { ...DEFAULT_UPGRADES },
+    gearInventory: [],
+    equippedGear: { ...DEFAULT_EQUIPPED_GEAR },
+    activeEventMode: 'none'
   };
 }
 
@@ -166,6 +181,28 @@ export function loadSaveData(): SaveData {
 
     const rawTrees = (parsed.charTrees ?? {}) as Partial<Record<CharacterId, RawTreeData>>;
 
+    const gearInventory: GearItem[] = Array.isArray(parsed.gearInventory)
+      ? parsed.gearInventory.filter(
+          (g): g is GearItem =>
+            Boolean(g && typeof g.uid === 'string' && GEAR_SLOTS.includes(g.slot) && g.stats)
+        )
+      : [];
+
+    const equippedGear: Record<GearSlot, string | null> = { ...DEFAULT_EQUIPPED_GEAR };
+    if (parsed.equippedGear && typeof parsed.equippedGear === 'object') {
+      for (const slot of GEAR_SLOTS) {
+        const uid = parsed.equippedGear[slot];
+        if (typeof uid === 'string' && gearInventory.some((g) => g.uid === uid && g.slot === slot)) {
+          equippedGear[slot] = uid;
+        }
+      }
+    }
+
+    const activeEventMode: EventDropMode =
+      parsed.activeEventMode === 'special_event' || parsed.activeEventMode === 'cursed_event'
+        ? parsed.activeEventMode
+        : 'none';
+
     return {
       bits: typeof parsed.bits === 'number' ? Math.max(0, Math.floor(parsed.bits)) : 0,
       cores: typeof parsed.cores === 'number' ? Math.max(0, Math.floor(parsed.cores)) : 0,
@@ -183,7 +220,10 @@ export function loadSaveData(): SaveData {
       upgrades: {
         ...DEFAULT_UPGRADES,
         ...(parsed.upgrades ?? {})
-      }
+      },
+      gearInventory,
+      equippedGear,
+      activeEventMode
     };
   } catch {
     return createDefaultSave();

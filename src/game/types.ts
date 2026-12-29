@@ -6,7 +6,8 @@ export type GameMode =
   | 'route'
   | 'gameover'
   | 'upgrades'
-  | 'global_upgrades';
+  | 'global_upgrades'
+  | 'equipment';
 
 export type CharacterId = 'striker' | 'phantom' | 'architect';
 
@@ -167,6 +168,42 @@ export type UpgradeId =
   | 'mining'
   | 'phase';
 
+export type GearSlot = 'head' | 'body' | 'arms' | 'legs' | 'accessory';
+
+export type GearRarity =
+  | 'common'
+  | 'uncommon'
+  | 'rare'
+  | 'epic'
+  | 'legendary'
+  | 'cursed';
+
+export type GearStatKey =
+  | 'atkPct'
+  | 'hpPct'
+  | 'spdPct'
+  | 'critPct'
+  | 'defPct'
+  | 'sklPct'
+  | 'bitPct';
+
+export type CursedEffectId =
+  | 'void_crown'
+  | 'blood_pact'
+  | 'overload_hex'
+  | 'abyss_greed';
+
+export type EventDropMode = 'none' | 'special_event' | 'cursed_event';
+
+export interface GearItem {
+  uid: string;
+  slot: GearSlot;
+  rarity: GearRarity;
+  name: string;
+  stats: Partial<Record<GearStatKey, number>>; // Percentage points e.g. 1.2 => +1.2%
+  cursedEffectId?: CursedEffectId;
+}
+
 export interface SaveData {
   bits: number;
   cores: number;
@@ -178,6 +215,9 @@ export interface SaveData {
   unlockedChars: CharacterId[];
   charTrees: Record<CharacterId, CharacterTreeState>;
   upgrades: Record<UpgradeId, number>;
+  gearInventory: GearItem[];
+  equippedGear: Record<GearSlot, string | null>;
+  activeEventMode: EventDropMode;
 }
 
 export interface UpgradeDef {
@@ -401,6 +441,7 @@ export interface HudSnapshot {
   primaryChargeRatio: number;
   runBits: number;
   runCores: number;
+  runGearDrops: number;
   totalBits: number;
   totalCores: number;
   skill1Cd: number;

@@ -34,6 +34,7 @@ ui.update(
     primaryChargeRatio: 0,
     runBits: 0,
     runCores: 0,
+    runGearDrops: 0,
     totalBits: initSave.bits,
     totalCores: initSave.cores,
     skill1Cd: 0,

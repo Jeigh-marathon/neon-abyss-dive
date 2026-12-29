@@ -1,4 +1,12 @@
 import {
+  CURSED_EFFECTS,
+  GEAR_RARITY_STYLES,
+  GEAR_SLOTS,
+  GEAR_SLOT_LABELS,
+  aggregateEquippedGear,
+  formatGearStatsSummary
+} from '../game/accessories';
+import {
   CHARACTERS,
   CREDIT_NODES,
   DEFAULT_SLOT_MAX_LEVEL,
@@ -31,7 +39,10 @@ import { getCharacterSprites, getSpriteDataUrl } from '../game/sprites';
 import type {
   CharacterId,
   CreditNodeId,
+  EventDropMode,
   GameMode,
+  GearRarity,
+  GearSlot,
   HudSnapshot,
   ProtocolDef,
   ProtocolId,
@@ -71,6 +82,8 @@ export class AppUI {
   private treeScrollTop: number | null = null;
   private needsCenterTree = true;
   private globalScrollTop = 0;
+  private equipScrollTop = 0;
+  private equipFilter: 'all' | GearSlot = 'all';
 
   // Cached playing HUD elements
   private hpFill?: HTMLElement;
@@ -156,6 +169,19 @@ export class AppUI {
         this.renderedMode = 'global_upgrades';
         this.renderedKey = key;
         this.renderGlobalUpgradesScreen(save);
+      }
+      return;
+    }
+
+    if (hud.mode === 'equipment') {
+      if (modeChanged) {
+        this.equipScrollTop = 0;
+      }
+      const key = `equip_${this.equipFilter}_${save.bits}_${save.activeEventMode}_${JSON.stringify(save.equippedGear)}_${save.gearInventory.length}_${save.gearInventory[0]?.uid ?? ''}`;
+      if (modeChanged || this.renderedKey !== key) {
+        this.renderedMode = 'equipment';
+        this.renderedKey = key;
+        this.renderEquipmentScreen(save);
       }
       return;
     }
@@ -253,8 +279,9 @@ export class AppUI {
             <button class="cyber-btn primary" id="btn-start-dive">DIVE START</button>
           </div>
           <div class="btn-row" style="margin-top: 8px;">
-            <button class="cyber-btn magenta" id="btn-open-char-tree">キャラ強化・スキルツリー</button>
-            <button class="cyber-btn" id="btn-open-global">共通強化 (GLOBAL)</button>
+            <button class="cyber-btn magenta" id="btn-open-char-tree">キャラ・スキルツリー</button>
+            <button class="cyber-btn" id="btn-open-global">共通強化</button>
+            <button class="cyber-btn" id="btn-open-equip" style="border-color: #ffe047; color: #ffe047;">装備 (${save.gearInventory.length})</button>
           </div>
           <div class="btn-row" style="margin-top: 8px;">
             <button class="cyber-btn ghost" id="btn-sound-toggle">SOUND: ${save.soundEnabled ? 'ON' : 'OFF'}</button>
@@ -266,6 +293,7 @@ export class AppUI {
     this.root.querySelector('#btn-start-dive')?.addEventListener('click', () => this.engine.startRun());
     this.root.querySelector('#btn-open-char-tree')?.addEventListener('click', () => this.engine.openUpgrades());
     this.root.querySelector('#btn-open-global')?.addEventListener('click', () => this.engine.openGlobalUpgrades());
+    this.root.querySelector('#btn-open-equip')?.addEventListener('click', () => this.engine.openEquipment());
     this.root.querySelector('#btn-sound-toggle')?.addEventListener('click', () => this.engine.toggleSound());
   }
 
@@ -338,7 +366,8 @@ export class AppUI {
 
           <div class="btn-row" style="margin-top: 12px;">
             <button class="cyber-btn primary" id="btn-gl-dive">DIVE START (${getCharacterDef(save.selectedChar).name})</button>
-            <button class="cyber-btn magenta" id="btn-gl-tree">キャラ・スキルツリーへ</button>
+            <button class="cyber-btn magenta" id="btn-gl-tree">キャラツリー</button>
+            <button class="cyber-btn" id="btn-gl-equip" style="border-color: #ffe047; color: #ffe047;">装備</button>
             <button class="cyber-btn ghost" id="btn-gl-title">TITLE</button>
           </div>
         </div>
@@ -363,7 +392,230 @@ export class AppUI {
     });
     this.root.querySelector('#btn-gl-dive')?.addEventListener('click', () => this.engine.startRun());
     this.root.querySelector('#btn-gl-tree')?.addEventListener('click', () => this.engine.openUpgrades());
+    this.root.querySelector('#btn-gl-equip')?.addEventListener('click', () => this.engine.openEquipment());
     this.root.querySelector('#btn-gl-title')?.addEventListener('click', () => this.engine.openTitle());
+  }
+
+  // =========================================================
+  // EQUIPMENT / ACCESSORIES SCREEN (5 Slots + Neon Rarities + Cursed!)
+  // =========================================================
+  private renderEquipmentScreen(save: SaveData): void {
+    const prevPanel = this.root.querySelector('#equip-modal-panel') as HTMLElement | null;
+    if (prevPanel) {
+      this.equipScrollTop = prevPanel.scrollTop;
+    }
+
+    const bonuses = aggregateEquippedGear(save.gearInventory, save.equippedGear);
+    const equippedSlotsHtml = GEAR_SLOTS.map((slot) => {
+      const uid = save.equippedGear[slot];
+      const item = uid ? save.gearInventory.find((g) => g.uid === uid) : null;
+      const slotInfo = GEAR_SLOT_LABELS[slot];
+      if (!item) {
+        return `
+          <div class="gear-slot-card empty">
+            <div class="gear-slot-head">
+              <span class="gear-slot-tag">${slotInfo.ja} [${slotInfo.code}]</span>
+              <span style="font-size: 10px; color: var(--text-dim);">EMPTY</span>
+            </div>
+            <div style="font-size: 11px; color: var(--text-dim); padding: 6px 0;">未装着</div>
+          </div>
+        `;
+      }
+      const st = GEAR_RARITY_STYLES[item.rarity];
+      const statLines = formatGearStatsSummary(item);
+      const cursed = item.cursedEffectId ? CURSED_EFFECTS[item.cursedEffectId] : null;
+      return `
+        <div class="gear-slot-card ${item.rarity === 'cursed' ? 'is-cursed' : ''}" style="border-color: ${st.color}; background: ${st.bg}; box-shadow: 0 0 12px ${st.glow};">
+          <div class="gear-slot-head">
+            <span class="gear-slot-tag">${slotInfo.ja}</span>
+            <span class="gear-rarity-pill" style="color: ${st.color}; border-color: ${st.color};">${st.jaLabel}</span>
+          </div>
+          <div class="gear-item-name" style="color: ${st.color};">${item.name}</div>
+          <div class="gear-stat-list">${statLines.map((l) => `<span>${l}</span>`).join('')}</div>
+          ${
+            cursed
+              ? `<div class="gear-cursed-mini">${cursed.title}</div>`
+              : ''
+          }
+          <button class="gear-mini-btn" data-gear-unequip="${slot}">外す</button>
+        </div>
+      `;
+    }).join('');
+
+    const totalParts: string[] = [];
+    if (bonuses.atkPct > 0) totalParts.push(`ATK +${bonuses.atkPct.toFixed(1)}%`);
+    if (bonuses.hpPct > 0) totalParts.push(`HP +${bonuses.hpPct.toFixed(1)}%`);
+    if (bonuses.spdPct > 0) totalParts.push(`速度 +${bonuses.spdPct.toFixed(1)}%`);
+    if (bonuses.critPct > 0) totalParts.push(`会心 +${bonuses.critPct.toFixed(1)}%`);
+    if (bonuses.defPct > 0) totalParts.push(`軽減 +${bonuses.defPct.toFixed(1)}%`);
+    if (bonuses.sklPct > 0) totalParts.push(`スキル +${bonuses.sklPct.toFixed(1)}%`);
+    if (bonuses.bitPct > 0) totalParts.push(`CREDIT +${bonuses.bitPct.toFixed(1)}%`);
+
+    const cursedWarningsHtml = [...bonuses.cursedEffects]
+      .map((cid) => {
+        const c = CURSED_EFFECTS[cid];
+        return `
+          <div class="cursed-active-box">
+            <strong style="color: #ff1744;">${c.title}</strong>
+            <div style="color: #ffd43b;">${c.bonusDesc}</div>
+            <div style="color: #ff5c77;">${c.demeritDesc}</div>
+          </div>
+        `;
+      })
+      .join('');
+
+    const filtered = save.gearInventory
+      .filter((g) => this.equipFilter === 'all' || g.slot === this.equipFilter)
+      .sort((a, b) => GEAR_RARITY_STYLES[b.rarity].order - GEAR_RARITY_STYLES[a.rarity].order);
+
+    const filterBtnsHtml = (['all', ...GEAR_SLOTS] as Array<'all' | GearSlot>)
+      .map((f) => {
+        const label = f === 'all' ? 'ALL' : GEAR_SLOT_LABELS[f].ja;
+        return `<button class="slot-sw-btn ${this.equipFilter === f ? 'active' : ''}" data-gear-filter="${f}">${label}</button>`;
+      })
+      .join('');
+
+    const invHtml =
+      filtered.length === 0
+        ? `<div style="text-align: center; padding: 22px; color: var(--text-dim); font-size: 12px;">
+            該当する装備がありません（10万m到達ごとに1つ抽選 / 敵撃破時0.01%でレア通常ドロップ / 下のテストボタンでも確認できます）
+          </div>`
+        : filtered
+            .map((item) => {
+              const st = GEAR_RARITY_STYLES[item.rarity];
+              const isEq = save.equippedGear[item.slot] === item.uid;
+              const statLines = formatGearStatsSummary(item);
+              const cursed = item.cursedEffectId ? CURSED_EFFECTS[item.cursedEffectId] : null;
+              return `
+                <div class="gear-inv-card ${item.rarity === 'cursed' ? 'is-cursed' : ''} ${isEq ? 'is-equipped' : ''}" style="border-color: ${st.color}; background: ${st.bg}; box-shadow: 0 0 10px ${st.glow};">
+                  <div>
+                    <div class="gear-slot-head">
+                      <span class="gear-rarity-pill" style="color: ${st.color}; border-color: ${st.color};">${st.jaLabel} // ${GEAR_SLOT_LABELS[item.slot].ja}</span>
+                      ${isEq ? '<span style="font-size: 10px; color: var(--lime); font-weight: bold;">★ 装着中</span>' : ''}
+                    </div>
+                    <div class="gear-item-name" style="color: ${st.color}; margin-top: 3px;">${item.name}</div>
+                    <div class="gear-stat-list">${statLines.map((l) => `<span>${l}</span>`).join('')}</div>
+                    ${
+                      cursed
+                        ? `<div class="gear-cursed-detail">
+                            <div style="color: #ffd43b;">${cursed.bonusDesc}</div>
+                            <div style="color: #ff5c77;">${cursed.demeritDesc}</div>
+                          </div>`
+                        : ''
+                    }
+                  </div>
+                  <div class="gear-card-actions">
+                    ${
+                      isEq
+                        ? `<button class="gear-mini-btn" data-gear-unequip="${item.slot}">外す</button>`
+                        : `<button class="gear-mini-btn equip" data-gear-equip="${item.uid}" style="border-color: ${st.color}; color: ${st.color};">装着</button>`
+                    }
+                    <button class="gear-mini-btn salvage" data-gear-salvage="${item.uid}">分解 (+◆${st.salvageBits})</button>
+                  </div>
+                </div>
+              `;
+            })
+            .join('');
+
+    this.root.innerHTML = `
+      <div class="overlay-backdrop">
+        <div class="modal-panel wide-modal" id="equip-modal-panel">
+          <div class="upgrade-header">
+            <div>
+              <div class="pixel-num" style="color: #ffe047; font-size: 13px;">GEAR & ACCESSORIES // 装備</div>
+              <div style="font-size: 11px; color: var(--text-dim);">
+                10万mごとに1抽選 / 通常ドロップ: レア0.01%（エピック・レジェンダリは特殊イベント限定、カースドは超特殊イベント限定）
+              </div>
+            </div>
+            <div class="bit-badge">◆ ${save.bits}</div>
+          </div>
+
+          <div class="gear-slots-grid">${equippedSlotsHtml}</div>
+
+          <div class="gear-summary-box">
+            <div style="font-size: 11px; color: var(--cyan); font-weight: bold;">
+              合計装備ボーナス: ${totalParts.length > 0 ? totalParts.join(' / ') : 'なし（装備を装着すると微量%上昇）'}
+            </div>
+            ${cursedWarningsHtml}
+          </div>
+
+          <div class="gear-event-bar">
+            <span style="font-size: 11px; color: var(--text-dim);">イベント状態(テスト切替):</span>
+            <div style="display: flex; gap: 4px; flex-wrap: wrap;">
+              <button class="slot-sw-btn ${save.activeEventMode === 'none' ? 'active' : ''}" data-event-mode="none">通常</button>
+              <button class="slot-sw-btn ${save.activeEventMode === 'special_event' ? 'active' : ''}" data-event-mode="special_event">特殊イベント(EPIC/LEG)</button>
+              <button class="slot-sw-btn ${save.activeEventMode === 'cursed_event' ? 'active' : ''}" data-event-mode="cursed_event">超特殊(CURSED)</button>
+            </div>
+            <div style="display: flex; gap: 4px; flex-wrap: wrap;">
+              <button class="icon-btn" id="btn-test-gear-roll" style="border-color: #ffe047; color: #ffe047;">+10万mテスト抽選</button>
+              <button class="icon-btn" id="btn-test-gear-all" style="border-color: #ff4d1a; color: #ff4d1a;">+全レア度サンプル</button>
+            </div>
+          </div>
+
+          <div class="slot-switcher-btns" style="margin: 8px 0;">${filterBtnsHtml}</div>
+
+          <div class="gear-inv-grid">${invHtml}</div>
+
+          <div class="btn-row" style="margin-top: 12px;">
+            <button class="cyber-btn primary" id="btn-eq-dive">DIVE START (${getCharacterDef(save.selectedChar).name})</button>
+            <button class="cyber-btn magenta" id="btn-eq-tree">キャラツリー</button>
+            <button class="cyber-btn" id="btn-eq-global">共通強化</button>
+            <button class="cyber-btn ghost" id="btn-eq-title">TITLE</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const panelEl = this.root.querySelector('#equip-modal-panel') as HTMLElement | null;
+    if (panelEl) {
+      panelEl.scrollTop = this.equipScrollTop;
+      panelEl.addEventListener('scroll', () => {
+        this.equipScrollTop = panelEl.scrollTop;
+      });
+    }
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-gear-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.equipFilter = btn.dataset.gearFilter as 'all' | GearSlot;
+        this.renderedKey = '';
+        this.renderEquipmentScreen(this.engine.getSave());
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-gear-equip]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.engine.equipGear(btn.dataset.gearEquip || '');
+      });
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-gear-unequip]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.engine.unequipGear(btn.dataset.gearUnequip as GearSlot);
+      });
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-gear-salvage]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.engine.salvageGear(btn.dataset.gearSalvage || '');
+      });
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-event-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.engine.setEventDropMode(btn.dataset.eventMode as EventDropMode);
+      });
+    });
+    this.root.querySelector('#btn-test-gear-roll')?.addEventListener('click', () => {
+      this.engine.testRollGear();
+    });
+    this.root.querySelector('#btn-test-gear-all')?.addEventListener('click', () => {
+      const rarities: GearRarity[] = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'cursed'];
+      for (const r of rarities) {
+        this.engine.testRollGear(r);
+      }
+    });
+
+    this.root.querySelector('#btn-eq-dive')?.addEventListener('click', () => this.engine.startRun());
+    this.root.querySelector('#btn-eq-tree')?.addEventListener('click', () => this.engine.openUpgrades());
+    this.root.querySelector('#btn-eq-global')?.addEventListener('click', () => this.engine.openGlobalUpgrades());
+    this.root.querySelector('#btn-eq-title')?.addEventListener('click', () => this.engine.openTitle());
   }
 
   // =========================================================
@@ -418,7 +670,8 @@ export class AppUI {
 
         <div class="tree-shell-footer">
           <button class="cyber-btn primary footer-btn" id="btn-upg-dive">DIVE (${getCharacterDef(save.selectedChar).name})</button>
-          <button class="cyber-btn footer-btn" id="btn-upg-global">共通強化</button>
+          <button class="cyber-btn footer-btn" id="btn-upg-global">共通</button>
+          <button class="cyber-btn footer-btn" id="btn-upg-equip" style="border-color: #ffe047; color: #ffe047;">装備</button>
           <button class="cyber-btn ghost footer-btn" id="btn-upg-back">TITLE</button>
           <button class="icon-btn" id="btn-test-grant" style="border-color: rgba(57,255,20,0.5); color: var(--lime);">+TEST</button>
           <button class="icon-btn" id="btn-reset-save" style="border-color: rgba(255,59,92,0.5); color: var(--danger);">RST</button>
@@ -1197,6 +1450,7 @@ export class AppUI {
     });
     this.root.querySelector('#btn-upg-dive')?.addEventListener('click', () => this.engine.startRun());
     this.root.querySelector('#btn-upg-global')?.addEventListener('click', () => this.engine.openGlobalUpgrades());
+    this.root.querySelector('#btn-upg-equip')?.addEventListener('click', () => this.engine.openEquipment());
     this.root.querySelector('#btn-upg-back')?.addEventListener('click', () => this.engine.openTitle());
     this.root.querySelector('#btn-reset-save')?.addEventListener('click', () => {
       if (window.confirm('セーブデータと全スキルツリーを初期化しますか？')) {
@@ -1336,8 +1590,9 @@ export class AppUI {
             <button class="cyber-btn primary" id="btn-go-retry">RETRY DIVE</button>
           </div>
           <div class="btn-row" style="margin-top: 8px;">
-            <button class="cyber-btn magenta" id="btn-go-upgrades">キャラ・スキルツリー</button>
+            <button class="cyber-btn magenta" id="btn-go-upgrades">キャラツリー</button>
             <button class="cyber-btn" id="btn-go-global">共通強化</button>
+            <button class="cyber-btn" id="btn-go-equip" style="border-color: #ffe047; color: #ffe047;">装備</button>
           </div>
         </div>
       </div>
@@ -1346,6 +1601,7 @@ export class AppUI {
     this.root.querySelector('#btn-go-retry')?.addEventListener('click', () => this.engine.startRun());
     this.root.querySelector('#btn-go-upgrades')?.addEventListener('click', () => this.engine.openUpgrades());
     this.root.querySelector('#btn-go-global')?.addEventListener('click', () => this.engine.openGlobalUpgrades());
+    this.root.querySelector('#btn-go-equip')?.addEventListener('click', () => this.engine.openEquipment());
   }
 
   private renderPlayingLayout(hud: HudSnapshot, save: SaveData): void {
