@@ -7,7 +7,8 @@ import {
   NORMAL_GEAR_SLOTS,
   aggregateEquippedGear,
   formatAccessoryTrait,
-  formatGearStatsSummary
+  formatGearStatsSummary,
+  getCursedItemValues
 } from '../game/accessories';
 import {
   CHARACTERS,
@@ -483,14 +484,14 @@ export class AppUI {
       })
       .join('');
 
-    const cursedWarningsHtml = [...bonuses.cursedEffects]
-      .map((cid) => {
+    const cursedWarningsHtml = [...bonuses.cursedEffects.entries()]
+      .map(([cid, vals]) => {
         const c = CURSED_EFFECTS[cid];
         return `
           <div class="cursed-active-box">
             <strong style="color: #ff1744;">${c.title}</strong>
-            <div style="color: #ffd43b;">${c.bonusDesc}</div>
-            <div style="color: #ff5c77;">${c.demeritDesc}</div>
+            <div style="color: #ffd43b;">${c.formatBonus(vals)}</div>
+            <div style="color: #ff5c77;">${c.formatDemerit(vals)}</div>
           </div>
         `;
       })
@@ -519,21 +520,32 @@ export class AppUI {
               const statLines = formatGearStatsSummary(item);
               const accTraitText = item.accessoryTrait ? formatAccessoryTrait(item.accessoryTrait) : '';
               const cursed = item.cursedEffectId ? CURSED_EFFECTS[item.cursedEffectId] : null;
+              const cursedVals = getCursedItemValues(item);
+              const q = item.rollQuality ?? 50;
+              const rollBadge =
+                q >= 88
+                  ? `<span style="font-size: 9px; color: #39ff14; font-weight: bold;">★GOD ROLL</span>`
+                  : q >= 68
+                    ? `<span style="font-size: 9px; color: #ffe047; font-weight: bold;">▲上振れ</span>`
+                    : '';
               return `
                 <div class="gear-inv-card ${item.rarity === 'cursed' ? 'is-cursed' : ''} ${isEq ? 'is-equipped' : ''}" style="border-color: ${st.color}; background: ${st.bg}; box-shadow: 0 0 10px ${st.glow};">
                   <div>
                     <div class="gear-slot-head">
                       <span class="gear-rarity-pill" style="color: ${st.color}; border-color: ${st.color};">${st.jaLabel} // ${GEAR_SLOT_LABELS[item.slot].ja}</span>
-                      ${isEq ? '<span style="font-size: 10px; color: var(--lime); font-weight: bold;">★ 装着中</span>' : ''}
+                      <div style="display: flex; gap: 4px; align-items: center;">
+                        ${rollBadge}
+                        ${isEq ? '<span style="font-size: 10px; color: var(--lime); font-weight: bold;">★装着</span>' : ''}
+                      </div>
                     </div>
                     <div class="gear-item-name" style="color: ${st.color}; margin-top: 3px;">${item.name}</div>
                     <div class="gear-stat-list">${statLines.map((l) => `<span>${l}</span>`).join('')}</div>
                     ${accTraitText ? `<div class="gear-acc-trait-box" style="margin-top: 4px;">✦ ランダム効果: ${accTraitText}</div>` : ''}
                     ${
-                      cursed
+                      cursed && cursedVals
                         ? `<div class="gear-cursed-detail">
-                            <div style="color: #ffd43b;">${cursed.bonusDesc}</div>
-                            <div style="color: #ff5c77;">${cursed.demeritDesc}</div>
+                            <div style="color: #ffd43b;">${cursed.formatBonus(cursedVals)}</div>
+                            <div style="color: #ff5c77;">${cursed.formatDemerit(cursedVals)}</div>
                           </div>`
                         : ''
                     }

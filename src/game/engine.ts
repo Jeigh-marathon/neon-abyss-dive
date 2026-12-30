@@ -1540,11 +1540,13 @@ export class GameEngine {
     const gear = this.getGearBonuses();
     let finalAmt = amount;
     if (!bypassCursedPenalty) {
-      if (asDirectShield && gear.cursedEffects.has('overload_hex')) {
-        finalAmt = Math.max(1, Math.round(finalAmt * 0.3));
+      const hex = gear.cursedEffects.get('overload_hex');
+      if (asDirectShield && hex) {
+        finalAmt = Math.max(1, Math.round(finalAmt * Math.max(0.1, 1 - hex.demeritSubPct / 100)));
       }
-      if (!asDirectShield && gear.cursedEffects.has('blood_pact')) {
-        finalAmt = Math.max(1, Math.round(finalAmt * 0.5));
+      const pact = gear.cursedEffects.get('blood_pact');
+      if (!asDirectShield && pact) {
+        finalAmt = Math.max(1, Math.round(finalAmt * Math.max(0.15, 1 - pact.demeritSubPct / 100)));
       }
     }
     if (asDirectShield) {
@@ -1680,8 +1682,9 @@ export class GameEngine {
 
     const gear = this.getGearBonuses();
     mult *= 1 + gear.hpPct / 100;
-    if (gear.cursedEffects.has('void_crown')) {
-      mult *= 0.55; // Major demerit: -45% Max HP
+    const voidCrown = gear.cursedEffects.get('void_crown');
+    if (voidCrown) {
+      mult *= Math.max(0.25, 1 - voidCrown.demeritMainPct / 100);
     }
 
     return Math.max(30, Math.round(flatBase * mult));
@@ -1738,8 +1741,9 @@ export class GameEngine {
 
     const gear = this.getGearBonuses();
     mult *= 1 + gear.atkPct / 100;
-    if (gear.cursedEffects.has('void_crown')) {
-      mult *= 1.28; // Cursed bonus: +28% final damage
+    const voidCrown = gear.cursedEffects.get('void_crown');
+    if (voidCrown) {
+      mult *= 1 + voidCrown.bonusPct / 100;
     }
 
     return flat * mult;
@@ -1790,8 +1794,9 @@ export class GameEngine {
     if (gear.accessoryTraits.acc_crit_dmg) {
       mult += gear.accessoryTraits.acc_crit_dmg / 100;
     }
-    if (gear.cursedEffects.has('blood_pact')) {
-      mult += 0.65; // Cursed bonus: +65% crit damage
+    const pact = gear.cursedEffects.get('blood_pact');
+    if (pact) {
+      mult += pact.bonusPct / 100;
     }
 
     return { chance: Math.min(1.0, chance), mult };
@@ -1812,8 +1817,9 @@ export class GameEngine {
 
     const gear = this.getGearBonuses();
     mult *= 1 + gear.sklPct / 100;
-    if (gear.cursedEffects.has('overload_hex')) {
-      mult *= 1.45;
+    const hex = gear.cursedEffects.get('overload_hex');
+    if (hex) {
+      mult *= 1 + hex.bonusPct / 100;
     }
     return mult;
   }
@@ -1821,8 +1827,9 @@ export class GameEngine {
   // Generic CDR is strictly eliminated! Only Rare Legendary item Alien Core gives a modest -10%/stack (max 2).
   private calcSkillCooldownFactor(): number {
     let factor = Math.pow(0.9, this.getStack('alien_core'));
-    if (this.getGearBonuses().cursedEffects.has('overload_hex')) {
-      factor *= 1.4; // Major demerit: +40% longer skill cooldowns!
+    const hex = this.getGearBonuses().cursedEffects.get('overload_hex');
+    if (hex) {
+      factor *= 1 + hex.demeritMainPct / 100;
     }
     return factor;
   }
@@ -1876,8 +1883,9 @@ export class GameEngine {
 
     const gear = this.getGearBonuses();
     speedMult *= 1 + gear.spdPct / 100;
-    if (gear.cursedEffects.has('overload_hex')) {
-      speedMult *= 1.3;
+    const hex = gear.cursedEffects.get('overload_hex');
+    if (hex) {
+      speedMult *= 1 + (hex.bonusPct * 0.65) / 100;
     }
 
     const minCap = topVar === 1 ? 0.72 : 0.068;
@@ -1895,8 +1903,9 @@ export class GameEngine {
       gear.defPct / 100;
     if (d2 >= 1) red += 0.07;
     if (fromEliteOrBoss && d3 >= 1) red += 0.14;
-    if (gear.cursedEffects.has('abyss_greed')) {
-      red *= 0.5; // Major demerit: defense halved!
+    const greed = gear.cursedEffects.get('abyss_greed');
+    if (greed) {
+      red *= Math.max(0.2, 1 - greed.demeritSubPct / 100);
     }
 
     let remain = Math.max(0.2, 1 - red);
@@ -1932,8 +1941,9 @@ export class GameEngine {
     mult *= 1 + this.getStack('boss_abyss_miner') * 0.55;
     const gear = this.getGearBonuses();
     mult *= 1 + gear.bitPct / 100;
-    if (gear.cursedEffects.has('abyss_greed')) {
-      mult *= 2.2; // Cursed bonus: +120% CREDIT
+    const greed = gear.cursedEffects.get('abyss_greed');
+    if (greed) {
+      mult *= 1 + greed.bonusPct / 100;
     }
     return mult;
   }
@@ -2170,11 +2180,12 @@ export class GameEngine {
     const activeBoss = this.enemies.find((e) => e.isBoss);
 
     // Cursed blood_pact demerit: continuous HP drain during combat!
-    if (inEncounter && this.getGearBonuses().cursedEffects.has('blood_pact')) {
+    const pactDrain = this.getGearBonuses().cursedEffects.get('blood_pact');
+    if (inEncounter && pactDrain) {
       this.cursedDrainAccum += dt;
       if (this.cursedDrainAccum >= 0.5) {
         this.cursedDrainAccum = 0;
-        const drain = Math.max(1, Math.round(this.maxHp * 0.011));
+        const drain = Math.max(1, Math.round(this.maxHp * ((pactDrain.demeritMainPct / 100) * 0.5)));
         this.hp = Math.max(1, this.hp - drain);
       }
     }
@@ -3877,8 +3888,10 @@ export class GameEngine {
     const fromEliteOrBoss = Boolean(attacker && (attacker.isBoss || attacker.isElite));
     const gear = this.getGearBonuses();
     let cursedTakenMult = 1.0;
-    if (gear.cursedEffects.has('void_crown')) cursedTakenMult *= 1.35;
-    if (gear.cursedEffects.has('abyss_greed')) cursedTakenMult *= 1.55;
+    const voidCrown = gear.cursedEffects.get('void_crown');
+    const greed = gear.cursedEffects.get('abyss_greed');
+    if (voidCrown) cursedTakenMult *= 1 + voidCrown.demeritSubPct / 100;
+    if (greed) cursedTakenMult *= 1 + greed.demeritMainPct / 100;
     let finalDmg = Math.max(
       1,
       Math.round(rawDamage * cursedTakenMult * (1 - this.calcDamageReduction(fromEliteOrBoss)))

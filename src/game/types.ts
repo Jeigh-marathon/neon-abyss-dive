@@ -211,14 +211,22 @@ export interface AccessoryTraitInstance {
 
 export type EventDropMode = 'none' | 'special_event' | 'cursed_event';
 
+export interface CursedRollValues {
+  bonusPct: number; // Rolled positive special effect %
+  demeritMainPct: number; // Rolled primary demerit %
+  demeritSubPct: number; // Rolled secondary demerit %
+}
+
 export interface GearItem {
   uid: string;
   slot: GearSlot;
   rarity: GearRarity;
   name: string;
   stats: Partial<Record<GearStatKey, number>>; // Percentage points e.g. 1.2 => +1.2%
+  rollQuality?: number; // 0..100 overall roll percentile for hack-and-slash appraisal!
   accessoryTrait?: AccessoryTraitInstance;
   cursedEffectId?: CursedEffectId;
+  cursedValues?: CursedRollValues;
 }
 
 export interface SaveData {

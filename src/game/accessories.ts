@@ -2,6 +2,7 @@ import type {
   AccessoryTraitId,
   AccessoryTraitInstance,
   CursedEffectId,
+  CursedRollValues,
   EventDropMode,
   GearItem,
   GearRarity,
@@ -109,34 +110,59 @@ export const GEAR_STAT_LABELS: Record<GearStatKey, string> = {
 export interface CursedEffectDef {
   id: CursedEffectId;
   title: string;
-  bonusDesc: string;
-  demeritDesc: string;
+  bonusRange: [number, number];
+  demeritMainRange: [number, number];
+  demeritSubRange: [number, number];
+  defaultValues: CursedRollValues;
+  formatBonus: (v: CursedRollValues) => string;
+  formatDemerit: (v: CursedRollValues) => string;
 }
 
 export const CURSED_EFFECTS: Record<CursedEffectId, CursedEffectDef> = {
   void_crown: {
     id: 'void_crown',
-    title: '【呪印：虚無の代償】',
-    bonusDesc: '特殊効果: 最終与ダメージ +28% ＆ 通常攻撃の貫通数 +1',
-    demeritDesc: '大デメリット: 最大HP -45% ＆ 被ダメージ +35%'
+    title: '【呪印：VOID_OVERRIDE】',
+    bonusRange: [20, 38],
+    demeritMainRange: [35, 55],
+    demeritSubRange: [25, 48],
+    defaultValues: { bonusPct: 28, demeritMainPct: 45, demeritSubPct: 35 },
+    formatBonus: (v) => `特殊効果: 最終与ダメージ +${v.bonusPct.toFixed(1)}% ＆ 通常攻撃貫通 +1`,
+    formatDemerit: (v) =>
+      `大デメリット: 最大HP -${v.demeritMainPct.toFixed(1)}% ＆ 被ダメージ +${v.demeritSubPct.toFixed(1)}%`
   },
   blood_pact: {
     id: 'blood_pact',
-    title: '【呪印：血盟の契約】',
-    bonusDesc: '特殊効果: クリティカル威力 +65% ＆ 敵撃破時HP 3%回復',
-    demeritDesc: '大デメリット: 戦闘中 毎秒HPが最大値の2.2%減少 ＆ 回復スキル効果 -50%'
+    title: '【呪印：BLOOD_KERNEL】',
+    bonusRange: [45, 88],
+    demeritMainRange: [1.6, 3.0],
+    demeritSubRange: [38, 65],
+    defaultValues: { bonusPct: 65, demeritMainPct: 2.2, demeritSubPct: 50 },
+    formatBonus: (v) => `特殊効果: 会心威力 +${v.bonusPct.toFixed(1)}% ＆ 敵撃破時HP 3%回復`,
+    formatDemerit: (v) =>
+      `大デメリット: 戦闘中 毎秒HP -${v.demeritMainPct.toFixed(1)}%減少 ＆ 回復効果 -${v.demeritSubPct.toFixed(0)}%`
   },
   overload_hex: {
     id: 'overload_hex',
-    title: '【呪印：暴走の呪核】',
-    bonusDesc: '特殊効果: 攻撃速度 +30% ＆ 全スキル威力 +45%',
-    demeritDesc: '大デメリット: 全スキルCT +40%延長 ＆ シールド獲得量 -70%'
+    title: '【呪印：OVERCLOCK_HEX】',
+    bonusRange: [32, 62],
+    demeritMainRange: [28, 52],
+    demeritSubRange: [55, 82],
+    defaultValues: { bonusPct: 45, demeritMainPct: 40, demeritSubPct: 70 },
+    formatBonus: (v) =>
+      `特殊効果: 攻撃速度 +${Math.round(v.bonusPct * 0.65)}% ＆ 全スキル威力 +${v.bonusPct.toFixed(1)}%`,
+    formatDemerit: (v) =>
+      `大デメリット: 全スキルCT +${v.demeritMainPct.toFixed(0)}%延長 ＆ シールド獲得 -${v.demeritSubPct.toFixed(0)}%`
   },
   abyss_greed: {
     id: 'abyss_greed',
-    title: '【呪印：深淵の強欲】',
-    bonusDesc: '特殊効果: CREDIT獲得 +120% ＆ エリートの★ドロップ率 2倍',
-    demeritDesc: '大デメリット: 被ダメージ +55% ＆ 防御軽減率 半減'
+    title: '【呪印：GREED_MALWARE】',
+    bonusRange: [85, 165],
+    demeritMainRange: [40, 72],
+    demeritSubRange: [40, 65],
+    defaultValues: { bonusPct: 120, demeritMainPct: 55, demeritSubPct: 50 },
+    formatBonus: (v) => `特殊効果: CREDIT獲得 +${v.bonusPct.toFixed(0)}% ＆ エリート★率 2倍`,
+    formatDemerit: (v) =>
+      `大デメリット: 被ダメージ +${v.demeritMainPct.toFixed(0)}% ＆ 防御軽減率 -${v.demeritSubPct.toFixed(0)}%低下`
   }
 };
 
@@ -217,21 +243,57 @@ const ACCESSORY_TRAIT_SCALE: Record<GearRarity, number> = {
 };
 
 const SLOT_BASE_NAMES: Record<GearSlot, string[]> = {
-  head: ['バイザー', 'ヘルム', 'クラウン', 'スキャナー', 'マスク'],
-  body: ['ジャケット', 'コアアーマー', 'コート', 'フレーム', 'シェル'],
-  arms: ['ガントレット', 'アームユニット', 'ブレース', 'スタビライザー', 'グラブ'],
-  legs: ['ブーツ', 'スラスター', 'グリーヴ', 'ランナー', 'アクチュエータ'],
-  accessory: ['リング', 'ペンダント', 'チップ', 'コアチャーム', 'モジュール'],
-  cursed: ['呪印核', '禁断の聖遺物', '深淵の楔', '禁忌のオーブ', '虚無の刻印']
+  head: [
+    'オプティックバイザー',
+    'ニューロヘルム',
+    'サイバーインプラント',
+    'ARスカウター',
+    'リンククラウン'
+  ],
+  body: [
+    'ナノカーボンシェル',
+    'リアクターベスト',
+    'サイバーコート',
+    'エクソフレーム',
+    'A.I.アーマー'
+  ],
+  arms: [
+    'プラズマブレース',
+    'サーボガントレット',
+    'パルスアクチュエータ',
+    'レールスタビライザー',
+    'サイバーアーム'
+  ],
+  legs: [
+    'ホバーブーツ',
+    'ベクタースラスター',
+    'キネティックグリーヴ',
+    'ブーストランナー',
+    'マグネティックレッグ'
+  ],
+  accessory: [
+    '量子データチップ',
+    'ニューロリンク・リング',
+    'オーバークロック素子',
+    'サイバーコア・モジュール',
+    'ホログラム・チャーム'
+  ],
+  cursed: [
+    '禁断プロトコル核',
+    'カースド・バイナリ',
+    '深淵オーバーライド',
+    'ブラッド・カーネル',
+    '虚無のブラックボックス'
+  ]
 };
 
 const RARITY_PREFIXES: Record<GearRarity, string[]> = {
-  common: ['古びた', '量産型', '標準', '簡易'],
-  uncommon: ['強化', '銀装', 'カスタム', '戦術'],
-  rare: ['黄金', '精鋭', '高出力', '皇輝'],
-  epic: ['深淵紫', '幻影', '超越', '星雲'],
-  legendary: ['紅蓮', '神話', '極光', '太陽核'],
-  cursed: ['呪われし', '禁断の', '虚無の', '血染めの']
+  common: ['MK-I ', '量産型 ', '旧式 ', 'プロト '],
+  uncommon: ['銀電 ', 'クローム ', '戦術 ', '高密度 '],
+  rare: ['金閃 ', '量子 ', 'ハイパー ', 'オーバードライブ '],
+  epic: ['深淵紫 ', 'ファントム ', 'ネビュラ ', 'ゼロデイ '],
+  legendary: ['紅蓮核 ', 'シンギュラリティ ', 'ソーラーフレア ', 'アポカリプス '],
+  cursed: ['呪刻 ', 'グリッチ ', 'ERR_404 ', 'ブラッドコード ']
 };
 
 const STAT_KEYS: GearStatKey[] = [
@@ -244,21 +306,30 @@ const STAT_KEYS: GearStatKey[] = [
   'bitPct'
 ];
 
-// Fine-grained percentage ranges per rarity (subtle boosts that stack meaningfully without breaking balance)
-const RARITY_STAT_CONFIG: Record<
+// Overlapping hack-and-slash ranges!
+// A rare max high-roll on Common (1.5%) slightly beats an Uncommon min low-roll (1.1%);
+// Uncommon max (2.8%) beats Rare min (2.1%); Rare max (4.4%) beats Epic min (3.6%); Epic max (6.8%) beats Legendary min (5.8%)!
+export const RARITY_STAT_CONFIG: Record<
   GearRarity,
   { minLines: number; maxLines: number; minVal: number; maxVal: number }
 > = {
-  common: { minLines: 1, maxLines: 1, minVal: 0.4, maxVal: 1.2 },
-  uncommon: { minLines: 1, maxLines: 2, minVal: 0.9, maxVal: 2.2 },
-  rare: { minLines: 2, maxLines: 2, minVal: 1.8, maxVal: 3.6 },
-  epic: { minLines: 2, maxLines: 3, minVal: 3.0, maxVal: 5.5 },
-  legendary: { minLines: 3, maxLines: 3, minVal: 4.8, maxVal: 8.5 },
-  cursed: { minLines: 3, maxLines: 3, minVal: 7.5, maxVal: 14.0 }
+  common: { minLines: 1, maxLines: 1, minVal: 0.4, maxVal: 1.5 },
+  uncommon: { minLines: 1, maxLines: 2, minVal: 1.1, maxVal: 2.8 },
+  rare: { minLines: 2, maxLines: 2, minVal: 2.1, maxVal: 4.4 },
+  epic: { minLines: 2, maxLines: 3, minVal: 3.6, maxVal: 6.8 },
+  legendary: { minLines: 3, maxLines: 3, minVal: 5.8, maxVal: 10.2 },
+  cursed: { minLines: 3, maxLines: 3, minVal: 8.0, maxVal: 16.5 }
 };
 
-function randRange(min: number, max: number): number {
-  return Math.round((min + Math.random() * (max - min)) * 10) / 10;
+// Skewed hack-and-slash distribution (t^2.6): most drops roll low-to-mid, while top 10% "god rolls" are genuinely rare!
+function rollSkewedT(): number {
+  return Math.pow(Math.random(), 2.6);
+}
+
+function rollSkewedRange(min: number, max: number): { val: number; t: number } {
+  const t = rollSkewedT();
+  const val = Math.round((min + t * (max - min)) * 10) / 10;
+  return { val, t };
 }
 
 export function generateGearItem(forcedRarity?: GearRarity, forcedSlot?: GearSlot): GearItem {
@@ -276,12 +347,18 @@ export function generateGearItem(forcedRarity?: GearRarity, forcedSlot?: GearSlo
 
   const pool = [...STAT_KEYS];
   const stats: Partial<Record<GearStatKey, number>> = {};
+  let qualitySum = 0;
+  let qualityCount = 0;
+
   for (let i = 0; i < lineCount && pool.length > 0; i++) {
     const idx = Math.floor(Math.random() * pool.length);
     const key = pool.splice(idx, 1)[0];
     // Crit and Def scale slightly tighter than Atk/Hp/Bit
     const scale = key === 'critPct' || key === 'defPct' ? 0.65 : 1.0;
-    stats[key] = Math.max(0.2, Math.round(randRange(cfg.minVal, cfg.maxVal) * scale * 10) / 10);
+    const rolled = rollSkewedRange(cfg.minVal * scale, cfg.maxVal * scale);
+    stats[key] = Math.max(0.2, rolled.val);
+    qualitySum += rolled.t;
+    qualityCount += 1;
   }
 
   const prefixes = RARITY_PREFIXES[rarity];
@@ -296,15 +373,39 @@ export function generateGearItem(forcedRarity?: GearRarity, forcedSlot?: GearSlo
     const chosenId = traitIds[Math.floor(Math.random() * traitIds.length)];
     const tDef = ACCESSORY_TRAITS[chosenId];
     const mult = ACCESSORY_TRAIT_SCALE[rarity];
-    const rolledVal = randRange(tDef.minBase * mult, tDef.maxBase * mult);
-    accessoryTrait = { id: chosenId, value: rolledVal };
+    const rolled = rollSkewedRange(tDef.minBase * mult, tDef.maxBase * mult);
+    accessoryTrait = { id: chosenId, value: rolled.val };
+    qualitySum += rolled.t;
+    qualityCount += 1;
   }
 
   let cursedEffectId: CursedEffectId | undefined;
+  let cursedValues: CursedRollValues | undefined;
   if (rarity === 'cursed') {
     const ids = Object.keys(CURSED_EFFECTS) as CursedEffectId[];
     cursedEffectId = ids[Math.floor(Math.random() * ids.length)];
+    const cDef = CURSED_EFFECTS[cursedEffectId];
+    const bonusRoll = rollSkewedRange(cDef.bonusRange[0], cDef.bonusRange[1]);
+    // Demerit rolls inversely: lower demerit is rarer (good roll!), higher demerit is common!
+    const demMainRoll = rollSkewedRange(cDef.demeritMainRange[0], cDef.demeritMainRange[1]);
+    const demSubRoll = rollSkewedRange(cDef.demeritSubRange[0], cDef.demeritSubRange[1]);
+    const invMain =
+      Math.round((cDef.demeritMainRange[1] - (demMainRoll.val - cDef.demeritMainRange[0])) * 10) /
+      10;
+    const invSub =
+      Math.round((cDef.demeritSubRange[1] - (demSubRoll.val - cDef.demeritSubRange[0])) * 10) / 10;
+
+    cursedValues = {
+      bonusPct: bonusRoll.val,
+      demeritMainPct: invMain,
+      demeritSubPct: invSub
+    };
+    qualitySum += (bonusRoll.t + demMainRoll.t + demSubRoll.t) / 3;
+    qualityCount += 1;
   }
+
+  const rollQuality =
+    qualityCount > 0 ? Math.min(100, Math.round((qualitySum / qualityCount) * 100)) : 50;
 
   return {
     uid: `g_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
@@ -312,8 +413,10 @@ export function generateGearItem(forcedRarity?: GearRarity, forcedSlot?: GearSlo
     rarity,
     name,
     stats,
+    rollQuality,
     accessoryTrait,
-    cursedEffectId
+    cursedEffectId,
+    cursedValues
   };
 }
 
@@ -368,7 +471,12 @@ export interface AggregatedGearBonuses {
   sklPct: number;
   bitPct: number;
   accessoryTraits: Partial<Record<AccessoryTraitId, number>>;
-  cursedEffects: Set<CursedEffectId>;
+  cursedEffects: Map<CursedEffectId, CursedRollValues>;
+}
+
+export function getCursedItemValues(item: GearItem): CursedRollValues | null {
+  if (!item.cursedEffectId) return null;
+  return item.cursedValues ?? CURSED_EFFECTS[item.cursedEffectId].defaultValues;
 }
 
 export function aggregateEquippedGear(
@@ -384,7 +492,7 @@ export function aggregateEquippedGear(
     sklPct: 0,
     bitPct: 0,
     accessoryTraits: {},
-    cursedEffects: new Set<CursedEffectId>()
+    cursedEffects: new Map<CursedEffectId, CursedRollValues>()
   };
 
   for (const slot of GEAR_SLOTS) {
@@ -404,7 +512,10 @@ export function aggregateEquippedGear(
         (res.accessoryTraits[item.accessoryTrait.id] ?? 0) + item.accessoryTrait.value;
     }
     if (item.cursedEffectId) {
-      res.cursedEffects.add(item.cursedEffectId);
+      res.cursedEffects.set(
+        item.cursedEffectId,
+        item.cursedValues ?? CURSED_EFFECTS[item.cursedEffectId].defaultValues
+      );
     }
   }
   return res;
