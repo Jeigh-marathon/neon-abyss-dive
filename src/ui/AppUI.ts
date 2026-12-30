@@ -26,6 +26,7 @@ import {
   getDefaultSlotCost,
   getDefaultSlotStatText,
   getEquippedPrimaryName,
+  getSlotStatGraph,
   getSpecialUpgradeCost,
   getSpecialUpgradeDef,
   getTotalSpecialLevel,
@@ -1014,6 +1015,25 @@ export class AppUI {
     `;
   }
 
+  private buildStatGraphHtml(save: SaveData, slot: SlotKey, variantNum: 0 | 1 | 2): string {
+    const tree = save.charTrees[this.viewingChar];
+    const metrics = getSlotStatGraph(this.viewingChar, slot, variantNum, tree);
+    const barsHtml = metrics
+      .map(
+        (m) => `
+          <div class="stat-graph-row">
+            <span class="stat-graph-label">${m.label}</span>
+            <div class="stat-graph-track">
+              <div class="stat-graph-fill" style="width: ${m.value}%; background: ${m.color}; box-shadow: 0 0 8px ${m.color};"></div>
+            </div>
+            <span class="stat-graph-val" style="color: ${m.color};">${m.value}</span>
+          </div>
+        `
+      )
+      .join('');
+    return `<div class="stat-graph-grid">${barsHtml}</div>`;
+  }
+
   private buildNodeInspectorHtml(save: SaveData): string {
     const charDef = getCharacterDef(this.viewingChar);
     const isCharUnlocked = save.unlockedChars.includes(this.viewingChar);
@@ -1046,6 +1066,7 @@ export class AppUI {
             </div>
           </div>
           <div class="upgrade-desc" style="margin: 2px 0;">${charDef.description}</div>
+          ${this.buildStatGraphHtml(save, 'top', tree.equippedVariants.top)}
           <div class="char-kit-tags">
             <span class="kit-chip">通常: ${priName}</span>
             <span class="kit-chip">[技1] ${s1.code}</span>
@@ -1099,6 +1120,7 @@ export class AppUI {
             </span>
           </div>
           <div class="tree-stat-line" style="color: #9af9ff;">${getDefaultSlotStatText(slot, lv)}</div>
+          ${this.buildStatGraphHtml(save, slot, 0)}
           <div class="upgrade-desc">${desc}</div>
           <div class="bulk-btn-row" style="margin-top: 4px;">
             <button
@@ -1240,6 +1262,7 @@ export class AppUI {
             </span>
           </div>
           ${unlocked ? `<div class="tree-stat-line" style="color: #fff3bf;">${vDef.levelStatText(vLv)}</div>` : ''}
+          ${this.buildStatGraphHtml(save, vDef.slot, vDef.variantNum)}
           <div class="upgrade-desc">${vDef.description}</div>
           ${
             !unlocked
@@ -1323,6 +1346,7 @@ export class AppUI {
           <span class="upgrade-lv" style="color: #ff9f1c;">LV ${lv} / ${uDef.maxLevel}</span>
         </div>
         <div class="tree-stat-line" style="color: #ffd8a8;">${uDef.statText(lv)}</div>
+        ${this.buildStatGraphHtml(save, uDef.slot, uDef.variantNum)}
         <div class="step-bonus-line" style="border-left-color: #ff9f1c; color: #ffd8a8;">
           ✨ ${uDef.vfxNote}
         </div>

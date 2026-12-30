@@ -1570,3 +1570,45 @@ body,
   font-size: 12px;
   margin-bottom: 2px;
 }
+
+/* === Weapon & Skill Approximate Stat Bar Graph === */
+.stat-graph-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 10px;
+  padding: 5px 7px;
+  margin: 3px 0;
+  background: rgba(4, 9, 22, 0.88);
+  border: 1px solid rgba(0, 240, 255, 0.22);
+}
+
+.stat-graph-row {
+  display: grid;
+  grid-template-columns: 56px 1fr 24px;
+  align-items: center;
+  gap: 5px;
+}
+
+.stat-graph-label {
+  font-size: 10px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.stat-graph-track {
+  height: 7px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.stat-graph-fill {
+  height: 100%;
+  transition: width 0.18s ease;
+}
+
+.stat-graph-val {
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  text-align: right;
+}

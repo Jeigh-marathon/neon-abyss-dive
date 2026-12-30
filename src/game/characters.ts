@@ -1150,6 +1150,162 @@ export function getVariantUpgradeLevels(
   return { vLv, p1, p2, total, vfxTier };
 }
 
+export interface StatGraphMetric {
+  label: string;
+  value: number; // 0..100 approximate visual score
+  color: string;
+}
+
+function clampScore(v: number): number {
+  return Math.max(8, Math.min(100, Math.round(v)));
+}
+
+// Approximate visual stat graph for Weapons (top) and Skills (mid/sup/bot), dynamically reflecting upgrade levels!
+export function getSlotStatGraph(
+  charId: CharacterId,
+  slot: SlotKey,
+  variantNum: 0 | 1 | 2,
+  tree: CharacterTreeState
+): StatGraphMetric[] {
+  const defLv = tree.defaultLevels[slot] ?? 0;
+  const br =
+    variantNum === 0
+      ? { vLv: 0, p1: 0, p2: 0, total: 0, vfxTier: 0 }
+      : getVariantUpgradeLevels(tree, slot, variantNum);
+
+  const pwrBonus = variantNum === 0 ? defLv * 0.75 : Math.max(0, br.vLv - 1) * 0.7 + br.p1 * 0.55 + br.p2 * 0.55;
+  const cdrBonus = variantNum === 0 ? defLv * 1.15 : br.p2 * 0.9;
+
+  if (slot === 'top') {
+    // Primary Weapon: Single-Hit Power / Fire Speed / Area & Reach / Stability
+    let basePower = 48;
+    let baseSpeed = 62;
+    let baseArea = 42;
+    let baseEase = 82;
+
+    if (charId === 'striker') {
+      if (variantNum === 1) {
+        // Charge Buster Laser: huge power & pierce area, slow charge, peaky
+        basePower = 82;
+        baseSpeed = 24;
+        baseArea = 76;
+        baseEase = 44;
+      } else if (variantNum === 2) {
+        // Homing Multi-Laser: lower per-shot, high speed & homing coverage & ease
+        basePower = 38;
+        baseSpeed = 74;
+        baseArea = 80;
+        baseEase = 90;
+      } else {
+        // Default Rapid Pulse
+        basePower = 46;
+        baseSpeed = 64;
+        baseArea = 44;
+        baseEase = 85;
+      }
+    } else if (charId === 'phantom') {
+      if (variantNum === 1) {
+        // Charge Iai Slash
+        basePower = 84;
+        baseSpeed = 28;
+        baseArea = 72;
+        baseEase = 42;
+      } else if (variantNum === 2) {
+        // Twinblade Lifesteal
+        basePower = 40;
+        baseSpeed = 84;
+        baseArea = 62;
+        baseEase = 88;
+      } else {
+        // Default Plasma Slash
+        basePower = 52;
+        baseSpeed = 66;
+        baseArea = 48;
+        baseEase = 80;
+      }
+    } else {
+      // TITAN
+      if (variantNum === 1) {
+        // Charge Siege Cannon
+        basePower = 86;
+        baseSpeed = 20;
+        baseArea = 84;
+        baseEase = 46;
+      } else if (variantNum === 2) {
+        // Vulcan Grenade Gatling
+        basePower = 36;
+        baseSpeed = 82;
+        baseArea = 74;
+        baseEase = 88;
+      } else {
+        // Default Heavy Buster
+        basePower = 58;
+        baseSpeed = 48;
+        baseArea = 66;
+        baseEase = 82;
+      }
+    }
+
+    const spdBoost =
+      variantNum === 0
+        ? defLv * 1.15
+        : variantNum === 1
+          ? br.p1 * 0.7 + br.p2 * 0.65
+          : br.p1 * 0.45 + br.p2 * 0.45;
+    const areaBoost = variantNum === 0 ? defLv * 0.45 : br.vfxTier * 6 + br.p2 * 0.35;
+
+    return [
+      { label: '単発威力', value: clampScore(basePower + pwrBonus * 0.65), color: '#ff4d4d' },
+      { label: '攻撃速度', value: clampScore(baseSpeed + spdBoost), color: '#00f0ff' },
+      { label: '範囲/制圧', value: clampScore(baseArea + areaBoost), color: '#ffe047' },
+      { label: '安定性', value: clampScore(baseEase + (variantNum === 2 ? br.p1 * 0.25 : 0)), color: '#39ff14' }
+    ];
+  }
+
+  if (slot === 'mid') {
+    // Skill 1 (Attack): Burst Power / Rotation (CT) / Area / Utility
+    const basePwr = variantNum === 1 ? 82 : variantNum === 2 ? 56 : 54;
+    const baseRot = variantNum === 1 ? 48 : variantNum === 2 ? 40 : 52;
+    const baseArea = variantNum === 1 ? 74 : variantNum === 2 ? 84 : 70;
+    const baseUtil = variantNum === 1 ? 38 : variantNum === 2 ? 88 : 68;
+
+    return [
+      { label: 'スキル威力', value: clampScore(basePwr + pwrBonus * 0.65), color: '#ff4d4d' },
+      { label: '回転率(CT)', value: clampScore(baseRot + cdrBonus), color: '#00f0ff' },
+      { label: '攻撃範囲', value: clampScore(baseArea + br.vfxTier * 5), color: '#ffe047' },
+      { label: '制圧/補助', value: clampScore(baseUtil + (variantNum === 2 ? br.p1 * 0.35 : 0)), color: '#39ff14' }
+    ];
+  }
+
+  if (slot === 'sup') {
+    // Skill 2 (Support): Firepower Buff / Rotation (CT) / Sustain & Shield / Stability
+    const baseAtk = variantNum === 1 ? 86 : variantNum === 2 ? 52 : charId === 'architect' ? 28 : 58;
+    const baseRot = variantNum === 1 ? 46 : variantNum === 2 ? 42 : 52;
+    const baseSus = variantNum === 1 ? 24 : variantNum === 2 ? 84 : charId === 'architect' ? 80 : 36;
+    const baseEase = variantNum === 1 ? 38 : variantNum === 2 ? 90 : 80;
+
+    return [
+      { label: '火力強化', value: clampScore(baseAtk + pwrBonus * 0.55), color: '#ff4d4d' },
+      { label: '回転率(CT)', value: clampScore(baseRot + cdrBonus), color: '#00f0ff' },
+      { label: '回復/耐久', value: clampScore(baseSus + (variantNum === 2 ? pwrBonus * 0.45 : defLv * 0.45)), color: '#39ff14' },
+      { label: '安定性', value: clampScore(baseEase), color: '#ffe047' }
+    ];
+  }
+
+  // Skill 3 (Evade / Parry / Guard): Counter Power / Rotation (CT) / Defense / Ease
+  const baseCnt = variantNum === 1 ? 84 : variantNum === 2 ? 44 : 48;
+  const baseRot = variantNum === 1 ? 50 : variantNum === 2 ? 38 : 54;
+  const baseDef = variantNum === 1 ? 46 : variantNum === 2 ? 88 : 68;
+  const baseEase = variantNum === 1 ? 34 : variantNum === 2 ? 92 : 76;
+
+  return [
+    { label: '反撃火力', value: clampScore(baseCnt + pwrBonus * 0.6), color: '#ff4d4d' },
+    { label: '回転率(CT)', value: clampScore(baseRot + cdrBonus), color: '#00f0ff' },
+    { label: '防御/生存', value: clampScore(baseDef + (variantNum === 2 ? br.p1 * 0.35 : defLv * 0.4)), color: '#39ff14' },
+    { label: '扱いやすさ', value: clampScore(baseEase), color: '#ffe047' }
+  ];
+}
+
 export function getEquippedPrimaryName(charDef: CharacterDef, tree: CharacterTreeState): string {
   const eq = tree.equippedVariants.top;
   if (eq === 1) return getVariantDef(charDef, 'top_v1').name;
