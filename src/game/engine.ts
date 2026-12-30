@@ -367,6 +367,23 @@ export class GameEngine {
     this.emitHud();
   }
 
+  public openPauseMenu(): void {
+    if (this.mode !== 'playing') return;
+    this.mode = 'paused';
+    this.emitHud();
+  }
+
+  public resumeFromPause(): void {
+    if (this.mode !== 'paused') return;
+    this.mode = 'playing';
+    this.emitHud();
+  }
+
+  public retreatRun(): void {
+    if (this.mode !== 'paused' && this.mode !== 'playing') return;
+    this.handleGameOver(true);
+  }
+
   private getGearBonuses(): AggregatedGearBonuses {
     return aggregateEquippedGear(this.save.gearInventory, this.save.equippedGear);
   }
@@ -4006,16 +4023,20 @@ export class GameEngine {
     this.emitHud();
   }
 
-  private handleGameOver(): void {
+  private handleGameOver(retreated = false): void {
     this.mode = 'gameover';
-    audio.gameOver();
-    this.spawnBurst(this.playerX, this.playerY, '#00f0ff', 26);
-    this.spawnBurst(this.playerX, this.playerY, '#ff2a85', 20);
+    if (retreated) {
+      audio.upgradeBuy();
+    } else {
+      audio.gameOver();
+      this.spawnBurst(this.playerX, this.playerY, '#00f0ff', 26);
+      this.spawnBurst(this.playerX, this.playerY, '#ff2a85', 20);
+    }
 
     const finalDepth = Math.floor(this.depth);
     const depthBits = Math.floor(finalDepth * 0.25);
     const totalEarned = Math.max(
-      5,
+      retreated ? 0 : 5,
       Math.floor((depthBits + this.runBits) * this.calcMiningMultiplier())
     );
     const isNewBest = finalDepth > this.save.bestDepth;
@@ -4036,7 +4057,8 @@ export class GameEngine {
       bitsEarned: totalEarned,
       coresEarned: this.runCores,
       isNewBest,
-      level: this.level
+      level: this.level,
+      retreated
     };
     this.emitHud();
   }
@@ -4765,7 +4787,24 @@ export class GameEngine {
       protocolStacks: { ...this.protocolStacks },
       pendingChoices: this.pendingChoices,
       pendingRoutes: ROUTE_CHOICES,
-      lastRun: this.lastRun
+      lastRun: this.lastRun,
+      liveStats:
+        this.mode === 'paused'
+          ? (() => {
+              const crit = this.calcCritStats();
+              return {
+                attackDamage: Math.round(this.calcAttackDamage()),
+                fireInterval: this.calcFireInterval(),
+                critChance: crit.chance,
+                critMult: crit.mult,
+                skillPowerMult: this.calcSkillPowerMultiplier(),
+                damageReduction: this.calcDamageReduction(false),
+                miningMult: this.calcMiningMultiplier(),
+                kills: this.runKills,
+                bossKills: this.runBossKills
+              };
+            })()
+          : undefined
     };
     this.onHudUpdate(snapshot, this.save);
   }

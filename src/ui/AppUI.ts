@@ -134,6 +134,16 @@ export class AppUI {
       return;
     }
 
+    if (hud.mode === 'paused') {
+      const key = `paused_${hud.depth}_${hud.hp}_${save.soundEnabled}`;
+      if (modeChanged || this.renderedKey !== key) {
+        this.renderedMode = 'paused';
+        this.renderedKey = key;
+        this.renderPauseMenu(hud, save);
+      }
+      return;
+    }
+
     if (hud.mode === 'title') {
       const key = `title_${save.bits}_${save.cores}_${save.bestDepth}_${save.totalRuns}_${save.soundEnabled}_${save.selectedChar}_${JSON.stringify(save.charTrees[save.selectedChar])}`;
       if (modeChanged || this.renderedKey !== key) {
@@ -1587,18 +1597,149 @@ export class AppUI {
     });
   }
 
-  private renderGameOver(hud: HudSnapshot, save: SaveData): void {
-    const run = hud.lastRun;
-    if (!run) return;
+  private renderPauseMenu(hud: HudSnapshot, save: SaveData): void {
+    const charDef = getCharacterDef(hud.characterId);
+    const tree = save.charTrees[hud.characterId];
+    const priName = getEquippedPrimaryName(charDef, tree);
+    const s1 = getActiveSkill1Info(charDef, tree);
+    const s2 = getActiveSkill2Info(charDef, tree);
+    const s3 = getActiveSkill3Info(charDef, tree);
+    const ls = hud.liveStats;
+
+    const rarityOrder: Record<ProtocolRarity, number> = {
+      boss: 5,
+      rare: 4,
+      exclusive: 3,
+      uncommon: 2,
+      common: 1
+    };
+    const activeProtocols = PROTOCOL_DEFS.filter((p) => (hud.protocolStacks[p.id] ?? 0) > 0).sort(
+      (a, b) => rarityOrder[b.rarity] - rarityOrder[a.rarity]
+    );
+
+    const protocolsHtml =
+      activeProtocols.length === 0
+        ? `<div style="font-size: 11px; color: var(--text-dim); padding: 6px 0;">まだこのランで獲得したバフはありません</div>`
+        : activeProtocols
+            .map((p) => {
+              const cnt = hud.protocolStacks[p.id] ?? 0;
+              const st = this.getRarityStyle(p.rarity);
+              return `
+                <div class="pause-buff-row" style="border-left-color: ${st.border};">
+                  <div class="pause-buff-head">
+                    <span style="color: ${st.border}; font-weight: bold;">${p.name}</span>
+                    <span class="pixel-num" style="font-size: 9px; color: ${st.tagColor};">x${cnt}</span>
+                  </div>
+                  <div style="font-size: 11px; color: var(--text-dim);">${p.description}</div>
+                </div>
+              `;
+            })
+            .join('');
+
+    const equippedGearRows = GEAR_SLOTS.map((slot) => {
+      const uid = save.equippedGear[slot];
+      const item = uid ? save.gearInventory.find((g) => g.uid === uid) : null;
+      if (!item) return '';
+      const st = GEAR_RARITY_STYLES[item.rarity];
+      const trait = item.accessoryTrait ? ` / ${formatAccessoryTrait(item.accessoryTrait)}` : '';
+      const cursed = item.cursedEffectId ? ` / ${CURSED_EFFECTS[item.cursedEffectId].title}` : '';
+      return `
+        <div class="pause-gear-chip" style="border-color: ${st.color}; color: ${st.color};">
+          [${GEAR_SLOT_LABELS[slot].ja}] ${item.name} (${formatGearStatsSummary(item).join(', ')}${trait}${cursed})
+        </div>
+      `;
+    })
+      .filter(Boolean)
+      .join('');
 
     this.root.innerHTML = `
       <div class="overlay-backdrop">
-        <div class="modal-panel danger">
-          <div class="pixel-num" style="color: var(--danger); font-size: 18px; text-align: center;">
-            SIGNAL LOST
+        <div class="modal-panel wide-modal">
+          <div class="upgrade-header">
+            <div>
+              <div class="pixel-num" style="color: var(--cyan); font-size: 13px;">PAUSED // TACTICAL MENU</div>
+              <div style="font-size: 11px; color: var(--text-dim);">
+                ${charDef.name} ・ 深度 ${hud.depth}m ・ LV ${hud.level} ・ 撃破 ${ls?.kills ?? 0}体
+              </div>
+            </div>
+            <div class="bit-badge">◆+${hud.runBits}${hud.runCores > 0 ? ` ★+${hud.runCores}` : ''}</div>
+          </div>
+
+          <div class="pause-section">
+            <div class="pause-sec-title">CURRENT STATUS // 現在ステータス</div>
+            <div class="pause-stat-grid">
+              <div class="pause-stat-cell"><span>HP / 盾</span><strong>${hud.hp}/${hud.maxHp}${hud.shield > 0 ? ` (+${hud.shield})` : ''}</strong></div>
+              <div class="pause-stat-cell"><span>実効ATK</span><strong>${ls ? ls.attackDamage : '-'}</strong></div>
+              <div class="pause-stat-cell"><span>攻撃間隔</span><strong>${ls ? `${ls.fireInterval.toFixed(2)}s (${(1 / Math.max(0.05, ls.fireInterval)).toFixed(1)}/s)` : '-'}</strong></div>
+              <div class="pause-stat-cell"><span>会心率 / 倍率</span><strong>${ls ? `${Math.round(ls.critChance * 100)}% / x${ls.critMult.toFixed(2)}` : '-'}</strong></div>
+              <div class="pause-stat-cell"><span>スキル威力</span><strong>${ls ? `x${ls.skillPowerMult.toFixed(2)}` : '-'}</strong></div>
+              <div class="pause-stat-cell"><span>被ダメ軽減</span><strong>${ls ? `${Math.round(ls.damageReduction * 100)}%` : '-'}</strong></div>
+              <div class="pause-stat-cell"><span>CREDIT倍率</span><strong>${ls ? `x${ls.miningMult.toFixed(2)}` : '-'}</strong></div>
+              <div class="pause-stat-cell"><span>装備ドロップ</span><strong>${hud.runGearDrops}個</strong></div>
+            </div>
+          </div>
+
+          <div class="pause-section">
+            <div class="pause-sec-title">SKILL SET & GEAR // スキルセット・装備</div>
+            <div class="pause-skill-grid">
+              <div class="pause-skill-cell"><span>通常攻撃</span><strong>${priName}</strong></div>
+              <div class="pause-skill-cell"><span>スキル1 (CT ${hud.skill1MaxCd.toFixed(1)}s)</span><strong>${s1.name}</strong></div>
+              <div class="pause-skill-cell"><span>スキル2 (CT ${hud.skill2MaxCd.toFixed(1)}s)</span><strong>${s2.name}</strong></div>
+              <div class="pause-skill-cell"><span>スキル3 (CT ${hud.skill3MaxCd.toFixed(1)}s)</span><strong>${s3.name}</strong></div>
+            </div>
+            ${
+              equippedGearRows
+                ? `<div class="pause-gear-list">${equippedGearRows}</div>`
+                : `<div style="font-size: 11px; color: var(--text-dim); margin-top: 4px;">装着中の装備なし</div>`
+            }
+          </div>
+
+          <div class="pause-section">
+            <div class="pause-sec-title">ACTIVE BUFFS // 獲得中バフ詳細 (${activeProtocols.length}種)</div>
+            <div class="pause-buff-list">${protocolsHtml}</div>
+          </div>
+
+          <div class="btn-row" style="margin-top: 10px;">
+            <button class="cyber-btn primary" id="btn-pause-resume">▶ 戦闘に戻る</button>
+            <button class="cyber-btn ghost" id="btn-pause-sound">SFX: ${save.soundEnabled ? 'ON' : 'OFF'}</button>
+            <button class="cyber-btn" id="btn-pause-retreat" style="border-color: var(--danger); color: var(--danger);">⟲ 途中帰還する</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.root.querySelector('#btn-pause-resume')?.addEventListener('click', () => {
+      this.engine.resumeFromPause();
+    });
+    this.root.querySelector('#btn-pause-sound')?.addEventListener('click', () => {
+      this.engine.toggleSound();
+    });
+    this.root.querySelector('#btn-pause-retreat')?.addEventListener('click', () => {
+      if (window.confirm('ステージから途中帰還しますか？（ここまで獲得したCREDIT・特殊アイテム・装備は持ち帰れます）')) {
+        this.engine.retreatRun();
+      }
+    });
+  }
+
+  private renderGameOver(hud: HudSnapshot, save: SaveData): void {
+    const run = hud.lastRun;
+    if (!run) return;
+    const isRetreat = Boolean(run.retreated);
+
+    this.root.innerHTML = `
+      <div class="overlay-backdrop">
+        <div class="modal-panel ${isRetreat ? '' : 'danger'}">
+          <div class="pixel-num" style="color: ${isRetreat ? 'var(--cyan)' : 'var(--danger)'}; font-size: 18px; text-align: center;">
+            ${isRetreat ? 'SAFE RETREAT' : 'SIGNAL LOST'}
           </div>
           <div style="text-align: center; font-size: 13px; color: var(--text-dim); margin: 4px 0 14px;">
-            ${run.isNewBest ? '★ NEW RECORD DEPTH REACHED! ★' : '強敵に敗北…！スキルツリーと共通強化でパワーアップしよう。'}
+            ${
+              run.isNewBest
+                ? '★ NEW RECORD DEPTH REACHED! ★'
+                : isRetreat
+                  ? '安全に途中帰還しました。獲得した報酬で強化してさらに深層を目指そう！'
+                  : '強敵に敗北…！スキルツリーと共通強化でパワーアップしよう。'
+            }
           </div>
           <div class="stats-strip">
             <div class="stat-card">
@@ -1690,7 +1831,7 @@ export class AppUI {
       </div>
 
       <div class="hud-bottom">
-        <div class="run-buffs" id="hud-buffs"></div>
+        <div class="run-buffs interactive" id="hud-buffs" title="タップしてバフ詳細・ステータスを確認"></div>
         <div class="action-stack interactive">
           <div class="action-subbar">
             <button class="sub-action-btn levelup-ready" id="btn-levelup-open" style="display: none;">
@@ -1772,7 +1913,8 @@ export class AppUI {
       this.engine.triggerSkill3();
     });
     this.soundBtn.addEventListener('click', () => this.engine.toggleSound());
-    this.root.querySelector('#hud-retreat-btn')?.addEventListener('click', () => this.engine.openTitle());
+    this.root.querySelector('#hud-retreat-btn')?.addEventListener('click', () => this.engine.openPauseMenu());
+    this.buffsWrap.addEventListener('click', () => this.engine.openPauseMenu());
   }
 
   private patchPlayingHud(hud: HudSnapshot, save: SaveData): void {
@@ -1853,13 +1995,35 @@ export class AppUI {
       if (hud.skill2Active > 0) {
         chips.push(`<span class="buff-chip" style="border-color: var(--lime); color: var(--lime);">BUFF ${hud.skill2Active.toFixed(1)}s</span>`);
       }
+
+      // Compact rarity count badges during combat (full details viewable in MENU!)
+      const counts: Record<ProtocolRarity, number> = {
+        common: 0,
+        uncommon: 0,
+        exclusive: 0,
+        rare: 0,
+        boss: 0
+      };
       for (const def of PROTOCOL_DEFS) {
         const st = hud.protocolStacks[def.id] ?? 0;
-        if (st > 0) {
-          const col = this.getRarityStyle(def.rarity).border;
-          chips.push(`<span class="buff-chip" style="border-color: ${col}; color: ${col};">${def.shortName} x${st}</span>`);
+        if (st > 0) counts[def.rarity] += st;
+      }
+      const rarityMeta: Array<{ key: ProtocolRarity; label: string }> = [
+        { key: 'common', label: 'C' },
+        { key: 'uncommon', label: 'U' },
+        { key: 'exclusive', label: 'EX' },
+        { key: 'rare', label: 'R' },
+        { key: 'boss', label: 'BOSS' }
+      ];
+      for (const rm of rarityMeta) {
+        if (counts[rm.key] > 0) {
+          const col = this.getRarityStyle(rm.key).border;
+          chips.push(
+            `<span class="buff-chip rarity-count" style="border-color: ${col}; color: ${col};">${rm.label}:${counts[rm.key]}</span>`
+          );
         }
       }
+
       const html = chips.join('');
       if (this.buffsWrap.innerHTML !== html) {
         this.buffsWrap.innerHTML = html;

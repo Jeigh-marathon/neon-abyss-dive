@@ -1,6 +1,7 @@
 export type GameMode =
   | 'title'
   | 'playing'
+  | 'paused'
   | 'levelup'
   | 'boss_reward'
   | 'route'
@@ -437,6 +438,19 @@ export interface RunStats {
   coresEarned: number;
   isNewBest: boolean;
   level: number;
+  retreated?: boolean;
+}
+
+export interface LiveCombatStats {
+  attackDamage: number;
+  fireInterval: number;
+  critChance: number;
+  critMult: number;
+  skillPowerMult: number;
+  damageReduction: number;
+  miningMult: number;
+  kills: number;
+  bossKills: number;
 }
 
 export interface HudSnapshot {
@@ -478,4 +492,5 @@ export interface HudSnapshot {
   pendingChoices: ProtocolDef[];
   pendingRoutes: RouteChoiceDef[];
   lastRun: RunStats | null;
+  liveStats?: LiveCombatStats;
 }
