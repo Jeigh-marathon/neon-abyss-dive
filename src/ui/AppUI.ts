@@ -1,9 +1,12 @@
 import {
+  ACCESSORY_TRAITS,
   CURSED_EFFECTS,
   GEAR_RARITY_STYLES,
   GEAR_SLOTS,
   GEAR_SLOT_LABELS,
+  NORMAL_GEAR_SLOTS,
   aggregateEquippedGear,
+  formatAccessoryTrait,
   formatGearStatsSummary
 } from '../game/accessories';
 import {
@@ -37,6 +40,7 @@ import { PROTOCOL_DEFS, UPGRADE_DEFS, calcUpgradeBulk, getUpgradeCost } from '..
 import type { GameEngine } from '../game/engine';
 import { getCharacterSprites, getSpriteDataUrl } from '../game/sprites';
 import type {
+  AccessoryTraitId,
   CharacterId,
   CreditNodeId,
   EventDropMode,
@@ -406,41 +410,49 @@ export class AppUI {
     }
 
     const bonuses = aggregateEquippedGear(save.gearInventory, save.equippedGear);
-    const equippedSlotsHtml = GEAR_SLOTS.map((slot) => {
+
+    const renderSlotCard = (slot: GearSlot, isSeparateCursed = false): string => {
       const uid = save.equippedGear[slot];
       const item = uid ? save.gearInventory.find((g) => g.uid === uid) : null;
       const slotInfo = GEAR_SLOT_LABELS[slot];
       if (!item) {
         return `
-          <div class="gear-slot-card empty">
+          <div class="gear-slot-card empty ${isSeparateCursed ? 'cursed-slot-empty' : ''}">
             <div class="gear-slot-head">
-              <span class="gear-slot-tag">${slotInfo.ja} [${slotInfo.code}]</span>
+              <span class="gear-slot-tag" style="${isSeparateCursed ? 'color: #ff1744;' : ''}">
+                ${isSeparateCursed ? '★ 別枠: ' : ''}${slotInfo.ja} [${slotInfo.code}]
+              </span>
               <span style="font-size: 10px; color: var(--text-dim);">EMPTY</span>
             </div>
-            <div style="font-size: 11px; color: var(--text-dim); padding: 6px 0;">未装着</div>
+            <div style="font-size: 11px; color: var(--text-dim); padding: 6px 0;">
+              ${isSeparateCursed ? 'カースド装備専用（通常5枠と併用可能）' : '未装着'}
+            </div>
           </div>
         `;
       }
       const st = GEAR_RARITY_STYLES[item.rarity];
       const statLines = formatGearStatsSummary(item);
+      const accTraitText = item.accessoryTrait ? formatAccessoryTrait(item.accessoryTrait) : '';
       const cursed = item.cursedEffectId ? CURSED_EFFECTS[item.cursedEffectId] : null;
       return `
         <div class="gear-slot-card ${item.rarity === 'cursed' ? 'is-cursed' : ''}" style="border-color: ${st.color}; background: ${st.bg}; box-shadow: 0 0 12px ${st.glow};">
           <div class="gear-slot-head">
-            <span class="gear-slot-tag">${slotInfo.ja}</span>
+            <span class="gear-slot-tag" style="${isSeparateCursed ? 'color: #ff5c77;' : ''}">
+              ${isSeparateCursed ? '★別枠: ' : ''}${slotInfo.ja}
+            </span>
             <span class="gear-rarity-pill" style="color: ${st.color}; border-color: ${st.color};">${st.jaLabel}</span>
           </div>
           <div class="gear-item-name" style="color: ${st.color};">${item.name}</div>
           <div class="gear-stat-list">${statLines.map((l) => `<span>${l}</span>`).join('')}</div>
-          ${
-            cursed
-              ? `<div class="gear-cursed-mini">${cursed.title}</div>`
-              : ''
-          }
+          ${accTraitText ? `<div class="gear-acc-trait-box">✦ ${accTraitText}</div>` : ''}
+          ${cursed ? `<div class="gear-cursed-mini">${cursed.title}</div>` : ''}
           <button class="gear-mini-btn" data-gear-unequip="${slot}">外す</button>
         </div>
       `;
-    }).join('');
+    };
+
+    const equippedNormalSlotsHtml = NORMAL_GEAR_SLOTS.map((slot) => renderSlotCard(slot, false)).join('');
+    const equippedCursedSlotHtml = renderSlotCard('cursed', true);
 
     const totalParts: string[] = [];
     if (bonuses.atkPct > 0) totalParts.push(`ATK +${bonuses.atkPct.toFixed(1)}%`);
@@ -450,6 +462,15 @@ export class AppUI {
     if (bonuses.defPct > 0) totalParts.push(`軽減 +${bonuses.defPct.toFixed(1)}%`);
     if (bonuses.sklPct > 0) totalParts.push(`スキル +${bonuses.sklPct.toFixed(1)}%`);
     if (bonuses.bitPct > 0) totalParts.push(`CREDIT +${bonuses.bitPct.toFixed(1)}%`);
+
+    const activeAccTraitsHtml = (Object.keys(bonuses.accessoryTraits) as AccessoryTraitId[])
+      .map((tid) => {
+        const val = bonuses.accessoryTraits[tid] ?? 0;
+        if (val <= 0) return '';
+        const def = ACCESSORY_TRAITS[tid];
+        return `<div class="gear-acc-trait-box">✦ アクセ特殊効果 [${def.name}]: ${def.formatText(val)}</div>`;
+      })
+      .join('');
 
     const cursedWarningsHtml = [...bonuses.cursedEffects]
       .map((cid) => {
@@ -485,6 +506,7 @@ export class AppUI {
               const st = GEAR_RARITY_STYLES[item.rarity];
               const isEq = save.equippedGear[item.slot] === item.uid;
               const statLines = formatGearStatsSummary(item);
+              const accTraitText = item.accessoryTrait ? formatAccessoryTrait(item.accessoryTrait) : '';
               const cursed = item.cursedEffectId ? CURSED_EFFECTS[item.cursedEffectId] : null;
               return `
                 <div class="gear-inv-card ${item.rarity === 'cursed' ? 'is-cursed' : ''} ${isEq ? 'is-equipped' : ''}" style="border-color: ${st.color}; background: ${st.bg}; box-shadow: 0 0 10px ${st.glow};">
@@ -495,6 +517,7 @@ export class AppUI {
                     </div>
                     <div class="gear-item-name" style="color: ${st.color}; margin-top: 3px;">${item.name}</div>
                     <div class="gear-stat-list">${statLines.map((l) => `<span>${l}</span>`).join('')}</div>
+                    ${accTraitText ? `<div class="gear-acc-trait-box" style="margin-top: 4px;">✦ ランダム効果: ${accTraitText}</div>` : ''}
                     ${
                       cursed
                         ? `<div class="gear-cursed-detail">
@@ -530,12 +553,14 @@ export class AppUI {
             <div class="bit-badge">◆ ${save.bits}</div>
           </div>
 
-          <div class="gear-slots-grid">${equippedSlotsHtml}</div>
+          <div class="gear-slots-grid">${equippedNormalSlotsHtml}</div>
+          <div class="gear-cursed-slot-row">${equippedCursedSlotHtml}</div>
 
           <div class="gear-summary-box">
             <div style="font-size: 11px; color: var(--cyan); font-weight: bold;">
               合計装備ボーナス: ${totalParts.length > 0 ? totalParts.join(' / ') : 'なし（装備を装着すると微量%上昇）'}
             </div>
+            ${activeAccTraitsHtml}
             ${cursedWarningsHtml}
           </div>
 
@@ -606,9 +631,16 @@ export class AppUI {
       this.engine.testRollGear();
     });
     this.root.querySelector('#btn-test-gear-all')?.addEventListener('click', () => {
-      const rarities: GearRarity[] = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'cursed'];
-      for (const r of rarities) {
-        this.engine.testRollGear(r);
+      const samples: Array<{ r: GearRarity; s?: GearSlot }> = [
+        { r: 'common', s: 'head' },
+        { r: 'uncommon', s: 'body' },
+        { r: 'rare', s: 'accessory' },
+        { r: 'epic', s: 'arms' },
+        { r: 'legendary', s: 'accessory' },
+        { r: 'cursed', s: 'cursed' }
+      ];
+      for (const sm of samples) {
+        this.engine.testRollGear(sm.r, sm.s);
       }
     });
 

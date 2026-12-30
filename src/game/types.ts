@@ -168,7 +168,7 @@ export type UpgradeId =
   | 'mining'
   | 'phase';
 
-export type GearSlot = 'head' | 'body' | 'arms' | 'legs' | 'accessory';
+export type GearSlot = 'head' | 'body' | 'arms' | 'legs' | 'accessory' | 'cursed';
 
 export type GearRarity =
   | 'common'
@@ -193,6 +193,21 @@ export type CursedEffectId =
   | 'overload_hex'
   | 'abyss_greed';
 
+export type AccessoryTraitId =
+  | 'acc_chain'
+  | 'acc_vamp'
+  | 'acc_shield_start'
+  | 'acc_boss_slayer'
+  | 'acc_crit_dmg'
+  | 'acc_missile'
+  | 'acc_core_luck'
+  | 'acc_thorns';
+
+export interface AccessoryTraitInstance {
+  id: AccessoryTraitId;
+  value: number; // Rolled percentage value
+}
+
 export type EventDropMode = 'none' | 'special_event' | 'cursed_event';
 
 export interface GearItem {
@@ -201,6 +216,7 @@ export interface GearItem {
   rarity: GearRarity;
   name: string;
   stats: Partial<Record<GearStatKey, number>>; // Percentage points e.g. 1.2 => +1.2%
+  accessoryTrait?: AccessoryTraitInstance;
   cursedEffectId?: CursedEffectId;
 }
 

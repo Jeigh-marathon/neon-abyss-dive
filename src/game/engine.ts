@@ -412,9 +412,9 @@ export class GameEngine {
     this.emitHud();
   }
 
-  public testRollGear(forcedRarity?: GearRarity): GearItem {
+  public testRollGear(forcedRarity?: GearRarity, forcedSlot?: GearSlot): GearItem {
     const item = forcedRarity
-      ? generateGearItem(forcedRarity)
+      ? generateGearItem(forcedRarity, forcedSlot)
       : rollMilestoneGearDrop(this.save.activeEventMode);
     this.save.gearInventory.unshift(item);
     persistSaveData(this.save);
@@ -1770,6 +1770,9 @@ export class GameEngine {
 
     const gear = this.getGearBonuses();
     chance += gear.critPct / 100;
+    if (gear.accessoryTraits.acc_crit_dmg) {
+      mult += gear.accessoryTraits.acc_crit_dmg / 100;
+    }
     if (gear.cursedEffects.has('blood_pact')) {
       mult += 0.65; // Cursed bonus: +65% crit damage
     }
@@ -2303,6 +2306,11 @@ export class GameEngine {
   private spawnEncounterWave(): void {
     const d = this.depth;
     const waveSize = d < 180 ? 2 : d < 650 ? 3 : 3 + (Math.random() < 0.45 ? 1 : 0);
+
+    const accShieldPct = this.getGearBonuses().accessoryTraits.acc_shield_start ?? 0;
+    if (accShieldPct > 0) {
+      this.grantHealingOrShield(Math.max(2, Math.round(this.maxHp * (accShieldPct / 100))), true);
+    }
 
     const minFront = Math.max(this.homePlayerX + 135, this.width * 0.44);
     const maxBack = Math.max(minFront + 120, this.width - 58);
@@ -2861,6 +2869,18 @@ export class GameEngine {
     const { chance: critChance, mult: critMult } = this.calcCritStats();
     const isCrit = Math.random() < critChance;
     const baseAttack = this.calcAttackDamage() * (isCrit ? critMult : 1);
+
+    // Random Accessory trait: auto homing plasma missile chance on weapon fire
+    const accMissilePct = this.getGearBonuses().accessoryTraits.acc_missile ?? 0;
+    if (accMissilePct > 0 && Math.random() < accMissilePct / 100) {
+      this.spawnHomingMissile(
+        this.playerX + 12,
+        this.playerY - 18,
+        Math.round(this.calcAttackDamage() * 1.75),
+        '#00f0ff',
+        1
+      );
+    }
 
     // Striker Berserk Overclock p2: linked homing plasma orbs on weapon fire!
     if (
@@ -3638,6 +3658,11 @@ export class GameEngine {
 
     if (p.chainCount > 0) {
       this.triggerChainLightning(target, Math.round(dmg * 0.78), p.chainCount);
+    } else {
+      const accChainPct = this.getGearBonuses().accessoryTraits.acc_chain ?? 0;
+      if (accChainPct > 0 && Math.random() < accChainPct / 100) {
+        this.triggerChainLightning(target, Math.round(dmg * 0.65), 1);
+      }
     }
 
     const atg = this.getStack('atg_missile');
@@ -3689,7 +3714,8 @@ export class GameEngine {
 
     let damage = rawDamage;
     if (enemy.isBoss || enemy.isElite) {
-      damage = Math.round(damage * (1 + this.getStack('boss_shatter_spine') * 0.45));
+      const accSlayer = (this.getGearBonuses().accessoryTraits.acc_boss_slayer ?? 0) / 100;
+      damage = Math.round(damage * (1 + this.getStack('boss_shatter_spine') * 0.45 + accSlayer));
     }
 
     enemy.hp -= damage;
@@ -3722,6 +3748,12 @@ export class GameEngine {
       }
 
       const gear = this.getGearBonuses();
+      if (gear.accessoryTraits.acc_vamp) {
+        this.grantHealingOrShield(
+          Math.max(1, Math.round(this.maxHp * (gear.accessoryTraits.acc_vamp / 100))),
+          false
+        );
+      }
       if (gear.cursedEffects.has('blood_pact')) {
         this.grantHealingOrShield(Math.max(2, Math.round(this.maxHp * 0.03)), false, true);
       }
@@ -3754,7 +3786,9 @@ export class GameEngine {
         const heal = Math.max(8, Math.round(this.maxHp * 0.08));
         this.grantHealingOrShield(heal, false);
         const greedMult = this.getGearBonuses().cursedEffects.has('abyss_greed') ? 2.0 : 1.0;
-        const coreChance = 0.08 * (1 + this.getStack('boss_abyss_miner') * 1.5) * greedMult;
+        const accLuckMult = 1 + (this.getGearBonuses().accessoryTraits.acc_core_luck ?? 0) / 100;
+        const coreChance =
+          0.08 * (1 + this.getStack('boss_abyss_miner') * 1.5) * greedMult * accLuckMult;
         if (Math.random() < coreChance) {
           this.awardAbyssCores(2);
           this.addFloatingText(enemy.x, enemy.y - 34, '★ +2 SPECIAL!!', '#ffd43b', 1.3);
@@ -3832,6 +3866,24 @@ export class GameEngine {
       1,
       Math.round(rawDamage * cursedTakenMult * (1 - this.calcDamageReduction(fromEliteOrBoss)))
     );
+
+    // Random Accessory trait: thorns electric counter on hit!
+    const accThornsPct = gear.accessoryTraits.acc_thorns ?? 0;
+    if (accThornsPct > 0) {
+      const targetEnemy = attacker ?? this.enemies[0];
+      if (targetEnemy) {
+        const thornsDmg = Math.max(4, Math.round(this.calcAttackDamage() * (accThornsPct / 100)));
+        this.arcs.push({
+          x1: this.playerX,
+          y1: this.playerY - 8,
+          x2: targetEnemy.x,
+          y2: targetEnemy.y,
+          color: '#00f0ff',
+          life: 0.18
+        });
+        this.damageEnemy(targetEnemy, thornsDmg, false, '#00f0ff');
+      }
+    }
 
     if (this.activeChar === 'architect' && this.guardTimer > 0) {
       const exGuard = this.getStack('ex_titan_guard');

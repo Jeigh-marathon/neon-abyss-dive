@@ -134,7 +134,8 @@ const DEFAULT_EQUIPPED_GEAR: Record<GearSlot, string | null> = {
   body: null,
   arms: null,
   legs: null,
-  accessory: null
+  accessory: null,
+  cursed: null
 };
 
 export function createDefaultSave(): SaveData {
@@ -182,10 +183,12 @@ export function loadSaveData(): SaveData {
     const rawTrees = (parsed.charTrees ?? {}) as Partial<Record<CharacterId, RawTreeData>>;
 
     const gearInventory: GearItem[] = Array.isArray(parsed.gearInventory)
-      ? parsed.gearInventory.filter(
-          (g): g is GearItem =>
-            Boolean(g && typeof g.uid === 'string' && GEAR_SLOTS.includes(g.slot) && g.stats)
-        )
+      ? parsed.gearInventory
+          .filter(
+            (g): g is GearItem =>
+              Boolean(g && typeof g.uid === 'string' && GEAR_SLOTS.includes(g.slot) && g.stats)
+          )
+          .map((g) => (g.rarity === 'cursed' ? { ...g, slot: 'cursed' as GearSlot } : g))
       : [];
 
     const equippedGear: Record<GearSlot, string | null> = { ...DEFAULT_EQUIPPED_GEAR };

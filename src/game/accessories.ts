@@ -1,4 +1,6 @@
 import type {
+  AccessoryTraitId,
+  AccessoryTraitInstance,
   CursedEffectId,
   EventDropMode,
   GearItem,
@@ -7,14 +9,16 @@ import type {
   GearStatKey
 } from './types';
 
-export const GEAR_SLOTS: GearSlot[] = ['head', 'body', 'arms', 'legs', 'accessory'];
+export const NORMAL_GEAR_SLOTS: GearSlot[] = ['head', 'body', 'arms', 'legs', 'accessory'];
+export const GEAR_SLOTS: GearSlot[] = ['head', 'body', 'arms', 'legs', 'accessory', 'cursed'];
 
 export const GEAR_SLOT_LABELS: Record<GearSlot, { ja: string; code: string }> = {
   head: { ja: '頭', code: 'HEAD' },
   body: { ja: '身体', code: 'BODY' },
   arms: { ja: '腕', code: 'ARMS' },
   legs: { ja: '足', code: 'LEGS' },
-  accessory: { ja: 'アクセサリー', code: 'ACC' }
+  accessory: { ja: 'アクセサリー', code: 'ACC' },
+  cursed: { ja: 'カースド専用枠', code: 'CURSED' }
 };
 
 export interface GearRarityStyle {
@@ -136,12 +140,89 @@ export const CURSED_EFFECTS: Record<CursedEffectId, CursedEffectDef> = {
   }
 };
 
+export interface AccessoryTraitDef {
+  id: AccessoryTraitId;
+  name: string;
+  minBase: number;
+  maxBase: number;
+  formatText: (val: number) => string;
+}
+
+export const ACCESSORY_TRAITS: Record<AccessoryTraitId, AccessoryTraitDef> = {
+  acc_chain: {
+    id: 'acc_chain',
+    name: '放電回路',
+    minBase: 4,
+    maxBase: 8,
+    formatText: (v) => `通常攻撃命中時 ${v.toFixed(1)}% の確率で電撃連鎖が発生`
+  },
+  acc_vamp: {
+    id: 'acc_vamp',
+    name: '生体吸収',
+    minBase: 0.6,
+    maxBase: 1.4,
+    formatText: (v) => `敵撃破時、最大HPの ${v.toFixed(1)}% を回復`
+  },
+  acc_shield_start: {
+    id: 'acc_shield_start',
+    name: '開幕障壁',
+    minBase: 3.0,
+    maxBase: 6.5,
+    formatText: (v) => `ウェーブ開始時に最大HPの ${v.toFixed(1)}% のシールド獲得`
+  },
+  acc_boss_slayer: {
+    id: 'acc_boss_slayer',
+    name: '強敵特攻',
+    minBase: 3.5,
+    maxBase: 7.5,
+    formatText: (v) => `エリート・ボスへの与ダメージ +${v.toFixed(1)}%`
+  },
+  acc_crit_dmg: {
+    id: 'acc_crit_dmg',
+    name: '急所解析',
+    minBase: 5.0,
+    maxBase: 11.0,
+    formatText: (v) => `クリティカル時のダメージ倍率 +${v.toFixed(1)}%`
+  },
+  acc_missile: {
+    id: 'acc_missile',
+    name: '自動迎撃弾',
+    minBase: 3.0,
+    maxBase: 6.5,
+    formatText: (v) => `通常攻撃時 ${v.toFixed(1)}% の確率で追尾プラズマ弾を発射`
+  },
+  acc_core_luck: {
+    id: 'acc_core_luck',
+    name: '希少採掘',
+    minBase: 6.0,
+    maxBase: 14.0,
+    formatText: (v) => `エリートからの特殊アイテム(★)ドロップ率 +${v.toFixed(1)}%`
+  },
+  acc_thorns: {
+    id: 'acc_thorns',
+    name: '反撃電流',
+    minBase: 25,
+    maxBase: 55,
+    formatText: (v) => `被弾時、攻撃者へ攻撃力 ${v.toFixed(0)}% の電撃反撃`
+  }
+};
+
+const ACCESSORY_TRAIT_SCALE: Record<GearRarity, number> = {
+  common: 0.7,
+  uncommon: 1.0,
+  rare: 1.35,
+  epic: 1.8,
+  legendary: 2.35,
+  cursed: 2.6
+};
+
 const SLOT_BASE_NAMES: Record<GearSlot, string[]> = {
   head: ['バイザー', 'ヘルム', 'クラウン', 'スキャナー', 'マスク'],
   body: ['ジャケット', 'コアアーマー', 'コート', 'フレーム', 'シェル'],
   arms: ['ガントレット', 'アームユニット', 'ブレース', 'スタビライザー', 'グラブ'],
   legs: ['ブーツ', 'スラスター', 'グリーヴ', 'ランナー', 'アクチュエータ'],
-  accessory: ['リング', 'ペンダント', 'チップ', 'コアチャーム', 'モジュール']
+  accessory: ['リング', 'ペンダント', 'チップ', 'コアチャーム', 'モジュール'],
+  cursed: ['呪印核', '禁断の聖遺物', '深淵の楔', '禁忌のオーブ', '虚無の刻印']
 };
 
 const RARITY_PREFIXES: Record<GearRarity, string[]> = {
@@ -181,8 +262,14 @@ function randRange(min: number, max: number): number {
 }
 
 export function generateGearItem(forcedRarity?: GearRarity, forcedSlot?: GearSlot): GearItem {
-  const slot = forcedSlot ?? GEAR_SLOTS[Math.floor(Math.random() * GEAR_SLOTS.length)];
   const rarity = forcedRarity ?? 'common';
+  // Cursed items always belong to the dedicated separate 'cursed' slot!
+  const slot: GearSlot =
+    rarity === 'cursed'
+      ? 'cursed'
+      : forcedSlot && forcedSlot !== 'cursed'
+        ? forcedSlot
+        : NORMAL_GEAR_SLOTS[Math.floor(Math.random() * NORMAL_GEAR_SLOTS.length)];
   const cfg = RARITY_STAT_CONFIG[rarity];
   const lineCount =
     cfg.minLines + Math.floor(Math.random() * (cfg.maxLines - cfg.minLines + 1));
@@ -203,6 +290,16 @@ export function generateGearItem(forcedRarity?: GearRarity, forcedSlot?: GearSlo
     prefixes[Math.floor(Math.random() * prefixes.length)] +
     bases[Math.floor(Math.random() * bases.length)];
 
+  let accessoryTrait: AccessoryTraitInstance | undefined;
+  if (slot === 'accessory') {
+    const traitIds = Object.keys(ACCESSORY_TRAITS) as AccessoryTraitId[];
+    const chosenId = traitIds[Math.floor(Math.random() * traitIds.length)];
+    const tDef = ACCESSORY_TRAITS[chosenId];
+    const mult = ACCESSORY_TRAIT_SCALE[rarity];
+    const rolledVal = randRange(tDef.minBase * mult, tDef.maxBase * mult);
+    accessoryTrait = { id: chosenId, value: rolledVal };
+  }
+
   let cursedEffectId: CursedEffectId | undefined;
   if (rarity === 'cursed') {
     const ids = Object.keys(CURSED_EFFECTS) as CursedEffectId[];
@@ -215,6 +312,7 @@ export function generateGearItem(forcedRarity?: GearRarity, forcedSlot?: GearSlo
     rarity,
     name,
     stats,
+    accessoryTrait,
     cursedEffectId
   };
 }
@@ -269,6 +367,7 @@ export interface AggregatedGearBonuses {
   defPct: number;
   sklPct: number;
   bitPct: number;
+  accessoryTraits: Partial<Record<AccessoryTraitId, number>>;
   cursedEffects: Set<CursedEffectId>;
 }
 
@@ -284,6 +383,7 @@ export function aggregateEquippedGear(
     defPct: 0,
     sklPct: 0,
     bitPct: 0,
+    accessoryTraits: {},
     cursedEffects: new Set<CursedEffectId>()
   };
 
@@ -299,11 +399,20 @@ export function aggregateEquippedGear(
     res.defPct += item.stats.defPct ?? 0;
     res.sklPct += item.stats.sklPct ?? 0;
     res.bitPct += item.stats.bitPct ?? 0;
+    if (item.accessoryTrait) {
+      res.accessoryTraits[item.accessoryTrait.id] =
+        (res.accessoryTraits[item.accessoryTrait.id] ?? 0) + item.accessoryTrait.value;
+    }
     if (item.cursedEffectId) {
       res.cursedEffects.add(item.cursedEffectId);
     }
   }
   return res;
+}
+
+export function formatAccessoryTrait(trait: AccessoryTraitInstance): string {
+  const def = ACCESSORY_TRAITS[trait.id];
+  return def ? `[${def.name}] ${def.formatText(trait.value)}` : '';
 }
 
 export function formatGearStatsSummary(item: GearItem): string[] {
