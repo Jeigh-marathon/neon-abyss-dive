@@ -89,7 +89,7 @@ export class AppUI {
   private needsCenterTree = true;
   private globalScrollTop = 0;
   private equipScrollTop = 0;
-  private equipFilter: 'all' | GearSlot = 'all';
+  private selectedGearSlot: GearSlot | null = null;
 
   // Cached playing HUD elements
   private hpFill?: HTMLElement;
@@ -192,8 +192,9 @@ export class AppUI {
     if (hud.mode === 'equipment') {
       if (modeChanged) {
         this.equipScrollTop = 0;
+        this.selectedGearSlot = null;
       }
-      const key = `equip_${this.equipFilter}_${save.bits}_${save.activeEventMode}_${JSON.stringify(save.equippedGear)}_${save.gearInventory.length}_${save.gearInventory[0]?.uid ?? ''}`;
+      const key = `equip_${this.selectedGearSlot ?? 'root'}_${save.bits}_${save.activeEventMode}_${JSON.stringify(save.equippedGear)}_${save.gearInventory.length}_${save.gearInventory[0]?.uid ?? ''}`;
       if (modeChanged || this.renderedKey !== key) {
         this.renderedMode = 'equipment';
         this.renderedKey = key;
@@ -413,7 +414,7 @@ export class AppUI {
   }
 
   // =========================================================
-  // EQUIPMENT / ACCESSORIES SCREEN (5 Slots + Neon Rarities + Cursed!)
+  // EQUIPMENT / ACCESSORIES SCREEN (2-Step: Slot Overview -> Item Picker!)
   // =========================================================
   private renderEquipmentScreen(save: SaveData): void {
     const prevPanel = this.root.querySelector('#equip-modal-panel') as HTMLElement | null;
@@ -421,25 +422,194 @@ export class AppUI {
       this.equipScrollTop = prevPanel.scrollTop;
     }
 
+    // === STEP 2: SLOT ITEM PICKER VIEW ===
+    if (this.selectedGearSlot !== null) {
+      const slot = this.selectedGearSlot;
+      const slotInfo = GEAR_SLOT_LABELS[slot];
+      const equippedUid = save.equippedGear[slot];
+      const equippedItem = equippedUid
+        ? save.gearInventory.find((g) => g.uid === equippedUid)
+        : null;
+
+      const slotItems = save.gearInventory
+        .filter((g) => g.slot === slot)
+        .sort((a, b) => GEAR_RARITY_STYLES[b.rarity].order - GEAR_RARITY_STYLES[a.rarity].order);
+
+      const currentBoxHtml = equippedItem
+        ? (() => {
+            const st = GEAR_RARITY_STYLES[equippedItem.rarity];
+            const accTrait = equippedItem.accessoryTrait
+              ? formatAccessoryTrait(equippedItem.accessoryTrait)
+              : '';
+            const cursed = equippedItem.cursedEffectId
+              ? CURSED_EFFECTS[equippedItem.cursedEffectId]
+              : null;
+            const cursedVals = getCursedItemValues(equippedItem);
+            return `
+              <div class="gear-inv-card ${equippedItem.rarity === 'cursed' ? 'is-cursed' : ''}" style="border-color: ${st.color}; background: ${st.bg}; box-shadow: 0 0 12px ${st.glow}; margin-bottom: 10px;">
+                <div>
+                  <div class="gear-slot-head">
+                    <span class="gear-rarity-pill" style="color: ${st.color}; border-color: ${st.color};">装着中 // ${st.jaLabel}</span>
+                    <button class="gear-mini-btn" data-gear-unequip="${slot}" style="flex: 0 0 auto; padding: 3px 10px;">外す</button>
+                  </div>
+                  <div class="gear-item-name" style="color: ${st.color}; margin-top: 3px;">${equippedItem.name}</div>
+                  <div class="gear-stat-list">${formatGearStatsSummary(equippedItem).map((l) => `<span>${l}</span>`).join('')}</div>
+                  ${accTrait ? `<div class="gear-acc-trait-box" style="margin-top: 4px;">✦ ${accTrait}</div>` : ''}
+                  ${
+                    cursed && cursedVals
+                      ? `<div class="gear-cursed-detail">
+                          <div style="color: #ffd43b;">${cursed.formatBonus(cursedVals)}</div>
+                          <div style="color: #ff5c77;">${cursed.formatDemerit(cursedVals)}</div>
+                        </div>`
+                      : ''
+                  }
+                </div>
+              </div>
+            `;
+          })()
+        : `<div class="gear-summary-box" style="margin-bottom: 10px; font-size: 12px; color: var(--text-dim);">
+            現在この部位（${slotInfo.ja}）には何も装着されていません。下の所持アイテムから選択してください。
+          </div>`;
+
+      const itemsHtml =
+        slotItems.length === 0
+          ? `<div style="text-align: center; padding: 26px 12px; color: var(--text-dim); font-size: 12px;">
+              「${slotInfo.ja}」に装着できるアイテムを所持していません。<br/>
+              ${slot === 'special' ? '特別なイベントアイテム専用の空き枠です。' : '10万mごとの抽選や通常ドロップ（レア0.01%）で入手できます。'}
+            </div>`
+          : slotItems
+              .map((item) => {
+                const st = GEAR_RARITY_STYLES[item.rarity];
+                const isEq = equippedUid === item.uid;
+                const statLines = formatGearStatsSummary(item);
+                const accTraitText = item.accessoryTrait
+                  ? formatAccessoryTrait(item.accessoryTrait)
+                  : '';
+                const cursed = item.cursedEffectId ? CURSED_EFFECTS[item.cursedEffectId] : null;
+                const cursedVals = getCursedItemValues(item);
+                const q = item.rollQuality ?? 50;
+                const rollBadge =
+                  q >= 88
+                    ? `<span style="font-size: 9px; color: #39ff14; font-weight: bold;">★GOD ROLL</span>`
+                    : q >= 68
+                      ? `<span style="font-size: 9px; color: #ffe047; font-weight: bold;">▲上振れ</span>`
+                      : '';
+                return `
+                  <div class="gear-inv-card ${item.rarity === 'cursed' ? 'is-cursed' : ''} ${isEq ? 'is-equipped' : ''}" style="border-color: ${st.color}; background: ${st.bg}; box-shadow: 0 0 10px ${st.glow};">
+                    <div>
+                      <div class="gear-slot-head">
+                        <span class="gear-rarity-pill" style="color: ${st.color}; border-color: ${st.color};">${st.jaLabel}</span>
+                        <div style="display: flex; gap: 4px; align-items: center;">
+                          ${rollBadge}
+                          ${isEq ? '<span style="font-size: 10px; color: var(--lime); font-weight: bold;">★装着中</span>' : ''}
+                        </div>
+                      </div>
+                      <div class="gear-item-name" style="color: ${st.color}; margin-top: 3px;">${item.name}</div>
+                      <div class="gear-stat-list">${statLines.map((l) => `<span>${l}</span>`).join('')}</div>
+                      ${accTraitText ? `<div class="gear-acc-trait-box" style="margin-top: 4px;">✦ ランダム効果: ${accTraitText}</div>` : ''}
+                      ${
+                        cursed && cursedVals
+                          ? `<div class="gear-cursed-detail">
+                              <div style="color: #ffd43b;">${cursed.formatBonus(cursedVals)}</div>
+                              <div style="color: #ff5c77;">${cursed.formatDemerit(cursedVals)}</div>
+                            </div>`
+                          : ''
+                      }
+                    </div>
+                    <div class="gear-card-actions">
+                      ${
+                        isEq
+                          ? `<button class="gear-mini-btn" data-gear-unequip="${item.slot}">外す</button>`
+                          : `<button class="gear-mini-btn equip" data-gear-equip="${item.uid}" style="border-color: ${st.color}; color: ${st.color};">装着する</button>`
+                      }
+                      <button class="gear-mini-btn salvage" data-gear-salvage="${item.uid}">分解 (+◆${st.salvageBits})</button>
+                    </div>
+                  </div>
+                `;
+              })
+              .join('');
+
+      this.root.innerHTML = `
+        <div class="overlay-backdrop">
+          <div class="modal-panel wide-modal" id="equip-modal-panel">
+            <div class="upgrade-header">
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <button class="icon-btn" id="btn-gear-back-slots" style="padding: 6px 10px;">◀ 部位一覧</button>
+                <div>
+                  <div class="pixel-num" style="color: #ffe047; font-size: 12px;">${slotInfo.ja} [${slotInfo.code}] // アイテム選択</div>
+                  <div style="font-size: 11px; color: var(--text-dim);">所持数: ${slotItems.length}個</div>
+                </div>
+              </div>
+              <div class="bit-badge">◆ ${save.bits}</div>
+            </div>
+
+            ${currentBoxHtml}
+            <div class="gear-inv-grid">${itemsHtml}</div>
+
+            <div class="btn-row" style="margin-top: 12px;">
+              <button class="cyber-btn primary" id="btn-gear-back-slots-btm">◀ 部位一覧に戻る</button>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const panelEl = this.root.querySelector('#equip-modal-panel') as HTMLElement | null;
+      if (panelEl) {
+        panelEl.scrollTop = this.equipScrollTop;
+        panelEl.addEventListener('scroll', () => {
+          this.equipScrollTop = panelEl.scrollTop;
+        });
+      }
+
+      const goBack = () => {
+        this.selectedGearSlot = null;
+        this.equipScrollTop = 0;
+        this.renderedKey = '';
+        this.renderEquipmentScreen(this.engine.getSave());
+      };
+      this.root.querySelector('#btn-gear-back-slots')?.addEventListener('click', goBack);
+      this.root.querySelector('#btn-gear-back-slots-btm')?.addEventListener('click', goBack);
+
+      this.root.querySelectorAll<HTMLButtonElement>('[data-gear-equip]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.engine.equipGear(btn.dataset.gearEquip || '');
+        });
+      });
+      this.root.querySelectorAll<HTMLButtonElement>('[data-gear-unequip]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.engine.unequipGear(btn.dataset.gearUnequip as GearSlot);
+        });
+      });
+      this.root.querySelectorAll<HTMLButtonElement>('[data-gear-salvage]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.engine.salvageGear(btn.dataset.gearSalvage || '');
+        });
+      });
+      return;
+    }
+
+    // === STEP 1: 6-SLOT OVERVIEW (Click any part to open its item picker!) ===
     const bonuses = aggregateEquippedGear(save.gearInventory, save.equippedGear);
 
     const renderSlotCard = (slot: GearSlot, isSpecialSlot = false): string => {
       const uid = save.equippedGear[slot];
       const item = uid ? save.gearInventory.find((g) => g.uid === uid) : null;
       const slotInfo = GEAR_SLOT_LABELS[slot];
+      const ownedCount = save.gearInventory.filter((g) => g.slot === slot).length;
+
       if (!item) {
         return `
-          <div class="gear-slot-card empty ${isSpecialSlot ? 'special-slot-empty' : ''}">
+          <button class="gear-slot-card slot-clickable empty ${isSpecialSlot ? 'special-slot-empty' : ''}" data-open-gear-slot="${slot}">
             <div class="gear-slot-head">
               <span class="gear-slot-tag" style="${isSpecialSlot ? 'color: #d46bff;' : ''}">
                 ${isSpecialSlot ? '★ 別枠: ' : ''}${slotInfo.ja} [${slotInfo.code}]
               </span>
-              <span style="font-size: 10px; color: var(--text-dim);">EMPTY</span>
+              <span class="gear-owned-pill">所持 ${ownedCount}</span>
             </div>
-            <div style="font-size: 11px; color: var(--text-dim); padding: 6px 0;">
-              ${isSpecialSlot ? '特別なアイテム専用スロット（今後の特別イベント等で入手）' : '未装着（カースド含む全レア度装着可）'}
+            <div style="font-size: 11px; color: var(--text-dim); padding: 6px 0; text-align: left;">
+              ${isSpecialSlot ? '特別なアイテム専用枠（タップして確認）' : '未装着 — タップして装備を選択 ▶'}
             </div>
-          </div>
+          </button>
         `;
       }
       const st = GEAR_RARITY_STYLES[item.rarity];
@@ -447,19 +617,22 @@ export class AppUI {
       const accTraitText = item.accessoryTrait ? formatAccessoryTrait(item.accessoryTrait) : '';
       const cursed = item.cursedEffectId ? CURSED_EFFECTS[item.cursedEffectId] : null;
       return `
-        <div class="gear-slot-card ${item.rarity === 'cursed' ? 'is-cursed' : ''}" style="border-color: ${st.color}; background: ${st.bg}; box-shadow: 0 0 12px ${st.glow};">
+        <button class="gear-slot-card slot-clickable ${item.rarity === 'cursed' ? 'is-cursed' : ''}" data-open-gear-slot="${slot}" style="border-color: ${st.color}; background: ${st.bg}; box-shadow: 0 0 12px ${st.glow};">
           <div class="gear-slot-head">
             <span class="gear-slot-tag" style="${isSpecialSlot ? 'color: #d46bff;' : ''}">
               ${isSpecialSlot ? '★別枠: ' : ''}${slotInfo.ja}
             </span>
             <span class="gear-rarity-pill" style="color: ${st.color}; border-color: ${st.color};">${st.jaLabel}</span>
           </div>
-          <div class="gear-item-name" style="color: ${st.color};">${item.name}</div>
-          <div class="gear-stat-list">${statLines.map((l) => `<span>${l}</span>`).join('')}</div>
-          ${accTraitText ? `<div class="gear-acc-trait-box">✦ ${accTraitText}</div>` : ''}
-          ${cursed ? `<div class="gear-cursed-mini">${cursed.title}</div>` : ''}
-          <button class="gear-mini-btn" data-gear-unequip="${slot}">外す</button>
-        </div>
+          <div class="gear-item-name" style="color: ${st.color}; text-align: left;">${item.name}</div>
+          <div class="gear-stat-list" style="text-align: left;">${statLines.map((l) => `<span>${l}</span>`).join('')}</div>
+          ${accTraitText ? `<div class="gear-acc-trait-box" style="text-align: left;">✦ ${accTraitText}</div>` : ''}
+          ${cursed ? `<div class="gear-cursed-mini" style="text-align: left;">${cursed.title}</div>` : ''}
+          <div class="gear-slot-foot">
+            <span>所持 ${ownedCount}個</span>
+            <span style="color: var(--cyan);">変更する ▶</span>
+          </div>
+        </button>
       `;
     };
 
@@ -497,80 +670,14 @@ export class AppUI {
       })
       .join('');
 
-    const filtered = save.gearInventory
-      .filter((g) => this.equipFilter === 'all' || g.slot === this.equipFilter)
-      .sort((a, b) => GEAR_RARITY_STYLES[b.rarity].order - GEAR_RARITY_STYLES[a.rarity].order);
-
-    const filterBtnsHtml = (['all', ...GEAR_SLOTS] as Array<'all' | GearSlot>)
-      .map((f) => {
-        const label = f === 'all' ? 'ALL' : GEAR_SLOT_LABELS[f].ja;
-        return `<button class="slot-sw-btn ${this.equipFilter === f ? 'active' : ''}" data-gear-filter="${f}">${label}</button>`;
-      })
-      .join('');
-
-    const invHtml =
-      filtered.length === 0
-        ? `<div style="text-align: center; padding: 22px; color: var(--text-dim); font-size: 12px;">
-            該当する装備がありません（10万m到達ごとに1つ抽選 / 敵撃破時0.01%でレア通常ドロップ / 下のテストボタンでも確認できます）
-          </div>`
-        : filtered
-            .map((item) => {
-              const st = GEAR_RARITY_STYLES[item.rarity];
-              const isEq = save.equippedGear[item.slot] === item.uid;
-              const statLines = formatGearStatsSummary(item);
-              const accTraitText = item.accessoryTrait ? formatAccessoryTrait(item.accessoryTrait) : '';
-              const cursed = item.cursedEffectId ? CURSED_EFFECTS[item.cursedEffectId] : null;
-              const cursedVals = getCursedItemValues(item);
-              const q = item.rollQuality ?? 50;
-              const rollBadge =
-                q >= 88
-                  ? `<span style="font-size: 9px; color: #39ff14; font-weight: bold;">★GOD ROLL</span>`
-                  : q >= 68
-                    ? `<span style="font-size: 9px; color: #ffe047; font-weight: bold;">▲上振れ</span>`
-                    : '';
-              return `
-                <div class="gear-inv-card ${item.rarity === 'cursed' ? 'is-cursed' : ''} ${isEq ? 'is-equipped' : ''}" style="border-color: ${st.color}; background: ${st.bg}; box-shadow: 0 0 10px ${st.glow};">
-                  <div>
-                    <div class="gear-slot-head">
-                      <span class="gear-rarity-pill" style="color: ${st.color}; border-color: ${st.color};">${st.jaLabel} // ${GEAR_SLOT_LABELS[item.slot].ja}</span>
-                      <div style="display: flex; gap: 4px; align-items: center;">
-                        ${rollBadge}
-                        ${isEq ? '<span style="font-size: 10px; color: var(--lime); font-weight: bold;">★装着</span>' : ''}
-                      </div>
-                    </div>
-                    <div class="gear-item-name" style="color: ${st.color}; margin-top: 3px;">${item.name}</div>
-                    <div class="gear-stat-list">${statLines.map((l) => `<span>${l}</span>`).join('')}</div>
-                    ${accTraitText ? `<div class="gear-acc-trait-box" style="margin-top: 4px;">✦ ランダム効果: ${accTraitText}</div>` : ''}
-                    ${
-                      cursed && cursedVals
-                        ? `<div class="gear-cursed-detail">
-                            <div style="color: #ffd43b;">${cursed.formatBonus(cursedVals)}</div>
-                            <div style="color: #ff5c77;">${cursed.formatDemerit(cursedVals)}</div>
-                          </div>`
-                        : ''
-                    }
-                  </div>
-                  <div class="gear-card-actions">
-                    ${
-                      isEq
-                        ? `<button class="gear-mini-btn" data-gear-unequip="${item.slot}">外す</button>`
-                        : `<button class="gear-mini-btn equip" data-gear-equip="${item.uid}" style="border-color: ${st.color}; color: ${st.color};">装着</button>`
-                    }
-                    <button class="gear-mini-btn salvage" data-gear-salvage="${item.uid}">分解 (+◆${st.salvageBits})</button>
-                  </div>
-                </div>
-              `;
-            })
-            .join('');
-
     this.root.innerHTML = `
       <div class="overlay-backdrop">
         <div class="modal-panel wide-modal" id="equip-modal-panel">
           <div class="upgrade-header">
             <div>
-              <div class="pixel-num" style="color: #ffe047; font-size: 13px;">GEAR & ACCESSORIES // 装備</div>
+              <div class="pixel-num" style="color: #ffe047; font-size: 13px;">GEAR & ACCESSORIES // 装備部位選択</div>
               <div style="font-size: 11px; color: var(--text-dim);">
-                10万mごとに1抽選 / 通常ドロップ: レア0.01%（エピック・レジェンダリは特殊イベント限定、カースドは超特殊イベント限定）
+                装着・変更したい部位をタップしてください（総所持数: ${save.gearInventory.length}個）
               </div>
             </div>
             <div class="bit-badge">◆ ${save.bits}</div>
@@ -581,7 +688,7 @@ export class AppUI {
 
           <div class="gear-summary-box">
             <div style="font-size: 11px; color: var(--cyan); font-weight: bold;">
-              合計装備ボーナス: ${totalParts.length > 0 ? totalParts.join(' / ') : 'なし（装備を装着すると微量%上昇）'}
+              合計装備ボーナス: ${totalParts.length > 0 ? totalParts.join(' / ') : 'なし（各部位をタップして装備を装着）'}
             </div>
             ${activeAccTraitsHtml}
             ${cursedWarningsHtml}
@@ -599,10 +706,6 @@ export class AppUI {
               <button class="icon-btn" id="btn-test-gear-all" style="border-color: #ff4d1a; color: #ff4d1a;">+全レア度サンプル</button>
             </div>
           </div>
-
-          <div class="slot-switcher-btns" style="margin: 8px 0;">${filterBtnsHtml}</div>
-
-          <div class="gear-inv-grid">${invHtml}</div>
 
           <div class="btn-row" style="margin-top: 12px;">
             <button class="cyber-btn primary" id="btn-eq-dive">DIVE START (${getCharacterDef(save.selectedChar).name})</button>
@@ -622,29 +725,15 @@ export class AppUI {
       });
     }
 
-    this.root.querySelectorAll<HTMLButtonElement>('[data-gear-filter]').forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>('[data-open-gear-slot]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.equipFilter = btn.dataset.gearFilter as 'all' | GearSlot;
+        this.selectedGearSlot = btn.dataset.openGearSlot as GearSlot;
+        this.equipScrollTop = 0;
         this.renderedKey = '';
         this.renderEquipmentScreen(this.engine.getSave());
       });
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>('[data-gear-equip]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.engine.equipGear(btn.dataset.gearEquip || '');
-      });
-    });
-    this.root.querySelectorAll<HTMLButtonElement>('[data-gear-unequip]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.engine.unequipGear(btn.dataset.gearUnequip as GearSlot);
-      });
-    });
-    this.root.querySelectorAll<HTMLButtonElement>('[data-gear-salvage]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.engine.salvageGear(btn.dataset.gearSalvage || '');
-      });
-    });
     this.root.querySelectorAll<HTMLButtonElement>('[data-event-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.engine.setEventDropMode(btn.dataset.eventMode as EventDropMode);
@@ -1356,7 +1445,7 @@ export class AppUI {
         </div>
         <div class="insp-track-stat" style="color: #ffd8a8;">${uDef.statText(lv)}</div>
         <div class="insp-track-graph">${this.buildStatGraphHtml(save, uDef.slot, uDef.variantNum)}</div>
-        <div class="insp-track-desc" style="color: #ffd8a8;">${uDef.description} ✨ ${uDef.vfxNote}</div>
+        <div class="insp-track-desc">${uDef.description} ✨ ${uDef.vfxNote}</div>
         <div class="insp-track-action">
           ${
             !tree.unlockedVariants.includes(uDef.parentVariantId) || parentVarLv < uDef.reqVariantLevel
