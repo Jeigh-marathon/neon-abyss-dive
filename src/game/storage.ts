@@ -135,7 +135,7 @@ const DEFAULT_EQUIPPED_GEAR: Record<GearSlot, string | null> = {
   arms: null,
   legs: null,
   accessory: null,
-  cursed: null
+  special: null
 };
 
 export function createDefaultSave(): SaveData {
@@ -184,11 +184,19 @@ export function loadSaveData(): SaveData {
 
     const gearInventory: GearItem[] = Array.isArray(parsed.gearInventory)
       ? parsed.gearInventory
-          .filter(
-            (g): g is GearItem =>
-              Boolean(g && typeof g.uid === 'string' && GEAR_SLOTS.includes(g.slot) && g.stats)
-          )
-          .map((g) => (g.rarity === 'cursed' ? { ...g, slot: 'cursed' as GearSlot } : g))
+          .map((g) => {
+            if (!g || typeof g.uid !== 'string' || !g.stats) return null;
+            // Migrate any legacy 'cursed' slot items to 'accessory' (Cursed Accessory)
+            const rawSlot = g.slot as string;
+            const slot: GearSlot =
+              rawSlot === 'cursed'
+                ? 'accessory'
+                : GEAR_SLOTS.includes(g.slot)
+                  ? g.slot
+                  : 'accessory';
+            return { ...g, slot };
+          })
+          .filter((g): g is GearItem => Boolean(g))
       : [];
 
     const equippedGear: Record<GearSlot, string | null> = { ...DEFAULT_EQUIPPED_GEAR };

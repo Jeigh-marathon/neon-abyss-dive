@@ -423,21 +423,21 @@ export class AppUI {
 
     const bonuses = aggregateEquippedGear(save.gearInventory, save.equippedGear);
 
-    const renderSlotCard = (slot: GearSlot, isSeparateCursed = false): string => {
+    const renderSlotCard = (slot: GearSlot, isSpecialSlot = false): string => {
       const uid = save.equippedGear[slot];
       const item = uid ? save.gearInventory.find((g) => g.uid === uid) : null;
       const slotInfo = GEAR_SLOT_LABELS[slot];
       if (!item) {
         return `
-          <div class="gear-slot-card empty ${isSeparateCursed ? 'cursed-slot-empty' : ''}">
+          <div class="gear-slot-card empty ${isSpecialSlot ? 'special-slot-empty' : ''}">
             <div class="gear-slot-head">
-              <span class="gear-slot-tag" style="${isSeparateCursed ? 'color: #ff1744;' : ''}">
-                ${isSeparateCursed ? '★ 別枠: ' : ''}${slotInfo.ja} [${slotInfo.code}]
+              <span class="gear-slot-tag" style="${isSpecialSlot ? 'color: #d46bff;' : ''}">
+                ${isSpecialSlot ? '★ 別枠: ' : ''}${slotInfo.ja} [${slotInfo.code}]
               </span>
               <span style="font-size: 10px; color: var(--text-dim);">EMPTY</span>
             </div>
             <div style="font-size: 11px; color: var(--text-dim); padding: 6px 0;">
-              ${isSeparateCursed ? 'カースド装備専用（通常5枠と併用可能）' : '未装着'}
+              ${isSpecialSlot ? '特別なアイテム専用スロット（今後の特別イベント等で入手）' : '未装着（カースド含む全レア度装着可）'}
             </div>
           </div>
         `;
@@ -449,8 +449,8 @@ export class AppUI {
       return `
         <div class="gear-slot-card ${item.rarity === 'cursed' ? 'is-cursed' : ''}" style="border-color: ${st.color}; background: ${st.bg}; box-shadow: 0 0 12px ${st.glow};">
           <div class="gear-slot-head">
-            <span class="gear-slot-tag" style="${isSeparateCursed ? 'color: #ff5c77;' : ''}">
-              ${isSeparateCursed ? '★別枠: ' : ''}${slotInfo.ja}
+            <span class="gear-slot-tag" style="${isSpecialSlot ? 'color: #d46bff;' : ''}">
+              ${isSpecialSlot ? '★別枠: ' : ''}${slotInfo.ja}
             </span>
             <span class="gear-rarity-pill" style="color: ${st.color}; border-color: ${st.color};">${st.jaLabel}</span>
           </div>
@@ -464,7 +464,7 @@ export class AppUI {
     };
 
     const equippedNormalSlotsHtml = NORMAL_GEAR_SLOTS.map((slot) => renderSlotCard(slot, false)).join('');
-    const equippedCursedSlotHtml = renderSlotCard('cursed', true);
+    const equippedSpecialSlotHtml = renderSlotCard('special', true);
 
     const totalParts: string[] = [];
     if (bonuses.atkPct > 0) totalParts.push(`ATK +${bonuses.atkPct.toFixed(1)}%`);
@@ -577,7 +577,7 @@ export class AppUI {
           </div>
 
           <div class="gear-slots-grid">${equippedNormalSlotsHtml}</div>
-          <div class="gear-cursed-slot-row">${equippedCursedSlotHtml}</div>
+          <div class="gear-cursed-slot-row">${equippedSpecialSlotHtml}</div>
 
           <div class="gear-summary-box">
             <div style="font-size: 11px; color: var(--cyan); font-weight: bold;">
@@ -657,10 +657,10 @@ export class AppUI {
       const samples: Array<{ r: GearRarity; s?: GearSlot }> = [
         { r: 'common', s: 'head' },
         { r: 'uncommon', s: 'body' },
-        { r: 'rare', s: 'accessory' },
-        { r: 'epic', s: 'arms' },
+        { r: 'rare', s: 'arms' },
+        { r: 'epic', s: 'legs' },
         { r: 'legendary', s: 'accessory' },
-        { r: 'cursed', s: 'cursed' }
+        { r: 'cursed', s: 'accessory' }
       ];
       for (const sm of samples) {
         this.engine.testRollGear(sm.r, sm.s);

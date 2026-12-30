@@ -11,7 +11,7 @@ import type {
 } from './types';
 
 export const NORMAL_GEAR_SLOTS: GearSlot[] = ['head', 'body', 'arms', 'legs', 'accessory'];
-export const GEAR_SLOTS: GearSlot[] = ['head', 'body', 'arms', 'legs', 'accessory', 'cursed'];
+export const GEAR_SLOTS: GearSlot[] = ['head', 'body', 'arms', 'legs', 'accessory', 'special'];
 
 export const GEAR_SLOT_LABELS: Record<GearSlot, { ja: string; code: string }> = {
   head: { ja: '頭', code: 'HEAD' },
@@ -19,7 +19,7 @@ export const GEAR_SLOT_LABELS: Record<GearSlot, { ja: string; code: string }> = 
   arms: { ja: '腕', code: 'ARMS' },
   legs: { ja: '足', code: 'LEGS' },
   accessory: { ja: 'アクセサリー', code: 'ACC' },
-  cursed: { ja: 'カースド専用枠', code: 'CURSED' }
+  special: { ja: '特別装備枠', code: 'SPECIAL' }
 };
 
 export interface GearRarityStyle {
@@ -278,12 +278,12 @@ const SLOT_BASE_NAMES: Record<GearSlot, string[]> = {
     'サイバーコア・モジュール',
     'ホログラム・チャーム'
   ],
-  cursed: [
+  special: [
     '禁断プロトコル核',
-    'カースド・バイナリ',
+    'シンギュラリティ・キー',
     '深淵オーバーライド',
-    'ブラッド・カーネル',
-    '虚無のブラックボックス'
+    'ゼロ・アーティファクト',
+    'アビス・ブラックボックス'
   ]
 };
 
@@ -334,13 +334,10 @@ function rollSkewedRange(min: number, max: number): { val: number; t: number } {
 
 export function generateGearItem(forcedRarity?: GearRarity, forcedSlot?: GearSlot): GearItem {
   const rarity = forcedRarity ?? 'common';
-  // Cursed items always belong to the dedicated separate 'cursed' slot!
+  // Cursed is a rarity applicable to all 5 normal parts (head/body/arms/legs/accessory)!
+  // The 6th 'special' slot is reserved strictly for future special/unique event items.
   const slot: GearSlot =
-    rarity === 'cursed'
-      ? 'cursed'
-      : forcedSlot && forcedSlot !== 'cursed'
-        ? forcedSlot
-        : NORMAL_GEAR_SLOTS[Math.floor(Math.random() * NORMAL_GEAR_SLOTS.length)];
+    forcedSlot ?? NORMAL_GEAR_SLOTS[Math.floor(Math.random() * NORMAL_GEAR_SLOTS.length)];
   const cfg = RARITY_STAT_CONFIG[rarity];
   const lineCount =
     cfg.minLines + Math.floor(Math.random() * (cfg.maxLines - cfg.minLines + 1));

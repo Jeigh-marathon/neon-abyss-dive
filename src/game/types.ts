@@ -169,7 +169,7 @@ export type UpgradeId =
   | 'mining'
   | 'phase';
 
-export type GearSlot = 'head' | 'body' | 'arms' | 'legs' | 'accessory' | 'cursed';
+export type GearSlot = 'head' | 'body' | 'arms' | 'legs' | 'accessory' | 'special';
 
 export type GearRarity =
   | 'common'
