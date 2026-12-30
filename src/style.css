@@ -1877,3 +1877,20 @@ body,
   gap: 5px;
   align-items: center;
 }
+
+/* Keep Equipment modal anchored to the top regardless of filtered item count */
+.overlay-backdrop.top-aligned {
+  align-items: flex-start;
+  padding-top: max(12px, env(safe-area-inset-top));
+}
+
+.modal-panel.equip-fixed-modal {
+  min-height: min(88dvh, 760px);
+  display: flex;
+  flex-direction: column;
+}
+
+.modal-panel.equip-fixed-modal > .btn-row:last-child {
+  margin-top: auto !important;
+  padding-top: 12px;
+}

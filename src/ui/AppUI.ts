@@ -607,8 +607,8 @@ export class AppUI {
               .join('');
 
       this.root.innerHTML = `
-        <div class="overlay-backdrop">
-          <div class="modal-panel wide-modal" id="equip-modal-panel">
+        <div class="overlay-backdrop top-aligned">
+          <div class="modal-panel wide-modal equip-fixed-modal" id="equip-modal-panel">
             <div class="upgrade-header">
               <div style="display: flex; align-items: center; gap: 8px;">
                 <button class="icon-btn" id="btn-gear-back-slots" style="padding: 6px 10px;">◀ 部位一覧</button>
@@ -777,8 +777,8 @@ export class AppUI {
       .join('');
 
     this.root.innerHTML = `
-      <div class="overlay-backdrop">
-        <div class="modal-panel wide-modal" id="equip-modal-panel">
+      <div class="overlay-backdrop top-aligned">
+        <div class="modal-panel wide-modal equip-fixed-modal" id="equip-modal-panel">
           <div class="upgrade-header">
             <div>
               <div class="pixel-num" style="color: #ffe047; font-size: 13px;">GEAR & ACCESSORIES // 装備部位選択</div>
