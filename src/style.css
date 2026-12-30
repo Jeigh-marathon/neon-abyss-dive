@@ -1632,3 +1632,161 @@ body,
   color: var(--lime);
   margin-left: 2px;
 }
+
+/* === Fixed 6-Track Inspector Layout (Zero vertical shift when switching nodes!) === */
+.tree-shell-inspector-pane {
+  flex: 0 0 248px;
+  height: 248px;
+  max-height: 248px;
+  overflow: hidden;
+}
+
+.node-inspector.inspector-fixed-grid {
+  height: 100%;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: 28px 34px 18px 46px 46px 36px;
+  gap: 4px;
+  padding: 8px 10px;
+  overflow: hidden;
+}
+
+.insp-track-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  padding-bottom: 3px;
+  overflow: hidden;
+}
+
+.slot-switcher-bar.fixed-bar {
+  width: 100%;
+  flex-wrap: nowrap;
+  padding-bottom: 0;
+  margin-bottom: 0;
+  border-bottom: none;
+}
+
+.slot-switcher-btns.nowrap-btns,
+.nowrap-chips {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.slot-switcher-btns.nowrap-btns .slot-sw-btn {
+  white-space: nowrap;
+  padding: 2px 7px;
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.insp-track-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.insp-head-left {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  flex: 1;
+}
+
+.insp-head-left .choice-tag,
+.insp-head-left .upgrade-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 9px;
+  line-height: 1.2;
+}
+
+.insp-head-left .upgrade-name {
+  font-size: 12px;
+  line-height: 1.3;
+  margin-top: 1px;
+}
+
+.insp-track-head .upgrade-lv {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.insp-track-stat {
+  font-size: 11px;
+  font-weight: bold;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.insp-track-graph {
+  height: 46px;
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+}
+
+.insp-track-graph .stat-graph-grid {
+  width: 100%;
+  margin: 0;
+  padding: 4px 7px;
+  align-content: center;
+}
+
+.fixed-step-box {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  font-size: 11px;
+  line-height: 1.25;
+  overflow-y: auto;
+}
+
+.insp-track-desc {
+  height: 46px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--text-dim);
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.insp-track-action {
+  height: 36px;
+  display: flex;
+  align-items: center;
+}
+
+.insp-track-action .bulk-btn-row {
+  width: 100%;
+  margin: 0;
+}
+
+.insp-status-note {
+  width: 100%;
+  font-size: 11px;
+  line-height: 1.25;
+  text-align: center;
+  padding: 4px 6px;
+  background: rgba(8, 14, 28, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
