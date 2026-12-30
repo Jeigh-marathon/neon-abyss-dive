@@ -379,6 +379,7 @@ export interface Enemy {
   patternIndex: number;
   isElite: boolean;
   isBoss: boolean;
+  isMajorBoss?: boolean;
   bossName?: string;
 }
 
@@ -505,6 +506,7 @@ export interface HudSnapshot {
   activeBoss: { name: string; hp: number; maxHp: number } | null;
   protocolStacks: Partial<Record<ProtocolId, number>>;
   pendingChoices: ProtocolDef[];
+  pendingRouteAfterProtocol?: boolean;
   pendingRoutes: RouteChoiceDef[];
   lastRun: RunStats | null;
   liveStats?: LiveCombatStats;

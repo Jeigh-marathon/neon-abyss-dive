@@ -212,24 +212,30 @@ export class AppUI {
     }
 
     if (hud.mode === 'levelup') {
-      if (modeChanged) {
+      const key = `lvl_${hud.pendingRouteAfterProtocol ? 'mid' : 'std'}_${hud.pendingChoices.map((c) => c.id).join(',')}`;
+      if (modeChanged || this.renderedKey !== key) {
         this.renderedMode = 'levelup';
+        this.renderedKey = key;
         this.renderLevelUp(hud, false);
       }
       return;
     }
 
     if (hud.mode === 'boss_reward') {
-      if (modeChanged) {
+      const key = `boss_${hud.pendingChoices.map((c) => c.id).join(',')}`;
+      if (modeChanged || this.renderedKey !== key) {
         this.renderedMode = 'boss_reward';
+        this.renderedKey = key;
         this.renderLevelUp(hud, true);
       }
       return;
     }
 
     if (hud.mode === 'route') {
-      if (modeChanged) {
+      const key = `route_${hud.nextBossDepth}`;
+      if (modeChanged || this.renderedKey !== key) {
         this.renderedMode = 'route';
+        this.renderedKey = key;
         this.renderRouteChoice(hud);
       }
       return;
@@ -1845,22 +1851,40 @@ export class AppUI {
   }
 
   private renderLevelUp(hud: HudSnapshot, isBossReward: boolean): void {
-    const cardsHtml = hud.pendingChoices
-      .map((choice) => this.renderChoiceCard(choice, hud.protocolStacks[choice.id] ?? 0))
-      .join('');
+    const isMidBossReward = !isBossReward && Boolean(hud.pendingRouteAfterProtocol);
+    const cardsHtml =
+      hud.pendingChoices.length > 0
+        ? hud.pendingChoices
+            .map((choice) => this.renderChoiceCard(choice, hud.protocolStacks[choice.id] ?? 0))
+            .join('')
+        : `
+          <button class="choice-card" id="btn-dismiss-empty-protocol" style="border-color: var(--gold);">
+            <span class="choice-tag" style="color: var(--gold);">[ALL MAX]</span>
+            <span class="choice-title" style="color: var(--gold);">全スキル最大強化済み</span>
+            <span class="choice-desc">取得可能なスキルがすべて上限に達しました。クリックして続行します。</span>
+          </button>
+        `;
+
+    const titleText = isBossReward
+      ? '★ MAJOR BOSS DEFEATED // BOSS RELIC ★'
+      : isMidBossReward
+        ? 'MID-BOSS DEFEATED // PROTOCOL ACQUISITION'
+        : `PROTOCOL ACQUISITION // LV ${hud.level}`;
+    const titleColor = isBossReward ? 'var(--gold)' : isMidBossReward ? 'var(--cyan)' : 'var(--lime)';
+    const hintText = isBossReward
+      ? '10,000m大ボス撃破ボーナス！特別なボスレリックを1つ選択（★ 特殊アイテムも大量獲得！）'
+      : isMidBossReward
+        ? '中ボス撃破！通常レベルアップと同じ抽選からスキルを1つ選択（10,000m大ボスで特別レリック解禁）'
+        : '今回のダイブで稼働させる強化スキルを1つ選択（深層ほどRARE確率UP）';
 
     this.root.innerHTML = `
       <div class="overlay-backdrop">
         <div class="modal-panel ${isBossReward ? 'gold' : ''}">
-          <div class="pixel-num" style="color: ${isBossReward ? 'var(--gold)' : 'var(--lime)'}; font-size: 13px; text-align: center;">
-            ${isBossReward ? '★ GUARDIAN DEFEATED // BOSS RELIC ★' : `PROTOCOL ACQUISITION // LV ${hud.level}`}
+          <div class="pixel-num" style="color: ${titleColor}; font-size: 13px; text-align: center;">
+            ${titleText}
           </div>
           <div class="hint-text" style="margin-top: 4px;">
-            ${
-              isBossReward
-                ? 'ボス撃破ボーナス！特別なレリックスキルを1つ選択（特殊アイテム ★ も獲得！）'
-                : '今回のダイブで稼働させる強化スキルを1つ選択（深層ほどRARE確率UP）'
-            }
+            ${hintText}
           </div>
           <div class="choice-grid">${cardsHtml}</div>
         </div>
@@ -1872,6 +1896,10 @@ export class AppUI {
         const id = btn.dataset.protocol as ProtocolId;
         this.engine.selectProtocol(id);
       });
+    });
+
+    this.root.querySelector('#btn-dismiss-empty-protocol')?.addEventListener('click', () => {
+      this.engine.dismissEmptyProtocol();
     });
   }
 
@@ -1895,7 +1923,7 @@ export class AppUI {
             NEXT SECTOR BRANCH
           </div>
           <div class="hint-text" style="margin-top: 4px;">
-            次の1000m区間（${hud.nextBossDepth}m ボスまで）の進行ルートを選択してください
+            次の1000m区間（${hud.nextBossDepth}m ${hud.nextBossDepth % 10000 === 0 ? '★大ボス' : '中ボス'}まで）の進行ルートを選択してください
           </div>
           <div class="choice-grid">${cardsHtml}</div>
         </div>
@@ -2253,9 +2281,10 @@ export class AppUI {
     }
     if (this.bossDistLabel) {
       const remain = Math.max(0, hud.nextBossDepth - hud.depth);
+      const nextTag = hud.nextBossDepth % 10000 === 0 ? '★BOSS' : 'MID';
       this.bossDistLabel.textContent = hud.activeBoss
         ? 'BOSS ENGAGED'
-        : `BOSS ${remain}m // ${hud.activeRouteName}`;
+        : `${nextTag} ${remain}m // ${hud.activeRouteName}`;
     }
     if (this.bitVal) {
       this.bitVal.textContent =

@@ -222,6 +222,7 @@ export class GameEngine {
   // Run protocols
   private protocolStacks: Partial<Record<ProtocolId, number>> = {};
   private pendingChoices: ProtocolDef[] = [];
+  private pendingRouteAfterProtocol = false;
 
   // Parallax background
   private scrollFar = 0;
@@ -287,13 +288,22 @@ export class GameEngine {
   }
 
   public startLoop(): void {
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    }
     this.lastTime = performance.now();
     const tick = (now: number) => {
       const rawDt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
       this.lastTime = now;
-      this.update(rawDt);
-      this.render();
-      this.rafId = requestAnimationFrame(tick);
+      try {
+        this.update(rawDt);
+        this.render();
+      } catch (err) {
+        console.error('[GameEngine] Loop error recovered:', err);
+      } finally {
+        this.rafId = requestAnimationFrame(tick);
+      }
     };
     this.rafId = requestAnimationFrame(tick);
   }
@@ -725,6 +735,7 @@ export class GameEngine {
 
     this.protocolStacks = {};
     this.pendingChoices = [];
+    this.pendingRouteAfterProtocol = false;
 
     this.maxHp = this.calcMaxHp();
     this.hp = this.maxHp;
@@ -779,6 +790,9 @@ export class GameEngine {
 
     const charDef = getCharacterDef(this.activeChar);
     this.showBanner(`${charDef.name} DIVE // LAYER 01`);
+    if (!this.rafId) {
+      this.startLoop();
+    }
     this.emitHud();
   }
 
@@ -1652,23 +1666,39 @@ export class GameEngine {
     const picked = rollProtocolChoices(this.activeChar, this.protocolStacks, this.depth, 3);
     if (picked.length > 0) {
       this.pendingChoices = picked;
+      this.pendingRouteAfterProtocol = false;
       this.mode = 'levelup';
       audio.levelUp();
       this.emitHud();
     } else {
+      // All protocols maxed: convert overflowing skill-ups into bonus CREDIT instead of locking!
+      const bonusBits = this.pendingLevelUps * 120;
+      this.runBits += bonusBits;
       this.pendingLevelUps = 0;
+      this.addFloatingText(this.playerX, this.playerY - 38, `ALL MAX! +${bonusBits} CR`, '#ffd43b', 1.15);
+      audio.upgradeBuy();
       this.emitHud();
     }
+  }
+
+  public dismissEmptyProtocol(): void {
+    if (this.mode !== 'levelup' && this.mode !== 'boss_reward') return;
+    const goRoute = this.mode === 'boss_reward' || this.pendingRouteAfterProtocol;
+    this.pendingChoices = [];
+    this.pendingRouteAfterProtocol = false;
+    this.mode = goRoute ? 'route' : 'playing';
+    this.emitHud();
   }
 
   public selectProtocol(id: ProtocolId): void {
     if (this.mode !== 'levelup' && this.mode !== 'boss_reward') return;
     const wasBossReward = this.mode === 'boss_reward';
+    const goRouteAfter = wasBossReward || this.pendingRouteAfterProtocol;
 
     const current = this.getStack(id);
     this.protocolStacks[id] = current + 1;
 
-    if (!wasBossReward) {
+    if (!goRouteAfter) {
       this.pendingLevelUps = Math.max(0, this.pendingLevelUps - 1);
     }
 
@@ -1686,9 +1716,10 @@ export class GameEngine {
     }
 
     this.pendingChoices = [];
+    this.pendingRouteAfterProtocol = false;
     audio.upgradeBuy();
 
-    if (wasBossReward) {
+    if (goRouteAfter) {
       this.mode = 'route';
     } else {
       this.mode = 'playing';
@@ -2341,9 +2372,13 @@ export class GameEngine {
     }
 
     this.updateGravityWells(dt);
+    if (this.mode !== 'playing') return;
     this.updateEnemies(dt);
+    if (this.mode !== 'playing') return;
     this.updateMortarBombs(dt);
+    if (this.mode !== 'playing') return;
     this.updateProjectiles(dt);
+    if (this.mode !== 'playing') return;
     this.updateEffects(dt);
 
     this.hudEmitAccum += rawDt;
@@ -2515,32 +2550,39 @@ export class GameEngine {
   }
 
   private spawnBoss(): void {
+    const bossDepth = this.nextBossDepth;
+    const isMajorBoss = bossDepth % 10000 === 0;
     this.bossCount += 1;
     this.nextBossDepth += 1000;
     this.holdMode = false;
 
     const hpScale = 1 + this.depth / 220 + Math.pow(this.bossCount, 1.55) * 1.1;
     const dmgScale = 1 + this.depth / 380 + (this.bossCount - 1) * 0.45;
-    const hp = Math.round(580 * hpScale);
-    const bossExp = Math.round(140 * (1 + this.depth / 160 + Math.pow(this.depth / 450, 1.5)));
-    const bossName = `GUARDIAN MK-${this.bossCount}`;
+    const hp = Math.round(580 * hpScale * (isMajorBoss ? 1.45 : 1.0));
+    const bossExp = Math.round(
+      (isMajorBoss ? 220 : 120) * (1 + this.depth / 160 + Math.pow(this.depth / 450, 1.5))
+    );
+    const majorIdx = Math.max(1, Math.floor(bossDepth / 10000));
+    const bossName = isMajorBoss
+      ? `ABYSS OVERLORD MK-${majorIdx}`
+      : `MID-BOSS MK-${this.bossCount}`;
     const bossHomeX = Math.max(this.homePlayerX + 210, this.width * 0.74);
 
     this.enemies.push({
       id: this.enemySeq++,
       kind: 'boss',
       x: this.width + 80,
-      y: this.groundY - 72,
+      y: this.groundY - (isMajorBoss ? 80 : 72),
       homeX: bossHomeX,
-      baseY: this.groundY - 72,
-      width: 80,
-      height: 62,
+      baseY: this.groundY - (isMajorBoss ? 80 : 72),
+      width: isMajorBoss ? 96 : 76,
+      height: isMajorBoss ? 74 : 58,
       hp,
       maxHp: hp,
       speed: 170,
-      damage: Math.round(24 * dmgScale),
+      damage: Math.round(24 * dmgScale * (isMajorBoss ? 1.2 : 1.0)),
       expValue: bossExp,
-      bitValue: 85 + this.bossCount * 55,
+      bitValue: (isMajorBoss ? 260 : 80) + this.bossCount * (isMajorBoss ? 110 : 50),
       fireCooldown: 1.6,
       phase: 0,
       hitFlash: 0,
@@ -2557,18 +2599,25 @@ export class GameEngine {
       patternIndex: 0,
       isElite: false,
       isBoss: true,
+      isMajorBoss,
       bossName
     });
 
     audio.bossAlert();
-    this.showBanner(`WARNING // ${bossName} ENGAGED`);
+    this.showBanner(
+      isMajorBoss
+        ? `★ MAJOR BOSS // ${bossName} ENGAGED ★`
+        : `WARNING // ${bossName} ENGAGED`
+    );
     this.emitHud();
   }
 
   // === ENEMY AI ===
   private updateEnemies(dt: number): void {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
+      if (this.mode !== 'playing') break;
       const e = this.enemies[i];
+      if (!e) continue;
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
       if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
       if (e.weakenTimer > 0) e.weakenTimer = Math.max(0, e.weakenTimer - dt);
@@ -2895,7 +2944,9 @@ export class GameEngine {
 
   private updateMortarBombs(dt: number): void {
     for (let i = this.mortarBombs.length - 1; i >= 0; i--) {
+      if (this.mode !== 'playing') break;
       const b = this.mortarBombs[i];
+      if (!b) continue;
       b.progress += dt / b.duration;
       if (b.progress >= 1) {
         this.shockwaves.push({
@@ -2907,10 +2958,11 @@ export class GameEngine {
           life: 0.25
         });
         this.spawnBurst(b.targetX, b.targetY, '#ff7b00', 10);
+        const removeIdx = this.mortarBombs.indexOf(b);
+        if (removeIdx !== -1) this.mortarBombs.splice(removeIdx, 1);
         if (Math.hypot(this.playerX - b.targetX, this.playerY - b.targetY) <= b.radius + 12) {
           this.damagePlayer(b.damage);
         }
-        this.mortarBombs.splice(i, 1);
       }
     }
   }
@@ -3460,7 +3512,9 @@ export class GameEngine {
 
   private updateGravityWells(dt: number): void {
     for (let i = this.gravityWells.length - 1; i >= 0; i--) {
+      if (this.mode !== 'playing') break;
       const gw = this.gravityWells[i];
+      if (!gw) continue;
       gw.life -= dt;
       const pullRadius = 240 + gw.vfxTier * 35;
 
@@ -3478,6 +3532,7 @@ export class GameEngine {
       if (gw.tickTimer <= 0) {
         gw.tickTimer = 0.35;
         for (const e of [...this.enemies]) {
+          if (this.mode !== 'playing') break;
           if (Math.hypot(e.x - gw.x, e.y - gw.y) < 155 + gw.vfxTier * 25) {
             if (gw.vfxTier >= 1) {
               this.arcs.push({
@@ -3495,15 +3550,17 @@ export class GameEngine {
       }
 
       if (gw.life <= 0) {
+        const idx = this.gravityWells.indexOf(gw);
+        if (idx !== -1) this.gravityWells.splice(idx, 1);
         const superMult = gw.vfxTier >= 2 ? 5.5 : 3.0;
         if (gw.vfxTier >= 2) this.triggerScreenFlash('#00f0ff', 0.22);
         this.spawnMultiShockwaves(gw.x, gw.y, 180 + gw.vfxTier * 45, '#00f0ff', 1 + gw.vfxTier);
         for (const e of [...this.enemies]) {
+          if (this.mode !== 'playing') break;
           if (Math.hypot(e.x - gw.x, e.y - gw.y) < 190 + gw.vfxTier * 45) {
             this.damageEnemy(e, Math.round(gw.damage * superMult), true, '#00f0ff');
           }
         }
-        this.gravityWells.splice(i, 1);
       }
     }
   }
@@ -3575,12 +3632,15 @@ export class GameEngine {
 
   private updateProjectiles(dt: number): void {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      if (this.mode !== 'playing') break;
       const p = this.projectiles[i];
+      if (!p) continue;
 
       if (p.life !== undefined) {
         p.life -= dt;
         if (p.life <= 0) {
-          this.projectiles.splice(i, 1);
+          const idx = this.projectiles.indexOf(p);
+          if (idx !== -1) this.projectiles.splice(idx, 1);
           continue;
         }
       }
@@ -3618,13 +3678,15 @@ export class GameEngine {
       }
 
       if (p.x < -60 || p.x > this.width + 80 || p.y < -80 || p.y > this.height + 60) {
-        this.projectiles.splice(i, 1);
+        const idx = this.projectiles.indexOf(p);
+        if (idx !== -1) this.projectiles.splice(idx, 1);
         continue;
       }
 
       if (p.fromPlayer) {
         let remove = false;
         for (const e of [...this.enemies]) {
+          if (this.mode !== 'playing') break;
           if (p.hitIds?.has(e.id)) continue;
           const dx = Math.abs(p.x - e.x);
           const dy = Math.abs(p.y - e.y);
@@ -3641,14 +3703,16 @@ export class GameEngine {
           }
         }
         if (remove) {
-          this.projectiles.splice(i, 1);
+          const idx = this.projectiles.indexOf(p);
+          if (idx !== -1) this.projectiles.splice(idx, 1);
         }
       } else {
         const dist = Math.hypot(p.x - this.playerX, p.y - this.playerY);
         if (dist < 17 + p.radius) {
-          this.damagePlayer(p.damage);
+          const idx = this.projectiles.indexOf(p);
+          if (idx !== -1) this.projectiles.splice(idx, 1);
           this.spawnBurst(p.x, p.y, p.color, 5);
-          this.projectiles.splice(i, 1);
+          this.damagePlayer(p.damage);
         }
       }
     }
@@ -3790,6 +3854,7 @@ export class GameEngine {
     customColor?: string,
     isSecondaryBlast = false
   ): void {
+    if (this.mode !== 'playing') return;
     const idx = this.enemies.indexOf(enemy);
     if (idx === -1) return;
 
@@ -3885,28 +3950,70 @@ export class GameEngine {
 
       if (enemy.isBoss) {
         this.runBossKills += 1;
-        this.screenShake = 12;
+        this.screenShake = enemy.isMajorBoss ? 18 : 12;
         this.projectiles = this.projectiles.filter((p) => p.fromPlayer);
         this.mortarBombs = [];
 
-        const coreDrop = 3 + this.bossCount * 2;
-        this.awardAbyssCores(coreDrop);
-        this.grantLevelUp();
+        if (enemy.isMajorBoss) {
+          // 10,000m MAJOR BOSS: full Boss Relic reward + generous special cores!
+          const majorIdx = Math.max(1, Math.floor(this.bossCount / 10));
+          const coreDrop = 6 + majorIdx * 4;
+          this.awardAbyssCores(coreDrop);
 
-        this.addFloatingText(
-          enemy.x,
-          enemy.y - 24,
-          `GUARDIAN DOWN! +${coreDrop}★`,
-          '#ffd43b',
-          1.3
-        );
+          this.addFloatingText(
+            enemy.x,
+            enemy.y - 26,
+            `★ MAJOR BOSS DOWN! +${coreDrop}★`,
+            '#ffd43b',
+            1.4
+          );
 
-        const bossRelics = rollBossRelicChoices(this.protocolStacks, 3);
-        if (bossRelics.length > 0) {
-          this.pendingChoices = bossRelics;
-          this.mode = 'boss_reward';
+          const bossRelics = rollBossRelicChoices(this.protocolStacks, 3);
+          if (bossRelics.length > 0) {
+            this.pendingChoices = bossRelics;
+            this.pendingRouteAfterProtocol = true;
+            this.mode = 'boss_reward';
+          } else {
+            // Fallback if all boss relics are maxed: offer normal protocol or go straight to route!
+            const fallback = rollProtocolChoices(this.activeChar, this.protocolStacks, this.depth, 3);
+            if (fallback.length > 0) {
+              this.pendingChoices = fallback;
+              this.pendingRouteAfterProtocol = true;
+              this.mode = 'levelup';
+            } else {
+              this.runBits += 500 * majorIdx;
+              this.pendingChoices = [];
+              this.pendingRouteAfterProtocol = false;
+              this.mode = 'route';
+            }
+          }
         } else {
-          this.mode = 'route';
+          // 1,000m MID-BOSS: standard level-up protocol pool (no overpowered Boss Relic!)
+          const coreDrop = 1 + Math.floor(this.bossCount / 5);
+          this.awardAbyssCores(coreDrop);
+
+          this.addFloatingText(
+            enemy.x,
+            enemy.y - 24,
+            `MID-BOSS DOWN! +${coreDrop}★`,
+            '#00f0ff',
+            1.25
+          );
+
+          const midChoices = rollProtocolChoices(this.activeChar, this.protocolStacks, this.depth, 3);
+          if (midChoices.length > 0) {
+            this.pendingChoices = midChoices;
+            this.pendingRouteAfterProtocol = true;
+            this.mode = 'levelup';
+          } else {
+            // All normal protocols maxed: grant bonus CREDIT and proceed safely to route!
+            const bonusCr = 150 * this.bossCount;
+            this.runBits += bonusCr;
+            this.addFloatingText(this.playerX, this.playerY - 40, `ALL MAX! +${bonusCr} CR`, '#ffd43b', 1.15);
+            this.pendingChoices = [];
+            this.pendingRouteAfterProtocol = false;
+            this.mode = 'route';
+          }
         }
         this.emitHud();
       }
@@ -3932,6 +4039,7 @@ export class GameEngine {
   }
 
   private damagePlayer(rawDamage: number, attacker?: Enemy): void {
+    if (this.mode !== 'playing') return;
     if (this.evadeTimer > 0 || this.hitInvuln > 0) return;
 
     if (this.parryTimer > 0) {
@@ -4092,6 +4200,8 @@ export class GameEngine {
 
   private handleGameOver(retreated = false): void {
     this.mode = 'gameover';
+    this.pendingChoices = [];
+    this.pendingRouteAfterProtocol = false;
     if (retreated) {
       audio.upgradeBuy();
     } else {
@@ -4853,6 +4963,7 @@ export class GameEngine {
         : null,
       protocolStacks: { ...this.protocolStacks },
       pendingChoices: this.pendingChoices,
+      pendingRouteAfterProtocol: this.pendingRouteAfterProtocol,
       pendingRoutes: ROUTE_CHOICES,
       lastRun: this.lastRun,
       liveStats:
