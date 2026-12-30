@@ -1024,9 +1024,16 @@ export class AppUI {
           <div class="stat-graph-row">
             <span class="stat-graph-label">${m.label}</span>
             <div class="stat-graph-track">
-              <div class="stat-graph-fill" style="width: ${m.value}%; background: ${m.color}; box-shadow: 0 0 8px ${m.color};"></div>
+              <div class="stat-graph-fill" style="width: ${m.baseValue}%; background: ${m.color};"></div>
+              ${
+                m.gain > 0
+                  ? `<div class="stat-graph-gain" style="left: ${m.baseValue}%; width: ${m.gain}%;"></div>`
+                  : ''
+              }
             </div>
-            <span class="stat-graph-val" style="color: ${m.color};">${m.value}</span>
+            <span class="stat-graph-val" style="color: ${m.color};">
+              ${m.value}${m.gain > 0 ? `<span class="stat-graph-plus">+${m.gain}</span>` : ''}
+            </span>
           </div>
         `
       )

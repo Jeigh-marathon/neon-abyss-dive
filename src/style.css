@@ -1584,7 +1584,7 @@ body,
 
 .stat-graph-row {
   display: grid;
-  grid-template-columns: 56px 1fr 24px;
+  grid-template-columns: 54px 1fr 48px;
   align-items: center;
   gap: 5px;
 }
@@ -1596,6 +1596,7 @@ body,
 }
 
 .stat-graph-track {
+  position: relative;
   height: 7px;
   background: rgba(255, 255, 255, 0.1);
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -1603,12 +1604,31 @@ body,
 }
 
 .stat-graph-fill {
-  height: 100%;
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  opacity: 0.82;
   transition: width 0.18s ease;
+}
+
+.stat-graph-gain {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: #ffffff;
+  box-shadow: 0 0 8px #39ff14, inset 0 0 3px #39ff14;
+  transition: width 0.18s ease, left 0.18s ease;
 }
 
 .stat-graph-val {
   font-family: var(--font-pixel);
   font-size: 8px;
   text-align: right;
+  white-space: nowrap;
+}
+
+.stat-graph-plus {
+  color: var(--lime);
+  margin-left: 2px;
 }

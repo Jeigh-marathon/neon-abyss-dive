@@ -1152,12 +1152,26 @@ export function getVariantUpgradeLevels(
 
 export interface StatGraphMetric {
   label: string;
-  value: number; // 0..100 approximate visual score
+  baseValue: number; // 0..100 unupgraded baseline
+  value: number; // 0..100 current total (base + upgrade gain)
+  gain: number; // value - baseValue
   color: string;
 }
 
 function clampScore(v: number): number {
   return Math.max(8, Math.min(100, Math.round(v)));
+}
+
+function makeMetric(label: string, baseRaw: number, bonusRaw: number, color: string): StatGraphMetric {
+  const baseValue = clampScore(baseRaw);
+  const value = clampScore(baseRaw + bonusRaw);
+  return {
+    label,
+    baseValue,
+    value,
+    gain: Math.max(0, value - baseValue),
+    color
+  };
 }
 
 // Approximate visual stat graph for Weapons (top) and Skills (mid/sup/bot), dynamically reflecting upgrade levels!
@@ -1255,10 +1269,10 @@ export function getSlotStatGraph(
     const areaBoost = variantNum === 0 ? defLv * 0.45 : br.vfxTier * 6 + br.p2 * 0.35;
 
     return [
-      { label: '単発威力', value: clampScore(basePower + pwrBonus * 0.65), color: '#ff4d4d' },
-      { label: '攻撃速度', value: clampScore(baseSpeed + spdBoost), color: '#00f0ff' },
-      { label: '範囲/制圧', value: clampScore(baseArea + areaBoost), color: '#ffe047' },
-      { label: '安定性', value: clampScore(baseEase + (variantNum === 2 ? br.p1 * 0.25 : 0)), color: '#39ff14' }
+      makeMetric('単発威力', basePower, pwrBonus * 0.65, '#ff4d4d'),
+      makeMetric('攻撃速度', baseSpeed, spdBoost, '#00f0ff'),
+      makeMetric('範囲/制圧', baseArea, areaBoost, '#ffe047'),
+      makeMetric('安定性', baseEase, variantNum === 2 ? br.p1 * 0.25 : 0, '#39ff14')
     ];
   }
 
@@ -1270,10 +1284,10 @@ export function getSlotStatGraph(
     const baseUtil = variantNum === 1 ? 38 : variantNum === 2 ? 88 : 68;
 
     return [
-      { label: 'スキル威力', value: clampScore(basePwr + pwrBonus * 0.65), color: '#ff4d4d' },
-      { label: '回転率(CT)', value: clampScore(baseRot + cdrBonus), color: '#00f0ff' },
-      { label: '攻撃範囲', value: clampScore(baseArea + br.vfxTier * 5), color: '#ffe047' },
-      { label: '制圧/補助', value: clampScore(baseUtil + (variantNum === 2 ? br.p1 * 0.35 : 0)), color: '#39ff14' }
+      makeMetric('スキル威力', basePwr, pwrBonus * 0.65, '#ff4d4d'),
+      makeMetric('回転率(CT)', baseRot, cdrBonus, '#00f0ff'),
+      makeMetric('攻撃範囲', baseArea, br.vfxTier * 5, '#ffe047'),
+      makeMetric('制圧/補助', baseUtil, variantNum === 2 ? br.p1 * 0.35 : 0, '#39ff14')
     ];
   }
 
@@ -1285,10 +1299,10 @@ export function getSlotStatGraph(
     const baseEase = variantNum === 1 ? 38 : variantNum === 2 ? 90 : 80;
 
     return [
-      { label: '火力強化', value: clampScore(baseAtk + pwrBonus * 0.55), color: '#ff4d4d' },
-      { label: '回転率(CT)', value: clampScore(baseRot + cdrBonus), color: '#00f0ff' },
-      { label: '回復/耐久', value: clampScore(baseSus + (variantNum === 2 ? pwrBonus * 0.45 : defLv * 0.45)), color: '#39ff14' },
-      { label: '安定性', value: clampScore(baseEase), color: '#ffe047' }
+      makeMetric('火力強化', baseAtk, pwrBonus * 0.55, '#ff4d4d'),
+      makeMetric('回転率(CT)', baseRot, cdrBonus, '#00f0ff'),
+      makeMetric('回復/耐久', baseSus, variantNum === 2 ? pwrBonus * 0.45 : defLv * 0.45, '#39ff14'),
+      makeMetric('安定性', baseEase, 0, '#ffe047')
     ];
   }
 
@@ -1299,10 +1313,10 @@ export function getSlotStatGraph(
   const baseEase = variantNum === 1 ? 34 : variantNum === 2 ? 92 : 76;
 
   return [
-    { label: '反撃火力', value: clampScore(baseCnt + pwrBonus * 0.6), color: '#ff4d4d' },
-    { label: '回転率(CT)', value: clampScore(baseRot + cdrBonus), color: '#00f0ff' },
-    { label: '防御/生存', value: clampScore(baseDef + (variantNum === 2 ? br.p1 * 0.35 : defLv * 0.4)), color: '#39ff14' },
-    { label: '扱いやすさ', value: clampScore(baseEase), color: '#ffe047' }
+    makeMetric('反撃火力', baseCnt, pwrBonus * 0.6, '#ff4d4d'),
+    makeMetric('回転率(CT)', baseRot, cdrBonus, '#00f0ff'),
+    makeMetric('防御/生存', baseDef, variantNum === 2 ? br.p1 * 0.35 : defLv * 0.4, '#39ff14'),
+    makeMetric('扱いやすさ', baseEase, 0, '#ffe047')
   ];
 }
 
