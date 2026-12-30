@@ -1850,3 +1850,30 @@ body,
   font-size: 10px;
   color: var(--text-dim);
 }
+
+/* Equipment Multi-Stat AND/OR Filter & Sort Panel */
+.gear-filter-panel {
+  background: rgba(8, 14, 32, 0.9);
+  border: 1px solid rgba(0, 240, 255, 0.3);
+  padding: 8px 9px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gear-filter-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.gear-logic-toggle,
+.gear-stat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}

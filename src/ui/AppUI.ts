@@ -4,6 +4,7 @@ import {
   GEAR_RARITY_STYLES,
   GEAR_SLOTS,
   GEAR_SLOT_LABELS,
+  GEAR_STAT_LABELS,
   NORMAL_GEAR_SLOTS,
   aggregateEquippedGear,
   formatAccessoryTrait,
@@ -49,6 +50,7 @@ import type {
   GameMode,
   GearRarity,
   GearSlot,
+  GearStatKey,
   HudSnapshot,
   ProtocolDef,
   ProtocolId,
@@ -90,6 +92,8 @@ export class AppUI {
   private globalScrollTop = 0;
   private equipScrollTop = 0;
   private selectedGearSlot: GearSlot | null = null;
+  private equipStatFilters = new Set<GearStatKey>();
+  private equipFilterLogic: 'and' | 'or' = 'and';
 
   // Cached playing HUD elements
   private hpFill?: HTMLElement;
@@ -193,8 +197,10 @@ export class AppUI {
       if (modeChanged) {
         this.equipScrollTop = 0;
         this.selectedGearSlot = null;
+        this.equipStatFilters.clear();
       }
-      const key = `equip_${this.selectedGearSlot ?? 'root'}_${save.bits}_${save.activeEventMode}_${JSON.stringify(save.equippedGear)}_${save.gearInventory.length}_${save.gearInventory[0]?.uid ?? ''}`;
+      const statFilterKey = [...this.equipStatFilters].sort().join(',');
+      const key = `equip_${this.selectedGearSlot ?? 'root'}_${this.equipFilterLogic}_${statFilterKey}_${save.bits}_${save.activeEventMode}_${JSON.stringify(save.equippedGear)}_${save.gearInventory.length}_${save.gearInventory[0]?.uid ?? ''}`;
       if (modeChanged || this.renderedKey !== key) {
         this.renderedMode = 'equipment';
         this.renderedKey = key;
@@ -431,9 +437,77 @@ export class AppUI {
         ? save.gearInventory.find((g) => g.uid === equippedUid)
         : null;
 
-      const slotItems = save.gearInventory
-        .filter((g) => g.slot === slot)
-        .sort((a, b) => GEAR_RARITY_STYLES[b.rarity].order - GEAR_RARITY_STYLES[a.rarity].order);
+      const allSlotItems = save.gearInventory.filter((g) => g.slot === slot);
+      const selectedStats = [...this.equipStatFilters];
+      const hasStatFilter = selectedStats.length > 0;
+
+      const filteredSlotItems = hasStatFilter
+        ? allSlotItems.filter((g) => {
+            if (this.equipFilterLogic === 'and') {
+              return selectedStats.every((k) => (g.stats[k] ?? 0) > 0);
+            }
+            return selectedStats.some((k) => (g.stats[k] ?? 0) > 0);
+          })
+        : allSlotItems;
+
+      const slotItems = [...filteredSlotItems].sort((a, b) => {
+        if (hasStatFilter) {
+          const sumA = selectedStats.reduce((acc, k) => acc + (a.stats[k] ?? 0), 0);
+          const sumB = selectedStats.reduce((acc, k) => acc + (b.stats[k] ?? 0), 0);
+          if (Math.abs(sumB - sumA) > 0.001) return sumB - sumA;
+        }
+        const rDiff = GEAR_RARITY_STYLES[b.rarity].order - GEAR_RARITY_STYLES[a.rarity].order;
+        if (rDiff !== 0) return rDiff;
+        return (b.rollQuality ?? 50) - (a.rollQuality ?? 50);
+      });
+
+      const statKeysOrder: GearStatKey[] = [
+        'atkPct',
+        'hpPct',
+        'spdPct',
+        'critPct',
+        'defPct',
+        'sklPct',
+        'bitPct'
+      ];
+      const statFilterChipsHtml = statKeysOrder
+        .map((k) => {
+          const active = this.equipStatFilters.has(k);
+          return `<button class="slot-sw-btn ${active ? 'active' : ''}" data-gear-stat-toggle="${k}">${GEAR_STAT_LABELS[k]}</button>`;
+        })
+        .join('');
+
+      const filterPanelHtml = `
+        <div class="gear-filter-panel">
+          <div class="gear-filter-top">
+            <span style="font-size: 11px; color: var(--cyan); font-weight: bold;">
+              効果で絞り込み＆並び替え (${slotItems.length}/${allSlotItems.length}件${hasStatFilter ? '・選択効果の合計値順' : '・レア度順'})
+            </span>
+            <div class="gear-logic-toggle">
+              <button
+                class="slot-sw-btn ${this.equipFilterLogic === 'and' ? 'active' : ''}"
+                data-gear-logic="and"
+                title="選んだ効果をすべて持っている装備だけ表示"
+              >
+                すべて含む (AND)
+              </button>
+              <button
+                class="slot-sw-btn ${this.equipFilterLogic === 'or' ? 'active' : ''}"
+                data-gear-logic="or"
+                title="選んだ効果のどれか1つでも持つ装備を表示"
+              >
+                いずれか含む (OR)
+              </button>
+              ${
+                hasStatFilter
+                  ? `<button class="icon-btn" id="btn-gear-stat-clear" style="padding: 2px 7px; font-size: 9px; border-color: var(--danger); color: var(--danger);">解除</button>`
+                  : ''
+              }
+            </div>
+          </div>
+          <div class="gear-stat-chips">${statFilterChipsHtml}</div>
+        </div>
+      `;
 
       const currentBoxHtml = equippedItem
         ? (() => {
@@ -474,8 +548,11 @@ export class AppUI {
       const itemsHtml =
         slotItems.length === 0
           ? `<div style="text-align: center; padding: 26px 12px; color: var(--text-dim); font-size: 12px;">
-              「${slotInfo.ja}」に装着できるアイテムを所持していません。<br/>
-              ${slot === 'special' ? '特別なイベントアイテム専用の空き枠です。' : '10万mごとの抽選や通常ドロップ（レア0.01%）で入手できます。'}
+              ${
+                hasStatFilter
+                  ? `選択した効果条件（${this.equipFilterLogic === 'and' ? 'すべて含む' : 'いずれか含む'}）に一致する装備がありません。<br/><button class="icon-btn" id="btn-gear-stat-clear-empty" style="margin-top: 8px;">絞り込みを解除する</button>`
+                  : `「${slotInfo.ja}」に装着できるアイテムを所持していません。<br/>${slot === 'special' ? '特別なイベントアイテム専用の空き枠です。' : '10万mごとの抽選や通常ドロップ（レア0.01%）で入手できます。'}`
+              }
             </div>`
           : slotItems
               .map((item) => {
@@ -544,6 +621,7 @@ export class AppUI {
             </div>
 
             ${currentBoxHtml}
+            ${filterPanelHtml}
             <div class="gear-inv-grid">${itemsHtml}</div>
 
             <div class="btn-row" style="margin-top: 12px;">
@@ -563,12 +641,40 @@ export class AppUI {
 
       const goBack = () => {
         this.selectedGearSlot = null;
+        this.equipStatFilters.clear();
         this.equipScrollTop = 0;
         this.renderedKey = '';
         this.renderEquipmentScreen(this.engine.getSave());
       };
       this.root.querySelector('#btn-gear-back-slots')?.addEventListener('click', goBack);
       this.root.querySelector('#btn-gear-back-slots-btm')?.addEventListener('click', goBack);
+
+      this.root.querySelectorAll<HTMLButtonElement>('[data-gear-stat-toggle]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const key = btn.dataset.gearStatToggle as GearStatKey;
+          if (this.equipStatFilters.has(key)) {
+            this.equipStatFilters.delete(key);
+          } else {
+            this.equipStatFilters.add(key);
+          }
+          this.renderedKey = '';
+          this.renderEquipmentScreen(this.engine.getSave());
+        });
+      });
+      this.root.querySelectorAll<HTMLButtonElement>('[data-gear-logic]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.equipFilterLogic = btn.dataset.gearLogic as 'and' | 'or';
+          this.renderedKey = '';
+          this.renderEquipmentScreen(this.engine.getSave());
+        });
+      });
+      const clearStatFilters = () => {
+        this.equipStatFilters.clear();
+        this.renderedKey = '';
+        this.renderEquipmentScreen(this.engine.getSave());
+      };
+      this.root.querySelector('#btn-gear-stat-clear')?.addEventListener('click', clearStatFilters);
+      this.root.querySelector('#btn-gear-stat-clear-empty')?.addEventListener('click', clearStatFilters);
 
       this.root.querySelectorAll<HTMLButtonElement>('[data-gear-equip]').forEach((btn) => {
         btn.addEventListener('click', () => {
