@@ -42,6 +42,7 @@ import {
 import { PROTOCOL_DEFS, UPGRADE_DEFS, calcUpgradeBulk, getUpgradeCost } from '../game/constants';
 import type { GameEngine } from '../game/engine';
 import { getCharacterSprites, getSpriteDataUrl } from '../game/sprites';
+import { MAX_GEAR_PRESETS_LIMIT, getPresetExpandCost } from '../game/storage';
 import type {
   AccessoryTraitId,
   CharacterId,
@@ -198,9 +199,10 @@ export class AppUI {
         this.equipScrollTop = 0;
         this.selectedGearSlot = null;
         this.equipStatFilters.clear();
+        this.viewingChar = save.selectedChar;
       }
       const statFilterKey = [...this.equipStatFilters].sort().join(',');
-      const key = `equip_${this.selectedGearSlot ?? 'root'}_${this.equipFilterLogic}_${statFilterKey}_${save.bits}_${save.activeEventMode}_${JSON.stringify(save.equippedGear)}_${save.gearInventory.length}_${save.gearInventory[0]?.uid ?? ''}`;
+      const key = `equip_${this.viewingChar}_${this.selectedGearSlot ?? 'root'}_${this.equipFilterLogic}_${statFilterKey}_${save.bits}_${save.cores}_${save.maxGearPresets}_${save.activeEventMode}_${JSON.stringify(save.equippedGearByChar[this.viewingChar])}_${JSON.stringify(save.gearPresets)}_${save.gearInventory.length}_${save.gearInventory[0]?.uid ?? ''}`;
       if (modeChanged || this.renderedKey !== key) {
         this.renderedMode = 'equipment';
         this.renderedKey = key;
@@ -428,11 +430,14 @@ export class AppUI {
       this.equipScrollTop = prevPanel.scrollTop;
     }
 
+    const activeCharDef = getCharacterDef(this.viewingChar);
+    const charEquipped = save.equippedGearByChar[this.viewingChar];
+
     // === STEP 2: SLOT ITEM PICKER VIEW ===
     if (this.selectedGearSlot !== null) {
       const slot = this.selectedGearSlot;
       const slotInfo = GEAR_SLOT_LABELS[slot];
-      const equippedUid = save.equippedGear[slot];
+      const equippedUid = charEquipped[slot];
       const equippedItem = equippedUid
         ? save.gearInventory.find((g) => g.uid === equippedUid)
         : null;
@@ -613,8 +618,8 @@ export class AppUI {
               <div style="display: flex; align-items: center; gap: 8px;">
                 <button class="icon-btn" id="btn-gear-back-slots" style="padding: 6px 10px;">◀ 部位一覧</button>
                 <div>
-                  <div class="pixel-num" style="color: #ffe047; font-size: 12px;">${slotInfo.ja} [${slotInfo.code}] // アイテム選択</div>
-                  <div style="font-size: 11px; color: var(--text-dim);">所持数: ${slotItems.length}個</div>
+                  <div class="pixel-num" style="color: #ffe047; font-size: 12px;">${activeCharDef.name} // ${slotInfo.ja} [${slotInfo.code}]</div>
+                  <div style="font-size: 11px; color: var(--text-dim);">所持数: ${allSlotItems.length}個</div>
                 </div>
               </div>
               <div class="bit-badge">◆ ${save.bits}</div>
@@ -678,12 +683,12 @@ export class AppUI {
 
       this.root.querySelectorAll<HTMLButtonElement>('[data-gear-equip]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          this.engine.equipGear(btn.dataset.gearEquip || '');
+          this.engine.equipGear(this.viewingChar, btn.dataset.gearEquip || '');
         });
       });
       this.root.querySelectorAll<HTMLButtonElement>('[data-gear-unequip]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          this.engine.unequipGear(btn.dataset.gearUnequip as GearSlot);
+          this.engine.unequipGear(this.viewingChar, btn.dataset.gearUnequip as GearSlot);
         });
       });
       this.root.querySelectorAll<HTMLButtonElement>('[data-gear-salvage]').forEach((btn) => {
@@ -694,11 +699,49 @@ export class AppUI {
       return;
     }
 
-    // === STEP 1: 6-SLOT OVERVIEW (Click any part to open its item picker!) ===
-    const bonuses = aggregateEquippedGear(save.gearInventory, save.equippedGear);
+    // === STEP 1: 6-SLOT OVERVIEW (Per-Character Tabs + My Sets + Clickable Slots!) ===
+    const bonuses = aggregateEquippedGear(save.gearInventory, charEquipped);
+
+    const charTabsHtml = CHARACTERS.map((c) => {
+      const active = c.id === this.viewingChar;
+      const isSelected = c.id === save.selectedChar;
+      const eqCount = GEAR_SLOTS.filter((s) => Boolean(save.equippedGearByChar[c.id][s])).length;
+      return `
+        <button
+          class="char-tab-btn ${active ? 'active' : ''}"
+          data-equip-char="${c.id}"
+          style="${active ? `border-color: ${c.accent}; color: ${c.accent};` : ''}"
+        >
+          <span>${c.name}${isSelected ? ' ★' : ''}</span>
+          <span style="font-size: 8px; opacity: 0.85;">装備 ${eqCount}/6</span>
+        </button>
+      `;
+    }).join('');
+
+    const expandCost = getPresetExpandCost(save.maxGearPresets);
+    const canExpand =
+      save.maxGearPresets < MAX_GEAR_PRESETS_LIMIT && save.cores >= expandCost;
+
+    const presetsHtml = save.gearPresets
+      .map((preset, idx) => {
+        const count = GEAR_SLOTS.filter((s) => Boolean(preset.gear[s])).length;
+        return `
+          <div class="gear-preset-chip">
+            <div class="gear-preset-head">
+              <span class="pixel-num" style="font-size: 9px; color: var(--cyan);">${preset.name}</span>
+              <span style="font-size: 10px; color: var(--text-dim);">${count}/6</span>
+            </div>
+            <div class="gear-preset-btns">
+              <button class="slot-sw-btn active" data-preset-apply="${idx}" ${count === 0 ? 'disabled' : ''}>装着</button>
+              <button class="slot-sw-btn" data-preset-save="${idx}">登録</button>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
 
     const renderSlotCard = (slot: GearSlot, isSpecialSlot = false): string => {
-      const uid = save.equippedGear[slot];
+      const uid = charEquipped[slot];
       const item = uid ? save.gearInventory.find((g) => g.uid === uid) : null;
       const slotInfo = GEAR_SLOT_LABELS[slot];
       const ownedCount = save.gearInventory.filter((g) => g.slot === slot).length;
@@ -781,12 +824,31 @@ export class AppUI {
         <div class="modal-panel wide-modal equip-fixed-modal" id="equip-modal-panel">
           <div class="upgrade-header">
             <div>
-              <div class="pixel-num" style="color: #ffe047; font-size: 13px;">GEAR & ACCESSORIES // 装備部位選択</div>
+              <div class="pixel-num" style="color: #ffe047; font-size: 13px;">GEAR & ACCESSORIES // 装備 (${activeCharDef.name})</div>
               <div style="font-size: 11px; color: var(--text-dim);">
-                装着・変更したい部位をタップしてください（総所持数: ${save.gearInventory.length}個）
+                キャラごとに自由に装着可能・部位をタップして選択（総所持: ${save.gearInventory.length}個）
               </div>
             </div>
-            <div class="bit-badge">◆ ${save.bits}</div>
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <div class="bit-badge">◆ ${save.bits}</div>
+              <div class="bit-badge" style="color: #ff9f1c;">★ ${save.cores}</div>
+            </div>
+          </div>
+
+          <div class="char-tabs-row compact" style="margin-bottom: 8px;">${charTabsHtml}</div>
+
+          <div class="gear-presets-panel">
+            <div class="gear-filter-top">
+              <span style="font-size: 11px; color: #ffe047; font-weight: bold;">
+                装備マイセット (${save.gearPresets.length} / ${MAX_GEAR_PRESETS_LIMIT}枠)
+              </span>
+              ${
+                save.maxGearPresets < MAX_GEAR_PRESETS_LIMIT
+                  ? `<button class="icon-btn" id="btn-expand-presets" style="border-color: #ff9f1c; color: #ff9f1c;" ${canExpand ? '' : 'disabled'}>+1枠拡張 (★${expandCost})</button>`
+                  : `<span style="font-size: 10px; color: var(--lime);">MAX枠解放済み</span>`
+              }
+            </div>
+            <div class="gear-presets-row">${presetsHtml}</div>
           </div>
 
           <div class="gear-slots-grid">${equippedNormalSlotsHtml}</div>
@@ -830,6 +892,32 @@ export class AppUI {
         this.equipScrollTop = panelEl.scrollTop;
       });
     }
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-equip-char]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.viewingChar = btn.dataset.equipChar as CharacterId;
+        this.renderedKey = '';
+        this.renderEquipmentScreen(this.engine.getSave());
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-preset-apply]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.presetApply || '0');
+        this.engine.applyGearPreset(idx, this.viewingChar);
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-preset-save]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.presetSave || '0');
+        this.engine.saveGearPreset(idx, this.viewingChar);
+      });
+    });
+
+    this.root.querySelector('#btn-expand-presets')?.addEventListener('click', () => {
+      this.engine.expandGearPresets();
+    });
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-open-gear-slot]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1725,18 +1813,19 @@ export class AppUI {
     });
   }
 
+  // Unified neon rarity palette matching Equipment (Brown -> Silver -> Gold -> Purple -> Red-Orange)
   private getRarityStyle(rarity: ProtocolRarity): { border: string; tagColor: string; glow: string } {
     switch (rarity) {
       case 'common':
-        return { border: '#00f0ff', tagColor: '#00f0ff', glow: 'rgba(0,240,255,0.18)' };
+        return { border: '#a97142', tagColor: '#a97142', glow: 'rgba(169,113,66,0.3)' };
       case 'uncommon':
-        return { border: '#39ff14', tagColor: '#39ff14', glow: 'rgba(57,255,20,0.22)' };
-      case 'exclusive':
-        return { border: '#c77dff', tagColor: '#c77dff', glow: 'rgba(199,125,255,0.28)' };
+        return { border: '#c8d6e5', tagColor: '#c8d6e5', glow: 'rgba(200,214,229,0.38)' };
       case 'rare':
-        return { border: '#ff3b5c', tagColor: '#ff3b5c', glow: 'rgba(255,59,92,0.38)' };
+        return { border: '#ffe047', tagColor: '#ffe047', glow: 'rgba(255,224,71,0.46)' };
+      case 'exclusive':
+        return { border: '#d46bff', tagColor: '#d46bff', glow: 'rgba(212,107,255,0.52)' };
       case 'boss':
-        return { border: '#ffd43b', tagColor: '#ffd43b', glow: 'rgba(255,212,59,0.42)' };
+        return { border: '#ff4d1a', tagColor: '#ff4d1a', glow: 'rgba(255,77,26,0.62)' };
     }
   }
 
@@ -1860,8 +1949,9 @@ export class AppUI {
             })
             .join('');
 
+    const charGear = save.equippedGearByChar[hud.characterId];
     const equippedGearRows = GEAR_SLOTS.map((slot) => {
-      const uid = save.equippedGear[slot];
+      const uid = charGear[slot];
       const item = uid ? save.gearInventory.find((g) => g.uid === uid) : null;
       if (!item) return '';
       const st = GEAR_RARITY_STYLES[item.rarity];
@@ -2184,11 +2274,10 @@ export class AppUI {
     if (this.holdBtn) {
       if (hud.holdMode) {
         this.holdBtn.classList.add('hold-active');
-        this.holdBtn.textContent = `■ HOLD (THREAT ${hud.threatLevel.toFixed(1)})`;
+        this.holdBtn.textContent = '■ HOLD (待機)';
       } else {
         this.holdBtn.classList.remove('hold-active');
-        this.holdBtn.textContent =
-          hud.threatLevel > 0.2 ? `▶ ADVANCE (T:${hud.threatLevel.toFixed(1)})` : '▶ ADVANCE';
+        this.holdBtn.textContent = '▶ ADVANCE';
       }
     }
     if (this.soundBtn) this.soundBtn.textContent = save.soundEnabled ? 'SFX:ON' : 'SFX:OFF';

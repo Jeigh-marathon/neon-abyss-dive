@@ -45,7 +45,7 @@ export const CREDIT_NODES: CreditNodeDef[] = [
     baseCost: 260,
     costMult: 1.55,
     description: '中盤以降の火力を底上げしつつクリティカル性能を強化する第2ティア。',
-    stepBonusDesc: '解放: 会心率 +8% / Lv.75達成: 通常攻撃の連撃・ビーム数 +1＆水色ノード解放',
+    stepBonusDesc: '解放: 会心率 +5% / Lv.75達成: 通常攻撃の連撃・ビーム数 +1＆水色ノード解放',
     statText: (lv) => `追加攻撃力 +${(lv * 1.15).toFixed(1)}% / 会心威力 +${(lv * 0.25).toFixed(1)}%`
   },
   {

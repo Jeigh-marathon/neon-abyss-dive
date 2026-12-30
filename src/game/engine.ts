@@ -30,7 +30,13 @@ import {
   rollProtocolChoices
 } from './constants';
 import { drawSprite, getCharacterSprites } from './sprites';
-import { loadSaveData, persistSaveData, resetSaveData } from './storage';
+import {
+  MAX_GEAR_PRESETS_LIMIT,
+  getPresetExpandCost,
+  loadSaveData,
+  persistSaveData,
+  resetSaveData
+} from './storage';
 import type {
   CharacterId,
   CharacterTreeState,
@@ -384,23 +390,23 @@ export class GameEngine {
     this.handleGameOver(true);
   }
 
-  private getGearBonuses(): AggregatedGearBonuses {
-    return aggregateEquippedGear(this.save.gearInventory, this.save.equippedGear);
+  private getGearBonuses(charId: CharacterId = this.activeChar): AggregatedGearBonuses {
+    return aggregateEquippedGear(this.save.gearInventory, this.save.equippedGearByChar[charId]);
   }
 
-  public equipGear(uid: string): boolean {
+  public equipGear(charId: CharacterId, uid: string): boolean {
     const item = this.save.gearInventory.find((g) => g.uid === uid);
     if (!item) return false;
-    this.save.equippedGear[item.slot] = item.uid;
+    this.save.equippedGearByChar[charId][item.slot] = item.uid;
     persistSaveData(this.save);
     audio.upgradeBuy();
     this.emitHud();
     return true;
   }
 
-  public unequipGear(slot: GearSlot): boolean {
-    if (!this.save.equippedGear[slot]) return false;
-    this.save.equippedGear[slot] = null;
+  public unequipGear(charId: CharacterId, slot: GearSlot): boolean {
+    if (!this.save.equippedGearByChar[charId][slot]) return false;
+    this.save.equippedGearByChar[charId][slot] = null;
     persistSaveData(this.save);
     audio.upgradeBuy();
     this.emitHud();
@@ -411,13 +417,63 @@ export class GameEngine {
     const idx = this.save.gearInventory.findIndex((g) => g.uid === uid);
     if (idx === -1) return false;
     const item = this.save.gearInventory[idx];
-    if (this.save.equippedGear[item.slot] === item.uid) {
-      this.save.equippedGear[item.slot] = null;
+    for (const cid of ['striker', 'phantom', 'architect'] as CharacterId[]) {
+      if (this.save.equippedGearByChar[cid][item.slot] === item.uid) {
+        this.save.equippedGearByChar[cid][item.slot] = null;
+      }
+    }
+    for (const preset of this.save.gearPresets) {
+      if (preset.gear[item.slot] === item.uid) {
+        preset.gear[item.slot] = null;
+      }
     }
     this.save.gearInventory.splice(idx, 1);
     this.save.bits += GEAR_RARITY_STYLES[item.rarity].salvageBits;
     persistSaveData(this.save);
     audio.upgradeBuy();
+    this.emitHud();
+    return true;
+  }
+
+  public saveGearPreset(index: number, charId: CharacterId): boolean {
+    const preset = this.save.gearPresets[index];
+    if (!preset) return false;
+    preset.gear = { ...this.save.equippedGearByChar[charId] };
+    persistSaveData(this.save);
+    audio.upgradeBuy();
+    this.emitHud();
+    return true;
+  }
+
+  public applyGearPreset(index: number, charId: CharacterId): boolean {
+    const preset = this.save.gearPresets[index];
+    if (!preset) return false;
+    this.save.equippedGearByChar[charId] = { ...preset.gear };
+    persistSaveData(this.save);
+    audio.levelUp();
+    this.emitHud();
+    return true;
+  }
+
+  public expandGearPresets(): boolean {
+    if (this.save.maxGearPresets >= MAX_GEAR_PRESETS_LIMIT) return false;
+    const cost = getPresetExpandCost(this.save.maxGearPresets);
+    if (this.save.cores < cost) return false;
+    this.save.cores -= cost;
+    this.save.maxGearPresets += 1;
+    this.save.gearPresets.push({
+      name: `MY SET ${this.save.maxGearPresets}`,
+      gear: {
+        head: null,
+        body: null,
+        arms: null,
+        legs: null,
+        accessory: null,
+        special: null
+      }
+    });
+    persistSaveData(this.save);
+    audio.levelUp();
     this.emitHud();
     return true;
   }
@@ -674,7 +730,7 @@ export class GameEngine {
     this.hp = this.maxHp;
     this.shield = 0;
     this.exp = 0;
-    this.expToNext = 28;
+    this.expToNext = 32;
     this.level = 1;
 
     this.fireMaxInterval = this.calcFireInterval();
@@ -1753,11 +1809,12 @@ export class GameEngine {
     const a2 = this.getNodeLv('atk_2');
     const a3 = this.getNodeLv('atk_3');
 
-    let chance = this.activeChar === 'phantom' ? 0.15 : 0.07;
-    let mult = 1.7;
+    // Tightened crit baseline so 100% crit is strictly achievable only on dedicated crit builds!
+    let chance = this.activeChar === 'phantom' ? 0.08 : 0.05;
+    let mult = 1.65;
 
     if (this.isChargePrimary()) {
-      chance += 0.18;
+      chance += 0.08;
       mult += 0.35;
       if (this.activeChar === 'phantom') {
         const br = this.getBranchStats('top', 1);
@@ -1765,28 +1822,28 @@ export class GameEngine {
       }
     }
 
-    if (a2 >= 1) chance += 0.08;
+    if (a2 >= 1) chance += 0.05;
     mult += a2 * 0.0025;
     if (a3 >= 150) mult += 0.45;
 
-    chance += this.getStack('crit') * 0.12;
-    mult += this.getStack('crit') * 0.2;
-    chance += this.getStack('vampiric') * 0.06;
-    chance += this.getStack('boss_shatter_spine') * 0.15;
+    chance += this.getStack('crit') * 0.05;
+    mult += this.getStack('crit') * 0.15;
+    chance += this.getStack('vampiric') * 0.03;
+    chance += this.getStack('boss_shatter_spine') * 0.06;
 
-    if (this.flashCritBuff > 0) chance += 0.45;
+    if (this.flashCritBuff > 0) chance += 0.2;
     if (this.activeChar === 'striker' && this.skill2Active > 0 && this.skill2VariantActive === 1) {
-      chance += 0.45;
+      chance += 0.2;
     }
     if (this.activeChar === 'phantom') {
       if (this.skill2Active > 0) {
-        chance += this.skill2VariantActive === 1 ? 0.45 : 0.3;
+        chance += this.skill2VariantActive === 1 ? 0.22 : 0.12;
         if (this.skill2VariantActive === 1) {
           const br = this.getBranchStats('sup', 1);
           mult += 0.4 + br.p1 * 0.04;
         }
       }
-      if (this.parryCritBuff > 0) chance = 1.0;
+      if (this.parryCritBuff > 0) chance += 0.35;
     }
 
     const gear = this.getGearBonuses();
@@ -2177,7 +2234,6 @@ export class GameEngine {
     }
 
     const inEncounter = this.enemies.length > 0;
-    const activeBoss = this.enemies.find((e) => e.isBoss);
 
     // Cursed blood_pact demerit: continuous HP drain during combat!
     const pactDrain = this.getGearBonuses().cursedEffects.get('blood_pact');
@@ -2190,11 +2246,8 @@ export class GameEngine {
       }
     }
 
-    if (this.holdMode && !activeBoss) {
-      this.threatLevel = Math.min(5, this.threatLevel + dt * 0.12);
-    } else if (!inEncounter) {
-      this.threatLevel = Math.max(0, this.threatLevel - dt * 0.2);
-    }
+    // HOLD no longer artificially buffs/resets enemies; layer EXP vs expToNext naturally motivates advancing!
+    this.threatLevel = 0;
 
     if (!inEncounter) {
       this.playerX += (this.homePlayerX - this.playerX) * Math.min(1, dt * 10);
@@ -2353,18 +2406,18 @@ export class GameEngine {
 
   private spawnWaveEnemy(homeX: number, isFrontSlot: boolean, initialDelay: number): void {
     const d = this.depth;
-    const threatMult = 1 + this.threatLevel * 0.16;
     const routeHpMult = this.activeRoute === 'overclock' ? 1.25 : 1.0;
     const routeDmgMult = this.activeRoute === 'safe' ? 0.88 : 1.0;
 
-    const hpScale = (1 + d / 210 + Math.pow(d / 620, 1.55)) * threatMult * routeHpMult;
-    const dmgScale = (1 + d / 340 + Math.pow(d / 900, 1.35)) * threatMult * routeDmgMult;
+    const hpScale = (1 + d / 210 + Math.pow(d / 620, 1.55)) * routeHpMult;
+    const dmgScale = (1 + d / 340 + Math.pow(d / 900, 1.35)) * routeDmgMult;
+    // Layer-based EXP scaling: deeper layers give significantly more EXP so camping shallow layers is inefficient!
+    const layerExpScale = 1 + d / 160 + Math.pow(d / 450, 1.5);
+    const layerBitScale = 1 + d / 320;
 
     const eliteChance = Math.min(
-      0.65,
-      (d > 100 ? 0.11 : 0.04) +
-        this.threatLevel * 0.09 +
-        (this.activeRoute === 'elite' ? 0.18 : 0)
+      0.55,
+      (d > 100 ? 0.11 : 0.04) + (this.activeRoute === 'elite' ? 0.18 : 0)
     );
     const isElite = Math.random() < eliteChance;
 
@@ -2423,7 +2476,6 @@ export class GameEngine {
       bitValue = Math.round(bitValue * 3.6);
     }
 
-    const rewardThreatMult = 1 + this.threatLevel * 0.16;
     const routeExpMult = this.activeRoute === 'elite' ? 1.45 : 1.0;
     const routeBitMult =
       this.activeRoute === 'overclock' ? 1.7 : this.activeRoute === 'elite' ? 1.45 : 1.0;
@@ -2441,8 +2493,8 @@ export class GameEngine {
       maxHp: Math.round(hp),
       speed: 220,
       damage: Math.round(damage),
-      expValue: Math.round(expValue * rewardThreatMult * routeExpMult),
-      bitValue: Math.max(1, Math.round(bitValue * rewardThreatMult * routeBitMult)),
+      expValue: Math.round(expValue * layerExpScale * routeExpMult),
+      bitValue: Math.max(1, Math.round(bitValue * layerBitScale * routeBitMult)),
       fireCooldown: 1.1 + initialDelay,
       phase: Math.random() * Math.PI * 2,
       hitFlash: 0,
@@ -2470,6 +2522,7 @@ export class GameEngine {
     const hpScale = 1 + this.depth / 220 + Math.pow(this.bossCount, 1.55) * 1.1;
     const dmgScale = 1 + this.depth / 380 + (this.bossCount - 1) * 0.45;
     const hp = Math.round(580 * hpScale);
+    const bossExp = Math.round(140 * (1 + this.depth / 160 + Math.pow(this.depth / 450, 1.5)));
     const bossName = `GUARDIAN MK-${this.bossCount}`;
     const bossHomeX = Math.max(this.homePlayerX + 210, this.width * 0.74);
 
@@ -2486,7 +2539,7 @@ export class GameEngine {
       maxHp: hp,
       speed: 170,
       damage: Math.round(24 * dmgScale),
-      expValue: 130,
+      expValue: bossExp,
       bitValue: 85 + this.bossCount * 55,
       fireCooldown: 1.6,
       phase: 0,
@@ -3870,7 +3923,8 @@ export class GameEngine {
 
   private grantLevelUp(): void {
     this.level += 1;
-    this.expToNext = Math.floor(28 * Math.pow(1.23, this.level - 1));
+    // Steep exponential required EXP curve so staying on shallow layers quickly loses efficiency!
+    this.expToNext = Math.floor(32 * Math.pow(1.32, this.level - 1));
     this.pendingLevelUps += 1;
     audio.levelUp();
     this.addFloatingText(this.playerX, this.playerY - 40, `LV ${this.level}! SKILL READY`, '#39ff14', 1.15);

@@ -144,8 +144,8 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     tag: 'COMMON // OPTICS',
     name: 'レンズメーカー眼鏡',
     shortName: '会心眼鏡',
-    description: 'クリティカル率 +12%・クリティカル威力 +20%',
-    maxStacks: 8
+    description: 'クリティカル率 +5%・クリティカル威力 +15%',
+    maxStacks: 6
   },
   {
     id: 'repair',
@@ -218,7 +218,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     tag: 'UNCOMMON // LEECH',
     name: 'ハーベスター・サイス',
     shortName: '会心吸収',
-    description: '会心率 +6%。クリティカル命中時および敵撃破時にHPを回復',
+    description: '会心率 +3%。クリティカル命中時および敵撃破時にHPを回復',
     maxStacks: 5
   },
   {
@@ -347,7 +347,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     tag: 'BOSS RELIC',
     name: 'シャッター・スプリンター',
     shortName: '巨人殺し',
-    description: '【ボス特別報酬】エリート＆ボスへの与ダメージ +45%・クリティカル率 +15%！',
+    description: '【ボス特別報酬】エリート＆ボスへの与ダメージ +45%・クリティカル率 +6%！',
     maxStacks: 3
   },
   {

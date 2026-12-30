@@ -229,6 +229,11 @@ export interface GearItem {
   cursedValues?: CursedRollValues;
 }
 
+export interface GearPreset {
+  name: string;
+  gear: Record<GearSlot, string | null>;
+}
+
 export interface SaveData {
   bits: number;
   cores: number;
@@ -241,7 +246,9 @@ export interface SaveData {
   charTrees: Record<CharacterId, CharacterTreeState>;
   upgrades: Record<UpgradeId, number>;
   gearInventory: GearItem[];
-  equippedGear: Record<GearSlot, string | null>;
+  equippedGearByChar: Record<CharacterId, Record<GearSlot, string | null>>;
+  gearPresets: GearPreset[];
+  maxGearPresets: number;
   activeEventMode: EventDropMode;
 }
 

@@ -6,6 +6,7 @@ import type {
   CreditNodeId,
   EventDropMode,
   GearItem,
+  GearPreset,
   GearSlot,
   SaveData,
   SlotKey,
@@ -138,6 +139,36 @@ const DEFAULT_EQUIPPED_GEAR: Record<GearSlot, string | null> = {
   special: null
 };
 
+export const INITIAL_GEAR_PRESETS = 2;
+export const MAX_GEAR_PRESETS_LIMIT = 10;
+
+export function getPresetExpandCost(currentMax: number): number {
+  const extraCount = Math.max(0, currentMax - INITIAL_GEAR_PRESETS);
+  return Math.floor(15 * Math.pow(1.45, extraCount));
+}
+
+function createEmptyPresets(count: number): GearPreset[] {
+  return Array.from({ length: count }, (_, idx) => ({
+    name: `MY SET ${idx + 1}`,
+    gear: { ...DEFAULT_EQUIPPED_GEAR }
+  }));
+}
+
+function sanitizeEquippedGearMap(
+  raw: Partial<Record<GearSlot, string | null>> | undefined,
+  inventory: GearItem[]
+): Record<GearSlot, string | null> {
+  const map: Record<GearSlot, string | null> = { ...DEFAULT_EQUIPPED_GEAR };
+  if (!raw || typeof raw !== 'object') return map;
+  for (const slot of GEAR_SLOTS) {
+    const uid = raw[slot];
+    if (typeof uid === 'string' && inventory.some((g) => g.uid === uid && g.slot === slot)) {
+      map[slot] = uid;
+    }
+  }
+  return map;
+}
+
 export function createDefaultSave(): SaveData {
   return {
     bits: 0,
@@ -155,7 +186,13 @@ export function createDefaultSave(): SaveData {
     },
     upgrades: { ...DEFAULT_UPGRADES },
     gearInventory: [],
-    equippedGear: { ...DEFAULT_EQUIPPED_GEAR },
+    equippedGearByChar: {
+      striker: { ...DEFAULT_EQUIPPED_GEAR },
+      phantom: { ...DEFAULT_EQUIPPED_GEAR },
+      architect: { ...DEFAULT_EQUIPPED_GEAR }
+    },
+    gearPresets: createEmptyPresets(INITIAL_GEAR_PRESETS),
+    maxGearPresets: INITIAL_GEAR_PRESETS,
     activeEventMode: 'none'
   };
 }
@@ -199,15 +236,27 @@ export function loadSaveData(): SaveData {
           .filter((g): g is GearItem => Boolean(g))
       : [];
 
-    const equippedGear: Record<GearSlot, string | null> = { ...DEFAULT_EQUIPPED_GEAR };
-    if (parsed.equippedGear && typeof parsed.equippedGear === 'object') {
-      for (const slot of GEAR_SLOTS) {
-        const uid = parsed.equippedGear[slot];
-        if (typeof uid === 'string' && gearInventory.some((g) => g.uid === uid && g.slot === slot)) {
-          equippedGear[slot] = uid;
-        }
-      }
-    }
+    const legacyEquipped = (parsed as { equippedGear?: Partial<Record<GearSlot, string | null>> })
+      .equippedGear;
+    const rawByChar = parsed.equippedGearByChar;
+    const equippedGearByChar: Record<CharacterId, Record<GearSlot, string | null>> = {
+      striker: sanitizeEquippedGearMap(rawByChar?.striker ?? legacyEquipped, gearInventory),
+      phantom: sanitizeEquippedGearMap(rawByChar?.phantom, gearInventory),
+      architect: sanitizeEquippedGearMap(rawByChar?.architect, gearInventory)
+    };
+
+    const maxGearPresets =
+      typeof parsed.maxGearPresets === 'number' && Number.isFinite(parsed.maxGearPresets)
+        ? Math.max(INITIAL_GEAR_PRESETS, Math.min(MAX_GEAR_PRESETS_LIMIT, Math.floor(parsed.maxGearPresets)))
+        : INITIAL_GEAR_PRESETS;
+
+    const gearPresets: GearPreset[] = Array.from({ length: maxGearPresets }, (_, idx) => {
+      const rawP = Array.isArray(parsed.gearPresets) ? parsed.gearPresets[idx] : undefined;
+      return {
+        name: typeof rawP?.name === 'string' && rawP.name.trim() ? rawP.name : `MY SET ${idx + 1}`,
+        gear: sanitizeEquippedGearMap(rawP?.gear, gearInventory)
+      };
+    });
 
     const activeEventMode: EventDropMode =
       parsed.activeEventMode === 'special_event' || parsed.activeEventMode === 'cursed_event'
@@ -233,7 +282,9 @@ export function loadSaveData(): SaveData {
         ...(parsed.upgrades ?? {})
       },
       gearInventory,
-      equippedGear,
+      equippedGearByChar,
+      gearPresets,
+      maxGearPresets,
       activeEventMode
     };
   } catch {
