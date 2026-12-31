@@ -167,6 +167,7 @@ export interface CharacterDef {
   baseHp: number;
   baseAtk: number;
   baseFireInterval: number;
+  shieldCapRatio?: number; // Default 1.0 (100% of maxHp); future passive/characters can raise this!
   skill1Cd: number;
   skill2Cd: number;
   skill3Cd: number;

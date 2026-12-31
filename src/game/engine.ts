@@ -1743,7 +1743,7 @@ export class GameEngine {
       }
     }
     if (asDirectShield) {
-      this.shield = Math.min(this.maxHp * 1.5, this.shield + finalAmt);
+      this.shield = Math.min(this.calcMaxShield(), this.shield + finalAmt);
       return;
     }
     const missing = this.maxHp - this.hp;
@@ -1757,7 +1757,7 @@ export class GameEngine {
         ((this.getVariant('bot') === 2 && this.getBranchStats('bot', 2).p2 > 0) ||
           (this.getVariant('sup') === 2 && this.getBranchStats('sup', 2).p2 > 0));
       if (hasOverheal && overflow > 0) {
-        this.shield = Math.min(this.maxHp * 1.5, this.shield + overflow);
+        this.shield = Math.min(this.calcMaxShield(), this.shield + overflow);
       }
     }
   }
@@ -1926,6 +1926,13 @@ export class GameEngine {
     }
 
     return Math.max(30, Math.round(flatBase * mult));
+  }
+
+  private calcMaxShield(): number {
+    // Base cap is 100% of maxHp; structured so future character passives can scale shieldCapRatio!
+    const charDef = getCharacterDef(this.activeChar);
+    const ratio = charDef.shieldCapRatio ?? 1.0;
+    return Math.max(1, Math.round(this.maxHp * ratio));
   }
 
   private calcAttackDamage(): number {
