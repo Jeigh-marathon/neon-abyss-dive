@@ -474,12 +474,12 @@ export const CHARACTERS: CharacterDef[] = [
     skill3: { code: 'EVADE', name: 'フェイズ回避（初期）', sub: '無敵回避スキル', colorClass: 'dash' },
     skill3Desc:
       '無敵ステップで攻撃をかわす標準回避。他スキルよりCT短縮の伸び代が高く、[初期]ノードをLv.30まで極めれば専用CT-45%で超高速連続回避ビルドに到達可能！',
-    baseHp: 115,
-    baseAtk: 11,
-    baseFireInterval: 0.35,
-    skill1Cd: 13.5,
-    skill2Cd: 18.0,
-    skill3Cd: 6.5,
+    baseHp: 135,
+    baseAtk: 14,
+    baseFireInterval: 0.31,
+    skill1Cd: 10.5,
+    skill2Cd: 16.0,
+    skill3Cd: 3.4,
     variants: [
       makeVariantDef(
         'top_v1',
@@ -959,8 +959,8 @@ export const CHARACTERS: CharacterDef[] = [
     skill3Desc:
       '75%ダメージカット＆反射の標準防御陣。[初期]ノードをLv.30まで極めれば専用CTが-45%短縮され、ほぼ常時ダメージカットを維持する不沈要塞へ到達可能！',
     baseHp: 190,
-    baseAtk: 14,
-    baseFireInterval: 0.46,
+    baseAtk: 8,
+    baseFireInterval: 0.54,
     skill1Cd: 12.0,
     skill2Cd: 16.5,
     skill3Cd: 11.5,

@@ -1432,24 +1432,33 @@ export class GameEngine {
         const br = isFlash
           ? this.getBranchStats('bot', 1)
           : { vLv: 1, p1: 0, p2: 0, total: 0, vfxTier: this.getDefaultCreditVfxTier(2) };
-        this.evadeTimer = isFlash ? 0.24 : 0.3 + Math.min(0.08, defBotLv * 0.0025);
+        this.evadeTimer = isFlash ? 0.3 : 0.42 + Math.min(0.1, defBotLv * 0.003);
         const nearThreat = this.isThreatImminent();
 
         if (nearThreat) {
-          this.overclockBuff = 3.0 + (isFlash ? br.p1 * 0.06 : defBotLv * 0.03);
+          this.overclockBuff = 3.2 + (isFlash ? br.p1 * 0.06 : defBotLv * 0.03);
           this.slowMoTimer = 0.1;
           audio.justDodge();
+
+          // Just Evade micro-EMP: clears nearby incoming enemy bullets so continuous attacks can be survived!
+          this.projectiles = this.projectiles.filter((p) => {
+            if (p.fromPlayer) return true;
+            if (Math.hypot(p.x - this.playerX, p.y - this.playerY) < 125) {
+              this.spawnBurst(p.x, p.y, '#ffd43b', 4);
+              return false;
+            }
+            return true;
+          });
 
           if (isFlash) {
             const pwrMult =
               (1 + Math.max(0, br.vLv - 1) * 0.075) * (1 + br.p1 * 0.11) * (1 + br.p2 * 0.09);
             this.flashCritBuff = 3.0 + br.p1 * 0.06;
-            // Controlled refund: never allows spamming!
-            const s12Keep = Math.max(0.75, 0.9 - br.p2 * 0.006);
-            const s3Keep = Math.max(0.7, 0.88 - br.p2 * 0.0072);
+            const s12Keep = Math.max(0.65, 0.8 - br.p2 * 0.006);
+            const s3Keep = Math.max(0.4, 0.55 - br.p2 * 0.006);
             this.skill1Cd = Math.max(0, this.skill1Cd * s12Keep);
             this.skill2Cd = Math.max(0, this.skill2Cd * s12Keep);
-            this.skill3Cd = Math.max(2.0, this.skill3Cd * s3Keep);
+            this.skill3Cd = Math.max(0.9, this.skill3Cd * s3Keep);
             if (br.vfxTier >= 2) this.triggerScreenFlash('#ffd43b', 0.24);
 
             const boltDmg = Math.round(
@@ -1488,9 +1497,11 @@ export class GameEngine {
             this.spawnMultiShockwaves(this.playerX, this.playerY, 150 + br.vfxTier * 40, '#ffd43b', 1 + br.vfxTier);
             this.addFloatingText(this.playerX + 12, this.playerY - 44, 'FLASH COUNTER!!', '#ffd43b', 1.3);
           } else {
-            this.skill3Cd = Math.max(1.8, this.skill3Cd * 0.88);
-            this.spawnMultiShockwaves(this.playerX, this.playerY, 115 + br.vfxTier * 20, '#ffd43b', 1 + Math.min(2, br.vfxTier));
-            this.addFloatingText(this.playerX + 10, this.playerY - 38, 'JUST EVADE!!', '#ffd43b', 1.25);
+            // Reward well-timed Just Evade with 50% evade CD refund + 20% EMP CD refund!
+            this.skill3Cd = Math.max(0.8, this.skill3Cd * 0.5);
+            this.skill1Cd = Math.max(0, this.skill1Cd * 0.8);
+            this.spawnMultiShockwaves(this.playerX, this.playerY, 125 + br.vfxTier * 20, '#ffd43b', 1 + Math.min(2, br.vfxTier));
+            this.addFloatingText(this.playerX + 10, this.playerY - 38, 'JUST EVADE! CD-50%', '#ffd43b', 1.25);
           }
         } else {
           audio.dash();
@@ -1600,19 +1611,18 @@ export class GameEngine {
       this.grantHealingOrShield(Math.round(this.maxHp * 0.18), true);
     }
 
+    // PHANTOM Skill-based mastery: successful Parry instantly resets Parry (Skill 3) & SLASH (Skill 1),
+    // and cuts Skill 2 CD by 50%! Misses still incur full CD — pure player-skill ceiling!
+    this.skill3Cd = 0;
+    this.skill1Cd = 0;
+    this.skill2Cd = Math.max(0, this.skill2Cd * 0.5);
+
     if (pVar === 1) {
-      // Controlled refund: 15% base up to 45% at maxed outer node p2 (never instant infinite loop!)
-      const refund = Math.min(0.45, 0.15 + br.p2 * 0.012);
-      this.skill1Cd = Math.max(0, this.skill1Cd * (1 - refund));
-      this.skill2Cd = Math.max(0, this.skill2Cd * (1 - refund));
-      this.skill3Cd = Math.max(2.2, this.skill3Cd * (1 - refund));
-      this.parryCritBuff = 2.6 + br.p1 * 0.06;
+      this.parryCritBuff = 2.8 + br.p1 * 0.06;
       if (br.vfxTier >= 1) {
         this.triggerScreenFlash('#ffd43b', 0.2 + br.vfxTier * 0.07);
         this.spawnFullScreenSlashes(4 + br.vfxTier * 3, '#ffd43b', '#00f0ff');
       }
-    } else {
-      this.skill3Cd = Math.max(2.2, this.skill3Cd * 0.85);
     }
 
     this.projectiles = this.projectiles.filter((p) => {
@@ -2130,28 +2140,6 @@ export class GameEngine {
 
     let remain = Math.max(0.2, 1 - red);
 
-    // PS2 (T5) Counter Reactor: auto shockwave retaliation on hit!
-    const def5Lv = this.getNodeLv('def_5');
-    if (def5Lv > 0 && this.enemies.length > 0) {
-      const counterDmg = Math.round(this.calcAttackDamage() * (1.2 + def5Lv * 0.1));
-      this.shockwaves.push({
-        x: this.playerX,
-        y: this.playerY,
-        radius: 12,
-        maxRadius: 210,
-        color: '#ff4d1a',
-        lineWidth: 4,
-        fillGlow: true,
-        life: 0.28
-      });
-      for (const e of [...this.enemies]) {
-        if (this.mode !== 'playing') break;
-        if (Math.hypot(e.x - this.playerX, e.y - this.playerY) <= 220) {
-          this.damageEnemy(e, counterDmg, true, '#ff4d1a', true);
-        }
-      }
-    }
-
     if (this.activeChar === 'architect' && this.guardTimer > 0) {
       const guardCut =
         this.guardVariantActive === 1
@@ -2243,7 +2231,8 @@ export class GameEngine {
       dedicatedCdrFactor = Math.max(0.55, 1 - this.getDefaultLv('bot') * 0.015);
     }
 
-    return Math.max(2.6, base * dedicatedCdrFactor * this.calcSkillCooldownFactor());
+    const minCd = this.activeChar === 'striker' ? 1.5 : 2.6;
+    return Math.max(minCd, base * dedicatedCdrFactor * this.calcSkillCooldownFactor());
   }
 
   private showBanner(text: string): void {
@@ -3640,9 +3629,9 @@ export class GameEngine {
       return;
     }
 
-    // [0: Default] Heavy Buster Cannon (scales with Default [初期] top level!)
+    // [0: Default] Heavy Buster Cannon (scales with Default [初期] top level; tank-tuned base damage!)
     const count = 1 + extraCount;
-    const dmg = Math.round(baseAttack * (1 + this.getDefaultLv('top') * 0.06));
+    const dmg = Math.round(baseAttack * 0.85 * (1 + this.getDefaultLv('top') * 0.06));
     for (let i = 0; i < count; i++) {
       const a = baseAngle + (i - (count - 1) / 2) * 0.11;
       this.projectiles.push({
