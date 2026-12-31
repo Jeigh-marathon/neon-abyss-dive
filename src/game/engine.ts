@@ -3529,7 +3529,7 @@ export class GameEngine {
 
         const pwrMult =
           (1 + Math.max(0, br.vLv - 1) * 0.07) * (1 + br.p1 * 0.095) * (1 + br.p2 * 0.08);
-        const iaiDmg = Math.round(baseAttack * 5.6 * pwrMult);
+        const iaiDmg = Math.round(baseAttack * 6.5 * pwrMult);
         this.screenShake = Math.max(this.screenShake, 6 + br.vfxTier * 3);
         if (br.vfxTier >= 2) this.triggerScreenFlash('#ff2a85', 0.15);
 
@@ -3595,7 +3595,7 @@ export class GameEngine {
         const pwrMult =
           (1 + Math.max(0, br.vLv - 1) * 0.07) * (1 + br.p1 * 0.08) * (1 + br.p2 * 0.07);
         const count = 2 + extraCount;
-        const dmg = Math.round(baseAttack * 0.74 * pwrMult);
+        const dmg = Math.round(baseAttack * 0.92 * pwrMult);
         this.grantHealingOrShield(2 + Math.floor(br.p1 / 5), false);
 
         for (let i = 0; i < count; i++) {
@@ -3629,7 +3629,7 @@ export class GameEngine {
               vx: 560,
               vy: 0,
               radius: 15 + br.vfxTier * 2,
-              damage: Math.round(dmg * 0.75),
+              damage: Math.round(dmg * 0.5),
               fromPlayer: true,
               color: PRISM_COLORS[(w + 1) % PRISM_COLORS.length],
               pierceLeft: 4,
@@ -3645,10 +3645,10 @@ export class GameEngine {
         return;
       }
 
-      // [0: Default] Plasma Slash (scales with Default [初期] top level!)
+      // [0: Default] Plasma Slash (strong direct melee cleave; sword waves deal 1/2 of this!)
       if (Math.abs(target.x - this.playerX) > 125) return;
       const count = 1 + extraCount;
-      const dmg = Math.round(baseAttack * (1 + this.getDefaultLv('top') * 0.06));
+      const dmg = Math.round(baseAttack * 1.25 * (1 + this.getDefaultLv('top') * 0.06));
       for (let i = 0; i < count; i++) {
         this.projectiles.push({
           x: this.playerX + 26 + i * 10,
@@ -3851,7 +3851,7 @@ export class GameEngine {
         this.skill2TickTimer = 0.75;
         const wDmg = Math.round(
           this.calcAttackDamage() *
-            1.45 *
+            0.625 *
             this.calcSkillPowerMultiplier() *
             (1 + Math.max(0, br.vLv - 1) * 0.075) *
             (1 + br.p2 * 0.1)

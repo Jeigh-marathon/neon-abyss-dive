@@ -2589,11 +2589,18 @@ export class AppUI {
         : '0%';
       text.textContent = isEmpty ? cd.toFixed(1) : '';
       if (chargeBadge) {
-        chargeBadge.style.display = 'inline-block';
-        chargeBadge.textContent = recharging
-          ? `${charges}/${maxCharges} (${cd.toFixed(1)}s)`
-          : `${charges}/${maxCharges}`;
-        chargeBadge.style.color = isEmpty ? '#ff5c77' : '#ffe047';
+        chargeBadge.style.display = 'inline-flex';
+        const squaresHtml = Array.from({ length: maxCharges }, (_, i) =>
+          `<span class="charge-sq ${i < charges ? 'filled' : 'empty'}"></span>`
+        ).join('');
+        const nextHtml =
+          recharging && !isEmpty
+            ? `<span class="charge-cd-mini">${cd.toFixed(1)}s</span>`
+            : '';
+        const html = `${squaresHtml}${nextHtml}`;
+        if (chargeBadge.innerHTML !== html) {
+          chargeBadge.innerHTML = html;
+        }
       }
       return;
     }
