@@ -198,6 +198,7 @@ export class GameEngine {
   private skill2VariantActive: 0 | 1 | 2 = 0;
   private skill2TickTimer = 0;
   private evadeTimer = 0;
+  private justEvadeGlowTimer = 0;
   private parryTimer = 0;
   private parryVariantActive: 0 | 1 | 2 = 0;
   private parryCritBuff = 0;
@@ -844,6 +845,7 @@ export class GameEngine {
     this.skill2VariantActive = 0;
     this.skill2TickTimer = 0;
     this.evadeTimer = 0;
+    this.justEvadeGlowTimer = 0;
     this.parryTimer = 0;
     this.parryVariantActive = 0;
     this.parryCritBuff = 0;
@@ -1432,10 +1434,14 @@ export class GameEngine {
         const br = isFlash
           ? this.getBranchStats('bot', 1)
           : { vLv: 1, p1: 0, p2: 0, total: 0, vfxTier: this.getDefaultCreditVfxTier(2) };
-        this.evadeTimer = isFlash ? 0.3 : 0.42 + Math.min(0.1, defBotLv * 0.003);
+        this.evadeTimer = isFlash ? 0.3 : 0.4;
         const nearThreat = this.isThreatImminent();
 
         if (nearThreat) {
+          // Just Evade grace invulnerability (0.78s) so multi-hit bursts don't clip the player,
+          // while strictly enforcing >= 1.15s post-evade CD so infinite evade loops remain impossible!
+          this.evadeTimer = 0.78;
+          this.justEvadeGlowTimer = 0.78;
           this.overclockBuff = 3.2 + (isFlash ? br.p1 * 0.06 : defBotLv * 0.03);
           this.slowMoTimer = 0.1;
           audio.justDodge();
@@ -1455,10 +1461,10 @@ export class GameEngine {
               (1 + Math.max(0, br.vLv - 1) * 0.075) * (1 + br.p1 * 0.11) * (1 + br.p2 * 0.09);
             this.flashCritBuff = 3.0 + br.p1 * 0.06;
             const s12Keep = Math.max(0.65, 0.8 - br.p2 * 0.006);
-            const s3Keep = Math.max(0.4, 0.55 - br.p2 * 0.006);
+            const s3Keep = Math.max(0.45, 0.58 - br.p2 * 0.006);
             this.skill1Cd = Math.max(0, this.skill1Cd * s12Keep);
             this.skill2Cd = Math.max(0, this.skill2Cd * s12Keep);
-            this.skill3Cd = Math.max(0.9, this.skill3Cd * s3Keep);
+            this.skill3Cd = Math.max(1.15, this.skill3Cd * s3Keep);
             if (br.vfxTier >= 2) this.triggerScreenFlash('#ffd43b', 0.24);
 
             const boltDmg = Math.round(
@@ -1497,8 +1503,8 @@ export class GameEngine {
             this.spawnMultiShockwaves(this.playerX, this.playerY, 150 + br.vfxTier * 40, '#ffd43b', 1 + br.vfxTier);
             this.addFloatingText(this.playerX + 12, this.playerY - 44, 'FLASH COUNTER!!', '#ffd43b', 1.3);
           } else {
-            // Reward well-timed Just Evade with 50% evade CD refund + 20% EMP CD refund!
-            this.skill3Cd = Math.max(0.8, this.skill3Cd * 0.5);
+            // Reward well-timed Just Evade with 50% evade CD refund (strict floor 1.15s) + 20% EMP CD refund!
+            this.skill3Cd = Math.max(1.15, this.skill3Cd * 0.5);
             this.skill1Cd = Math.max(0, this.skill1Cd * 0.8);
             this.spawnMultiShockwaves(this.playerX, this.playerY, 125 + br.vfxTier * 20, '#ffd43b', 1 + Math.min(2, br.vfxTier));
             this.addFloatingText(this.playerX + 10, this.playerY - 38, 'JUST EVADE! CD-50%', '#ffd43b', 1.25);
@@ -2231,7 +2237,7 @@ export class GameEngine {
       dedicatedCdrFactor = Math.max(0.55, 1 - this.getDefaultLv('bot') * 0.015);
     }
 
-    const minCd = this.activeChar === 'striker' ? 1.5 : 2.6;
+    const minCd = this.activeChar === 'striker' ? 1.8 : 2.6;
     return Math.max(minCd, base * dedicatedCdrFactor * this.calcSkillCooldownFactor());
   }
 
@@ -2287,6 +2293,9 @@ export class GameEngine {
       }
     }
     if (this.evadeTimer > 0) this.evadeTimer = Math.max(0, this.evadeTimer - rawDt);
+    if (this.justEvadeGlowTimer > 0) {
+      this.justEvadeGlowTimer = Math.max(0, this.justEvadeGlowTimer - rawDt);
+    }
 
     if (this.parryTimer > 0) {
       this.parryTimer = Math.max(0, this.parryTimer - rawDt);
@@ -5138,9 +5147,26 @@ export class GameEngine {
         ctx.restore();
       }
 
+      if (this.justEvadeGlowTimer > 0) {
+        ctx.save();
+        const gAlpha = Math.min(1, this.justEvadeGlowTimer / 0.35);
+        ctx.globalAlpha = gAlpha * 0.85;
+        ctx.strokeStyle = '#ffd43b';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([7, 4]);
+        ctx.beginPath();
+        ctx.arc(this.playerX, this.playerY, 27 + Math.sin(this.elapsed * 26) * 2.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255, 212, 59, 0.16)';
+        ctx.beginPath();
+        ctx.arc(this.playerX, this.playerY, 25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
       drawSprite(ctx, spriteId, this.playerX, this.playerY, 3.5, {
         flashWhite: blink,
-        alpha: this.evadeTimer > 0 ? 0.85 : 1
+        alpha: this.evadeTimer > 0 ? 0.72 : 1
       });
 
       const droneCount = this.getStack('drone');
