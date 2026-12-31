@@ -1067,6 +1067,10 @@ export class GameEngine {
         );
         for (const e of [...this.enemies]) {
           if (exStacks > 0) this.interruptAndStunEnemy(e, 1.5);
+          // Light knockback so Striker can push encroaching melee enemies back to shooter range!
+          if (!e.isBoss) {
+            e.x = Math.min(this.width - 36, e.x + 85);
+          }
           this.damageEnemy(e, empDmg, true, '#ff2a85');
         }
         this.spawnMultiShockwaves(
@@ -2525,14 +2529,24 @@ export class GameEngine {
     // HOLD no longer artificially buffs/resets enemies; layer EXP vs expToNext naturally motivates advancing!
     this.threatLevel = 0;
 
-    // Seamless forward march & frontline collision (no RPG-style full-stop encounter or awkward teleport pushback!)
+    // Seamless forward march & role-based frontline engagement distance:
+    // - STRIKER (ranged): engages at mid-range (+215/+250) while melee enemies still march closer!
+    // - TITAN (tank): holds sturdy vanguard line (+105/+165)
+    // - PHANTOM (melee): pushes all the way to close melee range (+85/+145)
     this.playerX += (this.homePlayerX - this.playerX) * Math.min(1, dt * 10);
+
+    const groundBlockDist =
+      this.activeChar === 'striker' ? 215 : this.activeChar === 'architect' ? 105 : 85;
+    const droneBlockDist =
+      this.activeChar === 'striker' ? 250 : this.activeChar === 'architect' ? 165 : 145;
 
     const hasBoss = this.enemies.some((e) => e.isBoss);
     const isFrontBlocked =
       hasBoss ||
       this.enemies.some((e) =>
-        e.kind === 'drone' ? e.x <= this.playerX + 145 : e.x <= this.playerX + 95
+        e.kind === 'drone'
+          ? e.x <= this.playerX + droneBlockDist
+          : e.x <= this.playerX + groundBlockDist
       );
 
     if (!this.holdMode) {
@@ -2826,10 +2840,27 @@ export class GameEngine {
     const routeBitMult =
       this.activeRoute === 'overclock' ? 1.7 : this.activeRoute === 'elite' ? 1.45 : 1.0;
 
-    const engageX =
-      kind === 'drone'
-        ? this.homePlayerX + 125 + Math.random() * 55
-        : homeX;
+    // Enemy engagement distance depends on BOTH enemy role & player combat style:
+    // - Melee enemies (rusher / shielder) always advance to close range to pressure Striker!
+    // - Ranged enemies (turret / drone) hold mid-range vs Striker, vanguard vs Titan, close vs Phantom (drone stays aerial).
+    let engageX = homeX;
+    if (kind === 'rusher' || kind === 'shielder') {
+      engageX = this.homePlayerX + 54 + Math.random() * 26;
+    } else if (kind === 'turret') {
+      engageX =
+        this.activeChar === 'striker'
+          ? Math.min(this.width - 55, this.homePlayerX + 205 + Math.random() * 60)
+          : this.activeChar === 'architect'
+            ? this.homePlayerX + 115 + Math.random() * 45
+            : homeX;
+    } else if (kind === 'drone') {
+      engageX =
+        this.activeChar === 'striker'
+          ? Math.min(this.width - 55, this.homePlayerX + 215 + Math.random() * 70)
+          : this.activeChar === 'architect'
+            ? this.homePlayerX + 150 + Math.random() * 55
+            : this.homePlayerX + 125 + Math.random() * 55;
+    }
     const moveSpeed =
       kind === 'rusher' ? 145 : kind === 'drone' ? 130 : kind === 'shielder' ? 95 : 108;
 
@@ -2887,7 +2918,9 @@ export class GameEngine {
     const bossHomeX =
       this.activeChar === 'phantom'
         ? this.homePlayerX + 72
-        : Math.max(this.homePlayerX + 135, Math.min(this.width * 0.56, this.homePlayerX + 210));
+        : this.activeChar === 'striker'
+          ? Math.max(this.homePlayerX + 220, Math.min(this.width * 0.68, this.homePlayerX + 290))
+          : Math.max(this.homePlayerX + 130, Math.min(this.width * 0.56, this.homePlayerX + 190));
 
     this.enemies.push({
       id: this.enemySeq++,
