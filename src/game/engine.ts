@@ -2725,21 +2725,27 @@ export class GameEngine {
       return;
     }
 
-    let frontEnemy: Enemy | null = null;
+    // Phantom closes in on the frontmost grounded/boss enemy; if only flying drones remain, hold back and launch sword waves!
+    let frontGroundEnemy: Enemy | null = null;
     let minX = Infinity;
     for (const e of this.enemies) {
+      if (e.kind === 'drone') continue;
       const refX = e.attackState === 'executing' ? e.homeX : e.x;
       if (refX < minX) {
         minX = refX;
-        frontEnemy = e;
+        frontGroundEnemy = e;
       }
     }
-    if (!frontEnemy) return;
+    if (!frontGroundEnemy) {
+      this.playerX += (this.homePlayerX - this.playerX) * Math.min(1, dt * 8);
+      return;
+    }
 
     const topVar = this.getVariant('top');
     const br = topVar === 1 ? this.getBranchStats('top', 1) : topVar === 2 ? this.getBranchStats('top', 2) : null;
     const meleeReach = 48 + (br ? br.vfxTier * 6 : 0);
-    const enemyAnchorX = frontEnemy.attackState === 'executing' ? frontEnemy.homeX : frontEnemy.x;
+    const enemyAnchorX =
+      frontGroundEnemy.attackState === 'executing' ? frontGroundEnemy.homeX : frontGroundEnemy.x;
     const desiredX = Math.max(
       this.homePlayerX,
       Math.min(this.width - 95, enemyAnchorX - meleeReach)
@@ -3520,206 +3526,190 @@ export class GameEngine {
     }
 
     // ---------------------------------------------------------
-    // 2. PHANTOM PRIMARIES (Focused Close-Range Direct Melee + 1/2 DMG Ranged Sword Waves!)
+    // 2. PHANTOM PRIMARIES (Simple & Clear:
+    //    - Close-range grounded/boss enemy => Strong 100% Direct Melee Hit (single target)
+    //    - Out-of-reach / Flying drone => Non-piercing Sword Wave (1/2 damage aimed at target))
     // ---------------------------------------------------------
     if (this.activeChar === 'phantom') {
-      const performDirectMelee = (
-        reach: number,
-        hitDamage: number,
-        hits: number,
-        maxTargets: number,
-        color: string,
-        vfxTier: number
-      ): Set<number> => {
-        const hitEnemyIds = new Set<number>();
-        const inRange = this.enemies
-          .filter((e) => e.x >= this.playerX - 24 && e.x <= this.playerX + reach + e.width * 0.45)
-          .sort((a, b) => a.x - b.x)
-          .slice(0, maxTargets);
-        if (inRange.length === 0) return hitEnemyIds;
-
-        for (let h = 0; h < hits; h++) {
-          const swingColor =
-            vfxTier >= 1 && hits > 1 ? PRISM_COLORS[h % PRISM_COLORS.length] : color;
-          // Crisp melee arc slash visual right in front of Phantom
-          const sx = this.playerX + 24 + h * 6;
-          const sy = this.playerY - 6 + (h % 2 === 0 ? -12 : 12);
-          this.slashLines.push({
-            x1: sx - 10,
-            y1: sy - 20,
-            x2: sx + Math.min(reach * 0.78, 72),
-            y2: sy + 20,
-            color: swingColor,
-            width: 3.5 + vfxTier * 1.2,
-            life: 0.16
-          });
-
-          for (const e of [...inRange]) {
-            if (this.mode !== 'playing') break;
-            if (this.enemies.indexOf(e) === -1) continue;
-            hitEnemyIds.add(e.id);
-            const dir = h % 2 === 0 ? 1 : -1;
-            this.slashLines.push({
-              x1: e.x - 22,
-              y1: e.y - 20 * dir,
-              x2: e.x + 22,
-              y2: e.y + 20 * dir,
-              color: isCrit ? '#ffd43b' : swingColor,
-              width: 3 + vfxTier * 0.9,
-              life: 0.15
-            });
-            const syntheticHit: Projectile = {
-              x: e.x,
-              y: e.y,
-              vx: 300,
-              vy: 0,
-              radius: 18,
-              damage: hitDamage,
-              fromPlayer: true,
-              color: swingColor,
-              pierceLeft: 0,
-              chainCount: this.getStack('chain'),
-              isCrit,
-              isSlash: true,
-              vfxTier
-            };
-            this.onPlayerProjectileHit(syntheticHit, e);
+      const findMeleeTarget = (reach: number): Enemy | null => {
+        let best: Enemy | null = null;
+        let bestX = Infinity;
+        for (const e of this.enemies) {
+          if (e.kind === 'drone') continue; // Flying drones cannot be reached by direct sword!
+          if (e.x >= this.playerX - 24 && e.x <= this.playerX + reach + e.width * 0.45) {
+            if (e.x < bestX) {
+              bestX = e.x;
+              best = e;
+            }
           }
         }
-        return hitEnemyIds;
+        return best;
+      };
+
+      const strikeDirectSingle = (
+        meleeTarget: Enemy,
+        hitDamage: number,
+        hits: number,
+        color: string,
+        vfxTier: number
+      ): void => {
+        for (let h = 0; h < hits; h++) {
+          if (this.mode !== 'playing') break;
+          if (this.enemies.indexOf(meleeTarget) === -1) break;
+          const swingColor =
+            vfxTier >= 1 && hits > 1 ? PRISM_COLORS[h % PRISM_COLORS.length] : color;
+          const dir = h % 2 === 0 ? 1 : -1;
+          this.slashLines.push({
+            x1: meleeTarget.x - 24,
+            y1: meleeTarget.y - 22 * dir,
+            x2: meleeTarget.x + 24,
+            y2: meleeTarget.y + 22 * dir,
+            color: isCrit ? '#ffd43b' : swingColor,
+            width: 3.5 + vfxTier * 1.1,
+            life: 0.16
+          });
+          const syntheticHit: Projectile = {
+            x: meleeTarget.x,
+            y: meleeTarget.y,
+            vx: 300,
+            vy: 0,
+            radius: 18,
+            damage: hitDamage,
+            fromPlayer: true,
+            color: swingColor,
+            pierceLeft: 0,
+            chainCount: this.getStack('chain'),
+            isCrit,
+            isSlash: true,
+            vfxTier
+          };
+          this.onPlayerProjectileHit(syntheticHit, meleeTarget);
+        }
+      };
+
+      const fireNonPiercingSwordWave = (
+        waveDamage: number,
+        hits: number,
+        color: string,
+        vfxTier: number
+      ): void => {
+        const baseAngle = Math.atan2(target.y - (this.playerY - 6), target.x - (this.playerX + 20));
+        for (let i = 0; i < hits; i++) {
+          const a = baseAngle + (i - (hits - 1) / 2) * 0.08;
+          this.projectiles.push({
+            x: this.playerX + 22,
+            y: this.playerY - 6,
+            vx: Math.cos(a) * 520,
+            vy: Math.sin(a) * 520,
+            radius: 13 + vfxTier * 2,
+            damage: waveDamage,
+            fromPlayer: true,
+            color,
+            pierceLeft: 0, // Non-piercing sword wave!
+            chainCount: this.getStack('chain'),
+            isCrit,
+            isSlash: true,
+            vfxTier,
+            life: 0.9,
+            hitIds: new Set<number>()
+          });
+        }
       };
 
       if (topVar === 1) {
-        // [1: Peaky] CHARGE IAI SLASH (Wide charged iai cleave!)
+        // [1: Peaky] CHARGE IAI SLASH (Direct heavy iai on close grounded target, or 1/2 DMG wave vs flying/far)
         const br = this.getBranchStats('top', 1);
-        const reach = 145 + br.vfxTier * 22;
+        const reach = 125 + br.vfxTier * 18;
         const pwrMult =
           (1 + Math.max(0, br.vLv - 1) * 0.07) * (1 + br.p1 * 0.095) * (1 + br.p2 * 0.08);
         const iaiDmg = Math.round(baseAttack * 6.5 * pwrMult);
-        const directHits = performDirectMelee(
-          reach,
-          iaiDmg,
-          1 + extraCount,
-          2 + this.getStack('pierce'),
-          isCrit ? '#ffd43b' : '#ff2a85',
-          br.vfxTier
-        );
-        if (directHits.size === 0) return;
+        const meleeTarget = findMeleeTarget(reach);
 
-        this.screenShake = Math.max(this.screenShake, 6 + br.vfxTier * 3);
-        if (br.vfxTier >= 2) this.triggerScreenFlash('#ff2a85', 0.15);
-
-        this.slashLines.push({
-          x1: this.playerX + 4,
-          y1: this.playerY - 6,
-          x2: this.playerX + reach + 25,
-          y2: this.playerY - 12,
-          color: isCrit ? '#ffd43b' : '#ff2a85',
-          width: 4 + br.vfxTier * 2,
-          life: 0.24
-        });
-        if (br.vfxTier >= 2) {
+        if (meleeTarget) {
+          strikeDirectSingle(
+            meleeTarget,
+            iaiDmg,
+            1 + extraCount,
+            isCrit ? '#ffd43b' : '#ff2a85',
+            br.vfxTier
+          );
+          this.screenShake = Math.max(this.screenShake, 6 + br.vfxTier * 3);
+          if (br.vfxTier >= 2) this.triggerScreenFlash('#ff2a85', 0.15);
           this.slashLines.push({
-            x1: target.x - 55,
-            y1: target.y - 55,
-            x2: target.x + 55,
-            y2: target.y + 55,
-            color: '#ffd43b',
-            width: 4.5,
-            life: 0.26
+            x1: this.playerX + 4,
+            y1: this.playerY - 6,
+            x2: meleeTarget.x + 35,
+            y2: meleeTarget.y - 6,
+            color: isCrit ? '#ffd43b' : '#ff2a85',
+            width: 4 + br.vfxTier * 2,
+            life: 0.24
           });
-          this.slashLines.push({
-            x1: target.x - 55,
-            y1: target.y + 55,
-            x2: target.x + 55,
-            y2: target.y - 55,
-            color: '#00f0ff',
-            width: 4.5,
-            life: 0.26
-          });
+        } else {
+          fireNonPiercingSwordWave(
+            Math.max(1, Math.round(iaiDmg * 0.5)),
+            1 + extraCount,
+            isCrit ? '#ffd43b' : '#ff2a85',
+            br.vfxTier
+          );
         }
         audio.shoot();
         return;
       }
 
       if (topVar === 2) {
-        // [2: Stable] TWINBLADE LIFESTEAL FURY (Single front-target direct melee + 1/2 DMG sword waves to backline!)
+        // [2: Stable] TWINBLADE LIFESTEAL FURY (Close direct twin-strikes, or 1/2 DMG non-piercing waves vs flying/far)
         const br = this.getBranchStats('top', 2);
-        const reach = 82 + br.vfxTier * 8;
+        const reach = 78 + br.vfxTier * 6;
         const pwrMult =
           (1 + Math.max(0, br.vLv - 1) * 0.07) * (1 + br.p1 * 0.08) * (1 + br.p2 * 0.07);
         const count = 2 + extraCount;
         const dmg = Math.round(baseAttack * 0.92 * pwrMult);
-        const directHits = performDirectMelee(
-          reach,
-          dmg,
-          count,
-          1,
-          isCrit ? '#ffd43b' : '#39ff14',
-          br.vfxTier
-        );
-        if (directHits.size === 0) return;
+        const meleeTarget = findMeleeTarget(reach);
 
-        this.grantHealingOrShield(2 + Math.floor(br.p1 / 5), false);
-
-        if (br.p2 > 0) {
-          const waves = 1 + Math.floor(br.p2 / 8);
-          for (let w = 0; w < waves; w++) {
-            this.projectiles.push({
-              x: this.playerX + 28,
-              y: this.playerY - 6 + (w - (waves - 1) / 2) * 16,
-              vx: 560,
-              vy: 0,
-              radius: 15 + br.vfxTier * 2,
-              damage: Math.round(dmg * 0.5),
-              fromPlayer: true,
-              color: PRISM_COLORS[(w + 1) % PRISM_COLORS.length],
-              pierceLeft: 4,
-              chainCount: 0,
-              isSlash: true,
-              vfxTier: br.vfxTier,
-              life: 0.85,
-              hitIds: new Set<number>(directHits)
-            });
-          }
+        if (meleeTarget) {
+          strikeDirectSingle(
+            meleeTarget,
+            dmg,
+            count,
+            isCrit ? '#ffd43b' : '#39ff14',
+            br.vfxTier
+          );
+          this.grantHealingOrShield(2 + Math.floor(br.p1 / 5), false);
+        } else {
+          fireNonPiercingSwordWave(
+            Math.max(1, Math.round(dmg * 0.5)),
+            count,
+            isCrit ? '#ffd43b' : '#39ff14',
+            br.vfxTier
+          );
         }
         audio.shoot();
         return;
       }
 
-      // [0: Default] Plasma Slash (Focused front-target strong direct melee; pierce sends 1/2 DMG sword wave to backline!)
+      // [0: Default] Plasma Slash:
+      // - Close grounded enemy => 100% Strong Direct Melee (single front target)
+      // - Flying drone or not yet in melee range => Non-piercing 1/2 DMG Sword Wave!
       const count = 1 + extraCount;
       const dmg = Math.round(baseAttack * 1.25 * (1 + this.getDefaultLv('top') * 0.06));
-      const directHits = performDirectMelee(
-        78 + defaultTier * 8,
-        dmg,
-        count,
-        1,
-        isCrit ? '#ffd43b' : '#ff2a85',
-        defaultTier
-      );
-      if (directHits.size > 0) {
-        const pierceStacks = this.getStack('pierce') + psPierce;
-        if (pierceStacks > 0) {
-          this.projectiles.push({
-            x: this.playerX + 28,
-            y: this.playerY - 6,
-            vx: 520,
-            vy: 0,
-            radius: 14 + defaultTier * 2,
-            damage: Math.round(dmg * 0.5),
-            fromPlayer: true,
-            color: '#ff2a85',
-            pierceLeft: pierceStacks,
-            chainCount: 0,
-            isSlash: true,
-            vfxTier: defaultTier,
-            life: 0.7,
-            hitIds: new Set<number>(directHits)
-          });
-        }
-        audio.shoot();
+      const meleeTarget = findMeleeTarget(75 + defaultTier * 6);
+      if (meleeTarget) {
+        strikeDirectSingle(
+          meleeTarget,
+          dmg,
+          count,
+          isCrit ? '#ffd43b' : '#ff2a85',
+          defaultTier
+        );
+      } else {
+        fireNonPiercingSwordWave(
+          Math.max(1, Math.round(dmg * 0.5)),
+          count,
+          isCrit ? '#ffd43b' : '#ff2a85',
+          defaultTier
+        );
       }
+      audio.shoot();
       return;
     }
 
