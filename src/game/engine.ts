@@ -2525,16 +2525,30 @@ export class GameEngine {
     // HOLD no longer artificially buffs/resets enemies; layer EXP vs expToNext naturally motivates advancing!
     this.threatLevel = 0;
 
-    if (!inEncounter) {
-      this.playerX += (this.homePlayerX - this.playerX) * Math.min(1, dt * 10);
+    // Seamless forward march & frontline collision (no RPG-style full-stop encounter or awkward teleport pushback!)
+    this.playerX += (this.homePlayerX - this.playerX) * Math.min(1, dt * 10);
 
-      if (!this.holdMode) {
-        const marchScroll = 185 * (this.evadeTimer > 0 ? 1.6 : 1.0);
+    const hasBoss = this.enemies.some((e) => e.isBoss);
+    const isFrontBlocked =
+      hasBoss ||
+      this.enemies.some((e) =>
+        e.kind === 'drone' ? e.x <= this.playerX + 145 : e.x <= this.playerX + 95
+      );
+
+    if (!this.holdMode) {
+      if (!isFrontBlocked) {
+        const marchScroll = 185 * (this.evadeTimer > 0 ? 1.55 : 1.0);
         this.scrollFar += marchScroll * 0.18 * dt;
         this.scrollNear += marchScroll * 0.45 * dt;
         this.scrollFloor += marchScroll * 1.1 * dt;
-
         this.depth += 24.0 * dt;
+
+        // Scroll incoming enemies closer to the player as the player marches forward!
+        for (const e of this.enemies) {
+          if (e.attackState !== 'executing') {
+            e.x -= marchScroll * 0.55 * dt;
+          }
+        }
 
         // 100,000m milestone accessory/gear drop roll!
         while (this.depth >= this.nextGearDepth) {
@@ -2549,22 +2563,23 @@ export class GameEngine {
           this.showBanner(`ENTERING ${biome.name}`);
         }
 
-        if (this.depth >= this.nextBossDepth) {
+        if (this.depth >= this.nextBossDepth && !hasBoss) {
           this.depth = this.nextBossDepth;
           this.spawnBoss();
-        } else if (this.depth >= this.nextWaveDepth) {
+        } else if (this.depth >= this.nextWaveDepth && !hasBoss && this.enemies.length < 6) {
           this.spawnEncounterWave();
-          this.nextWaveDepth = this.depth + 55 + Math.random() * 25;
-        }
-      } else {
-        this.holdWaveCooldown -= dt;
-        if (this.holdWaveCooldown <= 0) {
-          this.spawnEncounterWave();
-          this.holdWaveCooldown = 0.8;
+          this.nextWaveDepth = this.depth + 42 + Math.random() * 22;
         }
       }
     } else {
-      this.updatePlayerCombatPosition(dt);
+      // HOLD mode: hold the frontline while enemies keep marching in from the right!
+      if (!hasBoss && this.enemies.length < 5) {
+        this.holdWaveCooldown -= dt;
+        if (this.holdWaveCooldown <= 0) {
+          this.spawnEncounterWave();
+          this.holdWaveCooldown = 1.6;
+        }
+      }
     }
 
     if (this.evadeTimer > 0 && Math.random() < 0.6) {
@@ -2716,47 +2731,10 @@ export class GameEngine {
     }
   }
 
-  private updatePlayerCombatPosition(dt: number): void {
-    if (this.activeChar !== 'phantom') {
-      this.playerX += (this.homePlayerX - this.playerX) * Math.min(1, dt * 10);
-      return;
-    }
-
-    // Phantom closes in on the frontmost grounded/boss enemy; if only flying drones remain, hold back and launch sword waves!
-    let frontGroundEnemy: Enemy | null = null;
-    let minX = Infinity;
-    for (const e of this.enemies) {
-      if (e.kind === 'drone') continue;
-      const refX = e.attackState === 'executing' ? e.homeX : e.x;
-      if (refX < minX) {
-        minX = refX;
-        frontGroundEnemy = e;
-      }
-    }
-    if (!frontGroundEnemy) {
-      this.playerX += (this.homePlayerX - this.playerX) * Math.min(1, dt * 8);
-      return;
-    }
-
-    const topVar = this.getVariant('top');
-    const br = topVar === 1 ? this.getBranchStats('top', 1) : topVar === 2 ? this.getBranchStats('top', 2) : null;
-    const meleeReach = 48 + (br ? br.vfxTier * 6 : 0);
-    const enemyAnchorX =
-      frontGroundEnemy.attackState === 'executing' ? frontGroundEnemy.homeX : frontGroundEnemy.x;
-    const desiredX = Math.max(
-      this.homePlayerX,
-      Math.min(this.width - 95, enemyAnchorX - meleeReach)
-    );
-    const diff = desiredX - this.playerX;
-    if (Math.abs(diff) > 3) {
-      this.playerX += diff * Math.min(1, dt * 11);
-    }
-  }
-
-  // === WAVE SPAWNING ===
+  // === WAVE SPAWNING (Continuous incoming squads marching toward the player!) ===
   private spawnEncounterWave(): void {
     const d = this.depth;
-    const waveSize = d < 180 ? 2 : d < 650 ? 3 : 3 + (Math.random() < 0.45 ? 1 : 0);
+    const waveSize = d < 180 ? 2 : d < 650 ? 2 + (Math.random() < 0.5 ? 1 : 0) : 3;
 
     const accShieldPct = this.getGearBonuses().accessoryTraits.acc_shield_start ?? 0;
     const def4Lv = this.getNodeLv('def_4');
@@ -2765,14 +2743,10 @@ export class GameEngine {
       this.grantHealingOrShield(Math.max(2, Math.round(this.maxHp * (waveShieldPct / 100))), true);
     }
 
-    const minFront = Math.max(this.homePlayerX + 135, this.width * 0.44);
-    const maxBack = Math.max(minFront + 120, this.width - 58);
-
     for (let i = 0; i < waveSize; i++) {
-      const ratio = waveSize === 1 ? 0.5 : i / (waveSize - 1);
-      const slotX = minFront + ratio * (maxBack - minFront) + (Math.random() - 0.5) * 20;
       const isFrontSlot = i === 0;
-      this.spawnWaveEnemy(slotX, isFrontSlot, i * 0.45);
+      const frontlineX = this.homePlayerX + 56 + i * 18 + Math.random() * 14;
+      this.spawnWaveEnemy(frontlineX, isFrontSlot, i * 0.45);
     }
   }
 
@@ -2852,18 +2826,25 @@ export class GameEngine {
     const routeBitMult =
       this.activeRoute === 'overclock' ? 1.7 : this.activeRoute === 'elite' ? 1.45 : 1.0;
 
+    const engageX =
+      kind === 'drone'
+        ? this.homePlayerX + 125 + Math.random() * 55
+        : homeX;
+    const moveSpeed =
+      kind === 'rusher' ? 145 : kind === 'drone' ? 130 : kind === 'shielder' ? 95 : 108;
+
     this.enemies.push({
       id: this.enemySeq++,
       kind,
-      x: this.width + 45 + initialDelay * 90,
+      x: this.width + 35 + initialDelay * 110,
       y,
-      homeX,
+      homeX: engageX,
       baseY: y,
       width,
       height,
       hp: Math.round(hp),
       maxHp: Math.round(hp),
-      speed: 220,
+      speed: moveSpeed,
       damage: Math.round(damage),
       expValue: Math.round(expValue * layerExpScale * routeExpMult),
       bitValue: Math.max(1, Math.round(bitValue * layerBitScale * routeBitMult)),
@@ -2903,7 +2884,10 @@ export class GameEngine {
     const bossName = isMajorBoss
       ? `ABYSS OVERLORD MK-${majorIdx}`
       : `MID-BOSS MK-${this.bossCount}`;
-    const bossHomeX = Math.max(this.homePlayerX + 210, this.width * 0.74);
+    const bossHomeX =
+      this.activeChar === 'phantom'
+        ? this.homePlayerX + 72
+        : Math.max(this.homePlayerX + 135, Math.min(this.width * 0.56, this.homePlayerX + 210));
 
     this.enemies.push({
       id: this.enemySeq++,
@@ -3009,19 +2993,24 @@ export class GameEngine {
       const speedMult = (e.slowTimer > 0 ? 0.55 : 1.0) * enrageSpdMult;
       e.phase += dt * 2.8 * speedMult;
 
+      // Enemies naturally march/fly left from off-screen until colliding with the player's frontline!
       if (e.attackState !== 'executing' && e.x > e.homeX + 4) {
-        e.x -= 260 * dt;
-        continue;
+        e.x = Math.max(e.homeX, e.x - e.speed * speedMult * dt);
       }
 
       if (e.attackState === 'idle' || e.attackState === 'recover') {
-        e.x += (e.homeX - e.x) * Math.min(1, dt * 7);
+        if (e.x < e.homeX - 4) {
+          e.x += (e.homeX - e.x) * Math.min(1, dt * 6);
+        }
         if (e.kind === 'drone') {
           e.y = e.baseY + Math.sin(e.phase) * 18;
         } else if (e.isBoss) {
           e.y = e.baseY + Math.sin(e.phase * 0.8) * 26;
         }
       }
+
+      // Don't start attacks while still off-screen to the right
+      if (e.x > this.width - 14) continue;
 
       if (e.attackState === 'idle') {
         e.fireCooldown -= dt * speedMult;
