@@ -1941,3 +1941,21 @@ body,
   font-size: 10px;
   padding: 2px 5px;
 }
+
+/* Ultra-Rare EPIC Protocol Jackpot Card */
+.choice-card.epic-roll {
+  background: linear-gradient(135deg, rgba(58, 12, 92, 0.92), rgba(20, 8, 42, 0.96), rgba(92, 20, 128, 0.9));
+  border-width: 2px;
+  animation: epicPulse 1.35s ease-in-out infinite;
+}
+
+@keyframes epicPulse {
+  0%, 100% {
+    box-shadow: 0 0 18px rgba(212, 107, 255, 0.65), inset 0 0 14px rgba(212, 107, 255, 0.25);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 32px rgba(232, 166, 255, 0.95), inset 0 0 22px rgba(212, 107, 255, 0.45);
+    transform: scale(1.015);
+  }
+}

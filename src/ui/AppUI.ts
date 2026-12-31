@@ -1828,8 +1828,10 @@ export class AppUI {
         return { border: '#c8d6e5', tagColor: '#c8d6e5', glow: 'rgba(200,214,229,0.38)' };
       case 'rare':
         return { border: '#ffe047', tagColor: '#ffe047', glow: 'rgba(255,224,71,0.46)' };
+      case 'epic':
+        return { border: '#d46bff', tagColor: '#e8a6ff', glow: 'rgba(212,107,255,0.75)' };
       case 'exclusive':
-        return { border: '#d46bff', tagColor: '#d46bff', glow: 'rgba(212,107,255,0.52)' };
+        return { border: '#00f0ff', tagColor: '#7ef9ff', glow: 'rgba(0,240,255,0.48)' };
       case 'boss':
         return { border: '#ff4d1a', tagColor: '#ff4d1a', glow: 'rgba(255,77,26,0.62)' };
     }
@@ -1837,11 +1839,12 @@ export class AppUI {
 
   private renderChoiceCard(choice: ProtocolDef, curStacks: number): string {
     const st = this.getRarityStyle(choice.rarity);
+    const isEpic = choice.rarity === 'epic';
     return `
       <button
-        class="choice-card"
+        class="choice-card ${isEpic ? 'epic-roll' : ''}"
         data-protocol="${choice.id}"
-        style="border-color: ${st.border}; box-shadow: 0 0 16px ${st.glow};"
+        style="border-color: ${st.border}; box-shadow: 0 0 ${isEpic ? '24px' : '16px'} ${st.glow};"
       >
         <span class="choice-tag" style="color: ${st.tagColor};">[${choice.tag}] LV ${curStacks} → ${curStacks + 1}</span>
         <span class="choice-title" style="color: ${st.border};">${choice.name}</span>
@@ -1948,7 +1951,8 @@ export class AppUI {
     const ls = hud.liveStats;
 
     const rarityOrder: Record<ProtocolRarity, number> = {
-      boss: 5,
+      boss: 6,
+      epic: 5,
       rare: 4,
       exclusive: 3,
       uncommon: 2,
@@ -2344,6 +2348,7 @@ export class AppUI {
         uncommon: 0,
         exclusive: 0,
         rare: 0,
+        epic: 0,
         boss: 0
       };
       for (const def of PROTOCOL_DEFS) {
@@ -2355,6 +2360,7 @@ export class AppUI {
         { key: 'uncommon', label: 'U' },
         { key: 'exclusive', label: 'EX' },
         { key: 'rare', label: 'R' },
+        { key: 'epic', label: 'EPIC' },
         { key: 'boss', label: 'BOSS' }
       ];
       for (const rm of rarityMeta) {

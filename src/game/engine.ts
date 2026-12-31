@@ -83,6 +83,7 @@ interface Shockwave {
   maxRadius: number;
   color: string;
   lineWidth?: number;
+  fillGlow?: boolean;
   life: number;
 }
 
@@ -174,6 +175,7 @@ export class GameEngine {
   private fireMaxInterval = 0.35;
   private droneFireTimer = 0;
   private teslaTimer = 0;
+  private cryoTimer = 0;
   private bladeStormTickTimer = 0;
   private repairHoTTimer = 0;
   private guardRegenTimer = 0;
@@ -748,6 +750,7 @@ export class GameEngine {
     this.fireTimer = this.isChargePrimary() ? this.fireMaxInterval : 0.2;
     this.droneFireTimer = 0;
     this.teslaTimer = 0.5;
+    this.cryoTimer = 0.8;
     this.bladeStormTickTimer = 0.15;
     this.repairHoTTimer = 0;
     this.guardRegenTimer = 0;
@@ -1713,6 +1716,11 @@ export class GameEngine {
       this.hp = this.maxHp;
       this.grantHealingOrShield(Math.round(this.maxHp * 0.3), true);
       this.addFloatingText(this.playerX, this.playerY - 36, 'GUARDIAN HEART!', '#ffd43b', 1.25);
+    } else if (id.startsWith('epic_')) {
+      this.triggerScreenFlash('#d46bff', 0.28);
+      this.screenShake = Math.max(this.screenShake, 12);
+      this.spawnMultiShockwaves(this.playerX, this.playerY, 160, '#d46bff', 3);
+      this.addFloatingText(this.playerX, this.playerY - 44, '★ EPIC AWAKENED!! ★', '#d46bff', 1.4);
     }
 
     this.pendingChoices = [];
@@ -2349,15 +2357,80 @@ export class GameEngine {
         const targets = this.enemies.slice(0, 1 + teslaStacks);
         const dmg = Math.round(this.calcAttackDamage() * (1.05 + teslaStacks * 0.55));
         for (const t of targets) {
+          if (this.mode !== 'playing') break;
+          // Flashy sky-to-target lightning bolt + shockwave!
+          this.arcs.push({
+            x1: t.x + (Math.random() - 0.5) * 40,
+            y1: 0,
+            x2: t.x,
+            y2: t.y,
+            color: '#00f0ff',
+            width: 3.5 + teslaStacks * 0.7,
+            life: 0.22
+          });
           this.arcs.push({
             x1: this.playerX,
             y1: this.playerY - 12,
             x2: t.x,
             y2: t.y,
+            color: '#7ef9ff',
+            width: 2.2,
+            life: 0.16
+          });
+          this.shockwaves.push({
+            x: t.x,
+            y: t.y,
+            radius: 6,
+            maxRadius: 48 + teslaStacks * 10,
             color: '#00f0ff',
+            lineWidth: 2.5,
+            fillGlow: true,
             life: 0.18
           });
+          this.spawnBurst(t.x, t.y, '#00f0ff', 7);
           this.damageEnemy(t, dmg, false, '#00f0ff');
+        }
+      }
+    }
+
+    // EPIC: Absolute Zero Cryo Blizzard periodic burst!
+    const cryoStacks = this.getStack('epic_cryo_singularity');
+    if (cryoStacks > 0 && inEncounter && this.mode === 'playing') {
+      this.cryoTimer -= dt;
+      if (this.cryoTimer <= 0) {
+        this.cryoTimer = Math.max(1.1, 1.8 - (cryoStacks - 1) * 0.25);
+        const cryoDmg = Math.round(this.calcAttackDamage() * (2.4 + (cryoStacks - 1) * 1.1));
+        this.triggerScreenFlash('#5ce1ff', 0.15);
+        this.screenShake = Math.max(this.screenShake, 7);
+        for (const t of [...this.enemies]) {
+          if (this.mode !== 'playing') break;
+          t.freezeTimer = Math.max(t.freezeTimer ?? 0, 3.2);
+          t.slowTimer = Math.max(t.slowTimer, 3.2);
+          this.shockwaves.push({
+            x: t.x,
+            y: t.y,
+            radius: 8,
+            maxRadius: 85 + cryoStacks * 18,
+            color: '#5ce1ff',
+            lineWidth: 3.5,
+            fillGlow: true,
+            life: 0.28
+          });
+          // Crystalline ice shards star burst
+          for (let k = 0; k < 6; k++) {
+            const ang = (k * Math.PI) / 3 + this.elapsed;
+            this.slashLines.push({
+              x1: t.x - Math.cos(ang) * 26,
+              y1: t.y - Math.sin(ang) * 26,
+              x2: t.x + Math.cos(ang) * 26,
+              y2: t.y + Math.sin(ang) * 26,
+              color: '#8cf4ff',
+              width: 3,
+              life: 0.22
+            });
+          }
+          this.spawnBurst(t.x, t.y, '#8cf4ff', 10);
+          this.damageEnemy(t, cryoDmg, false, '#5ce1ff');
         }
       }
     }
@@ -2621,6 +2694,41 @@ export class GameEngine {
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
       if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
       if (e.weakenTimer > 0) e.weakenTimer = Math.max(0, e.weakenTimer - dt);
+      if (e.freezeTimer && e.freezeTimer > 0) {
+        e.freezeTimer = Math.max(0, e.freezeTimer - dt);
+        if (Math.random() < 0.25) {
+          this.particles.push({
+            x: e.x + (Math.random() - 0.5) * e.width,
+            y: e.y + (Math.random() - 0.5) * e.height,
+            vx: (Math.random() - 0.5) * 18,
+            vy: -14 - Math.random() * 18,
+            size: 3,
+            color: '#8cf4ff',
+            life: 0.28,
+            maxLife: 0.28
+          });
+        }
+      }
+      if (e.burnTimer && e.burnTimer > 0) {
+        e.burnTimer = Math.max(0, e.burnTimer - dt);
+        if (Math.random() < 0.4) {
+          this.particles.push({
+            x: e.x + (Math.random() - 0.5) * e.width * 0.8,
+            y: e.y + (Math.random() - 0.5) * e.height * 0.6,
+            vx: (Math.random() - 0.5) * 24,
+            vy: -35 - Math.random() * 35,
+            size: 3 + Math.floor(Math.random() * 3),
+            color: Math.random() < 0.5 ? '#ff5e1a' : '#ffe047',
+            life: 0.25,
+            maxLife: 0.25
+          });
+        }
+        if (e.burnDps && e.burnDps > 0 && Math.random() < dt * 3.5) {
+          const burnTick = Math.max(2, Math.round(e.burnDps * 0.28));
+          this.damageEnemy(e, burnTick, false, '#ff6b1a', true);
+          if (this.enemies.indexOf(e) === -1 || this.mode !== 'playing') continue;
+        }
+      }
 
       e.enrageTimer += dt;
       // Escalating DPS check: stalling with evade/defense loops becomes impossible without real attack upgrades!
@@ -3790,12 +3898,24 @@ export class GameEngine {
         x: target.x,
         y: target.y,
         radius: 6,
-        maxRadius: 62,
-        color: '#ff7b00',
-        life: 0.16
+        maxRadius: 68 + behemoth * 10,
+        color: '#ff6b1a',
+        lineWidth: 3.5,
+        fillGlow: true,
+        life: 0.2
       });
+      this.shockwaves.push({
+        x: target.x,
+        y: target.y,
+        radius: 4,
+        maxRadius: 42 + behemoth * 6,
+        color: '#ffe047',
+        lineWidth: 2,
+        life: 0.15
+      });
+      this.spawnBurst(target.x, target.y, '#ff7b00', 7 + behemoth * 2);
       for (const other of [...this.enemies]) {
-        if (Math.hypot(other.x - target.x, other.y - target.y) <= 64) {
+        if (Math.hypot(other.x - target.x, other.y - target.y) <= 70 + behemoth * 10) {
           this.damageEnemy(other, blastDmg, false, '#ff7b00');
         }
       }
@@ -3814,6 +3934,113 @@ export class GameEngine {
     if (atg > 0 && !p.homing && Math.random() < 0.22) {
       const mDmg = Math.round(this.calcAttackDamage() * (1.8 + atg * 0.75));
       this.spawnHomingMissile(this.playerX + 10, this.playerY - 18, mDmg, '#39ff14', tier);
+    }
+
+    // === ULTRA-RARE EPIC ELEMENTAL PROCS (DOPAMINE OVERDRIVE!) ===
+    const plasmaStorm = this.getStack('epic_plasma_storm');
+    if (plasmaStorm > 0 && !p.homing && Math.random() < 0.28) {
+      const boltDmg = Math.round(this.calcAttackDamage() * (3.2 + (plasmaStorm - 1) * 1.4));
+      this.screenShake = Math.max(this.screenShake, 9);
+      this.triggerScreenFlash('#00f0ff', 0.12);
+      this.beamEffects.push({
+        x1: target.x,
+        y1: 0,
+        x2: target.x,
+        y2: target.y + 18,
+        width: 14 + plasmaStorm * 4,
+        color: '#00f0ff',
+        vfxTier: 2 + Math.min(1, plasmaStorm - 1),
+        life: 0.24
+      });
+      this.arcs.push({
+        x1: target.x - 16,
+        y1: 0,
+        x2: target.x,
+        y2: target.y,
+        color: '#ffffff',
+        width: 4.5,
+        life: 0.24
+      });
+      this.shockwaves.push({
+        x: target.x,
+        y: target.y,
+        radius: 10,
+        maxRadius: 115 + plasmaStorm * 18,
+        color: '#00f0ff',
+        lineWidth: 4,
+        fillGlow: true,
+        life: 0.26
+      });
+      this.spawnBurst(target.x, target.y, '#00f0ff', 14);
+      target.stunTimer = Math.max(target.stunTimer, target.isBoss ? 0.2 : 0.45);
+      this.damageEnemy(target, boltDmg, true, '#00f0ff');
+      this.triggerChainLightning(target, Math.round(boltDmg * 0.6), 4 + plasmaStorm);
+    }
+
+    const solarNova = this.getStack('epic_solar_nova');
+    if (solarNova > 0 && !p.homing && Math.random() < 0.24) {
+      this.triggerSolarNova(target.x, target.y, solarNova);
+    }
+
+    const voidCollapse = this.getStack('epic_void_collapse');
+    if (voidCollapse > 0 && !p.homing && this.gravityWells.length < 3 && Math.random() < 0.2) {
+      const wellDmg = Math.round(this.calcAttackDamage() * (1.25 + (voidCollapse - 1) * 0.6));
+      this.gravityWells.push({
+        x: target.x,
+        y: target.y,
+        life: 2.0,
+        tickTimer: 0.12,
+        damage: wellDmg,
+        vfxTier: 2 + Math.min(1, voidCollapse - 1)
+      });
+      this.shockwaves.push({
+        x: target.x,
+        y: target.y,
+        radius: 10,
+        maxRadius: 90,
+        color: '#d46bff',
+        lineWidth: 3.5,
+        fillGlow: true,
+        life: 0.24
+      });
+      this.spawnBurst(target.x, target.y, '#d46bff', 12);
+    }
+  }
+
+  private triggerSolarNova(x: number, y: number, stacks: number): void {
+    const novaDmg = Math.round(this.calcAttackDamage() * (2.8 + (stacks - 1) * 1.25));
+    const radius = 135 + stacks * 22;
+    this.screenShake = Math.max(this.screenShake, 8);
+    this.triggerScreenFlash('#ff6b1a', 0.12);
+    this.shockwaves.push({
+      x,
+      y,
+      radius: 12,
+      maxRadius: radius,
+      color: '#ff3b1a',
+      lineWidth: 5,
+      fillGlow: true,
+      life: 0.3
+    });
+    this.shockwaves.push({
+      x,
+      y,
+      radius: 8,
+      maxRadius: radius * 0.72,
+      color: '#ffe047',
+      lineWidth: 3.5,
+      fillGlow: true,
+      life: 0.22
+    });
+    this.spawnBurst(x, y, '#ff5e1a', 14);
+    this.spawnBurst(x, y, '#ffe047', 10);
+    for (const near of [...this.enemies]) {
+      if (this.mode !== 'playing') break;
+      if (Math.hypot(near.x - x, near.y - y) <= radius) {
+        near.burnTimer = Math.max(near.burnTimer ?? 0, 4.0);
+        near.burnDps = Math.max(near.burnDps ?? 0, Math.round(this.calcAttackDamage() * (0.65 + stacks * 0.3)));
+        this.damageEnemy(near, novaDmg, true, '#ff6b1a', true);
+      }
     }
   }
 
@@ -3840,8 +4067,20 @@ export class GameEngine {
         x2: next.x,
         y2: next.y,
         color: '#00f0ff',
-        life: 0.16
+        width: 3.2,
+        life: 0.2
       });
+      this.shockwaves.push({
+        x: next.x,
+        y: next.y,
+        radius: 5,
+        maxRadius: 38,
+        color: '#00f0ff',
+        lineWidth: 2.2,
+        fillGlow: true,
+        life: 0.14
+      });
+      this.spawnBurst(next.x, next.y, '#7ef9ff', 6);
       this.damageEnemy(next, damage, false, '#00f0ff');
       current = next;
     }
@@ -3859,6 +4098,12 @@ export class GameEngine {
     if (idx === -1) return;
 
     let damage = rawDamage;
+    if (enemy.burnTimer && enemy.burnTimer > 0) {
+      damage = Math.round(damage * 1.2);
+    }
+    if (isCrit && enemy.freezeTimer && enemy.freezeTimer > 0) {
+      damage = Math.round(damage * 1.45);
+    }
     if (enemy.isBoss || enemy.isElite) {
       const accSlayer = (this.getGearBonuses().accessoryTraits.acc_boss_slayer ?? 0) / 100;
       damage = Math.round(damage * (1 + this.getStack('boss_shatter_spine') * 0.45 + accSlayer));
@@ -3917,13 +4162,55 @@ export class GameEngine {
           x: enemy.x,
           y: enemy.y,
           radius: 10,
-          maxRadius: 110 + wisp * 14,
-          color: '#ff7b00',
-          life: 0.25
+          maxRadius: 115 + wisp * 16,
+          color: '#ff6b1a',
+          lineWidth: 4,
+          fillGlow: true,
+          life: 0.28
         });
+        this.shockwaves.push({
+          x: enemy.x,
+          y: enemy.y,
+          radius: 6,
+          maxRadius: 72 + wisp * 10,
+          color: '#ffe047',
+          lineWidth: 2.5,
+          life: 0.2
+        });
+        this.spawnBurst(enemy.x, enemy.y, '#ff7b00', 12);
         for (const near of [...this.enemies]) {
-          if (Math.hypot(near.x - enemy.x, near.y - enemy.y) <= 115 + wisp * 14) {
+          if (Math.hypot(near.x - enemy.x, near.y - enemy.y) <= 120 + wisp * 16) {
             this.damageEnemy(near, wispDmg, false, '#ff7b00', true);
+          }
+        }
+      }
+
+      // EPIC Solar Nova guaranteed detonation on kill!
+      const solarNovaKill = this.getStack('epic_solar_nova');
+      if (solarNovaKill > 0 && !isSecondaryBlast) {
+        this.triggerSolarNova(enemy.x, enemy.y, solarNovaKill);
+      }
+
+      // EPIC Cryo Shatter chain explosion when killing a frozen enemy!
+      const cryoKill = this.getStack('epic_cryo_singularity');
+      if (cryoKill > 0 && enemy.freezeTimer && enemy.freezeTimer > 0 && !isSecondaryBlast) {
+        const shatterDmg = Math.round(this.calcAttackDamage() * (2.6 + (cryoKill - 1) * 1.1));
+        this.shockwaves.push({
+          x: enemy.x,
+          y: enemy.y,
+          radius: 10,
+          maxRadius: 130 + cryoKill * 20,
+          color: '#8cf4ff',
+          lineWidth: 4,
+          fillGlow: true,
+          life: 0.28
+        });
+        this.spawnBurst(enemy.x, enemy.y, '#8cf4ff', 14);
+        this.addFloatingText(enemy.x, enemy.y - 30, 'ICE SHATTER!', '#8cf4ff', 1.15);
+        for (const near of [...this.enemies]) {
+          if (Math.hypot(near.x - enemy.x, near.y - enemy.y) <= 135 + cryoKill * 20) {
+            near.freezeTimer = Math.max(near.freezeTimer ?? 0, 2.5);
+            this.damageEnemy(near, shatterDmg, true, '#5ce1ff', true);
           }
         }
       }
@@ -4507,15 +4794,31 @@ export class GameEngine {
       ctx.restore();
     }
 
-    // Shockwaves
+    // Shockwaves (Enhanced neon glow fill + crisp double ring!)
     for (const sw of this.shockwaves) {
       ctx.save();
-      ctx.globalAlpha = Math.max(0, sw.life * 2.5);
+      const alpha = Math.max(0, Math.min(1, sw.life * 3.0));
+      if (sw.fillGlow) {
+        ctx.globalAlpha = alpha * 0.22;
+        ctx.fillStyle = sw.color;
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = alpha;
       ctx.strokeStyle = sw.color;
       ctx.lineWidth = sw.lineWidth ?? 3;
       ctx.beginPath();
       ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
       ctx.stroke();
+      if (sw.fillGlow) {
+        ctx.globalAlpha = alpha * 0.7;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(1, (sw.lineWidth ?? 3) * 0.35);
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, Math.max(2, sw.radius * 0.92), 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -4698,12 +5001,59 @@ export class GameEngine {
         ctx.restore();
       }
 
-      const telegraphFlash =
-        e.attackState === 'telegraph' && Math.floor(this.elapsed * 18) % 2 === 0;
-      const scale = e.isBoss ? 4.2 : e.isElite ? 4.0 : 3.2;
-      drawSprite(ctx, spriteMap[e.kind], e.x, e.y, scale, {
-        flashWhite: e.hitFlash > 0 || telegraphFlash
+      // Clearly separate HIT reaction (subtle knockback jitter + crisp white cross impact spark)
+      // from TELEGRAPH warning (never share white sprite blinking!)
+      const scale = e.isMajorBoss ? 5.0 : e.isBoss ? 4.2 : e.isElite ? 4.0 : 3.2;
+      const hitJitterX = e.hitFlash > 0 ? e.hitFlash * 42 : 0;
+      const hitJitterY = e.hitFlash > 0 ? Math.sin(this.elapsed * 90) * 2.2 : 0;
+      drawSprite(ctx, spriteMap[e.kind], e.x + hitJitterX, e.y + hitJitterY, scale, {
+        flashWhite: false
       });
+
+      // Crisp white hit impact cross spark on damage (visually distinct from red telegraph!)
+      if (e.hitFlash > 0) {
+        ctx.save();
+        const fAlpha = Math.min(1, e.hitFlash / 0.08);
+        const r = 10 + (1 - fAlpha) * 12;
+        ctx.globalAlpha = fAlpha * 0.92;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(e.x - r, e.y - r);
+        ctx.lineTo(e.x + r, e.y + r);
+        ctx.moveTo(e.x + r, e.y - r);
+        ctx.lineTo(e.x - r, e.y + r);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Elemental status visuals: Burn aura (orange) & Freeze crystal diamond (ice blue)
+      if (e.burnTimer && e.burnTimer > 0) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 107, 26, 0.78)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, Math.max(e.width, e.height) * 0.56, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (e.freezeTimer && e.freezeTimer > 0) {
+        ctx.save();
+        const cr = Math.max(e.width, e.height) * 0.58;
+        ctx.strokeStyle = '#8cf4ff';
+        ctx.fillStyle = 'rgba(92, 225, 255, 0.14)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(e.x, e.y - cr);
+        ctx.lineTo(e.x + cr * 0.85, e.y);
+        ctx.lineTo(e.x, e.y + cr);
+        ctx.lineTo(e.x - cr * 0.85, e.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
 
       if (e.stunTimer > 0) {
         ctx.font = `bold 9px 'Press Start 2P', monospace`;
@@ -4728,17 +5078,39 @@ export class GameEngine {
       }
     }
 
-    // Lightning arcs
+    // High-voltage Multi-Segment Lightning Arcs (Outer neon glow + white-hot plasma core!)
     for (const arc of this.arcs) {
       ctx.save();
+      const segs = 5;
+      const pts: { x: number; y: number }[] = [{ x: arc.x1, y: arc.y1 }];
+      for (let s = 1; s < segs; s++) {
+        const t = s / segs;
+        const spread = (arc.width ?? 2.5) * 6.5;
+        pts.push({
+          x: arc.x1 + (arc.x2 - arc.x1) * t + (Math.random() - 0.5) * spread,
+          y: arc.y1 + (arc.y2 - arc.y1) * t + (Math.random() - 0.5) * spread
+        });
+      }
+      pts.push({ x: arc.x2, y: arc.y2 });
+
+      // Outer glow
+      ctx.globalAlpha = 0.38;
+      ctx.strokeStyle = arc.color;
+      ctx.lineWidth = (arc.width ?? 2.5) * 3.0;
+      ctx.beginPath();
+      pts.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
+      ctx.stroke();
+
+      // Main colored arc
+      ctx.globalAlpha = 0.95;
       ctx.strokeStyle = arc.color;
       ctx.lineWidth = arc.width ?? 2.5;
-      ctx.beginPath();
-      ctx.moveTo(arc.x1, arc.y1);
-      const mx = (arc.x1 + arc.x2) / 2 + (Math.random() - 0.5) * 18;
-      const my = (arc.y1 + arc.y2) / 2 + (Math.random() - 0.5) * 18;
-      ctx.lineTo(mx, my);
-      ctx.lineTo(arc.x2, arc.y2);
+      ctx.stroke();
+
+      // White-hot core
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(1.2, (arc.width ?? 2.5) * 0.42);
       ctx.stroke();
       ctx.restore();
     }
@@ -4832,51 +5204,111 @@ export class GameEngine {
     for (const e of this.enemies) {
       if (e.attackState !== 'telegraph' || e.stunTimer > 0) continue;
       const ratio = 1 - Math.max(0, e.stateTimer / Math.max(0.01, e.stateMaxTimer));
+      const imminent = ratio > 0.72;
+      const warnColor = imminent ? '#ffd43b' : '#ff2a55';
 
       ctx.save();
+
+      // 1) Universal shrinking danger charge ring around the attacking enemy (unmistakable!)
+      const baseRadius = Math.max(e.width, e.height) * 0.58;
+      const outerR = baseRadius + (1 - ratio) * 34;
+      ctx.strokeStyle = warnColor;
+      ctx.lineWidth = imminent ? 3.5 : 2.2;
+      ctx.globalAlpha = 0.55 + ratio * 0.45;
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, outerR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Red pulsing danger aura fill behind enemy
+      ctx.fillStyle = imminent ? 'rgba(255, 212, 59, 0.24)' : 'rgba(255, 42, 85, 0.20)';
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, baseRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 2) Overhead crimson warning diamond + exclamation badge + charge gauge!
+      const badgeY = e.y - e.height * 0.92 - (imminent ? Math.sin(this.elapsed * 45) * 2.5 : 0);
+      const dSize = imminent ? 11 : 9;
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = imminent ? '#ffd43b' : '#ff2a55';
+      ctx.beginPath();
+      ctx.moveTo(e.x, badgeY - dSize);
+      ctx.lineTo(e.x + dSize, badgeY);
+      ctx.lineTo(e.x, badgeY + dSize);
+      ctx.lineTo(e.x - dSize, badgeY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.font = `bold 10px 'Press Start 2P', monospace`;
+      ctx.fillStyle = '#090912';
+      ctx.textAlign = 'center';
+      ctx.fillText('!', e.x, badgeY + 4);
+
+      // Telegraph charge bar right below warning diamond
+      const barW = 34;
+      ctx.fillStyle = 'rgba(0,0,0,0.8)';
+      ctx.fillRect(e.x - barW / 2, badgeY + dSize + 2, barW, 3);
+      ctx.fillStyle = warnColor;
+      ctx.fillRect(e.x - barW / 2, badgeY + dSize + 2, barW * ratio, 3);
+
+      // 3) Attack-type specific danger trajectory visuals
       if (e.attackType === 'snipe_laser') {
         const angle = Math.atan2(e.targetY - e.y, e.targetX - e.x);
-        ctx.strokeStyle = ratio > 0.72 ? '#ffffff' : 'rgba(255, 42, 133, 0.75)';
-        ctx.lineWidth = ratio > 0.72 ? 2.5 : 1.5;
-        ctx.setLineDash([6, 4]);
+        ctx.strokeStyle = imminent ? '#ffd43b' : 'rgba(255, 42, 85, 0.85)';
+        ctx.lineWidth = imminent ? 3.5 : 1.8;
+        ctx.setLineDash(imminent ? [] : [8, 5]);
         ctx.beginPath();
         ctx.moveTo(e.x - 10, e.y);
-        ctx.lineTo(e.x + Math.cos(angle) * 800, e.y + Math.sin(angle) * 800);
+        ctx.lineTo(e.x + Math.cos(angle) * 820, e.y + Math.sin(angle) * 820);
         ctx.stroke();
       } else if (e.attackType === 'boss_beam') {
-        ctx.fillStyle = `rgba(255, 59, 92, ${0.18 + ratio * 0.25})`;
-        ctx.fillRect(0, e.targetY - 15, e.x - 20, 30);
-        ctx.strokeStyle = '#ff3b5c';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(0, e.targetY - 15, e.x - 20, 30);
+        const bandH = Math.max(14, 34 - ratio * 8);
+        ctx.fillStyle = imminent ? 'rgba(255, 212, 59, 0.34)' : `rgba(255, 42, 85, ${0.18 + ratio * 0.28})`;
+        ctx.fillRect(0, e.targetY - bandH / 2, e.x - 20, bandH);
+        ctx.strokeStyle = warnColor;
+        ctx.lineWidth = imminent ? 3 : 2;
+        ctx.strokeRect(0, e.targetY - bandH / 2, e.x - 20, bandH);
         ctx.font = `bold 10px 'Press Start 2P', monospace`;
         ctx.fillStyle = '#ffd43b';
         ctx.textAlign = 'center';
-        ctx.fillText('! LASER !', (e.x - 20) * 0.45, e.targetY + 4);
+        ctx.fillText('⚠ LASER ⚠', (e.x - 20) * 0.45, e.targetY + 4);
       } else if (e.attackType === 'dash_strike' || e.attackType === 'boss_charge') {
-        ctx.strokeStyle = 'rgba(255, 59, 92, 0.75)';
-        ctx.lineWidth = 3;
+        const minX = Math.min(e.x, e.targetX);
+        const len = Math.abs(e.x - e.targetX);
+        ctx.fillStyle = imminent ? 'rgba(255, 212, 59, 0.24)' : 'rgba(255, 42, 85, 0.16)';
+        ctx.fillRect(minX, e.y - 14, len, 28);
+        ctx.strokeStyle = warnColor;
+        ctx.lineWidth = 2.5;
         ctx.setLineDash([8, 5]);
         ctx.beginPath();
         ctx.moveTo(e.x, e.y);
         ctx.lineTo(e.targetX, e.y);
         ctx.stroke();
 
-        ctx.font = `bold 11px 'Press Start 2P', monospace`;
-        ctx.fillStyle = '#ff3b5c';
+        ctx.setLineDash([]);
+        ctx.font = `bold 10px 'Press Start 2P', monospace`;
+        ctx.fillStyle = warnColor;
         ctx.textAlign = 'center';
-        ctx.fillText('! CHARGE', e.x, e.y - e.height * 0.8);
+        ctx.fillText('<<< CHARGE', (e.x + e.targetX) * 0.5, e.y - 18);
       } else if (e.attackType === 'shield_pulse') {
-        ctx.strokeStyle = 'rgba(0, 240, 255, 0.7)';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = warnColor;
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.arc(e.x - 10, e.y, 155 * ratio, 0, Math.PI * 2);
         ctx.stroke();
       } else if (e.attackType === 'burst_fan' || e.attackType === 'boss_barrage') {
-        ctx.font = `bold 10px 'Press Start 2P', monospace`;
-        ctx.fillStyle = '#ff7b00';
-        ctx.textAlign = 'center';
-        ctx.fillText('!', e.x, e.y - e.height * 0.78);
+        // Rotating reticle brackets around shooter
+        ctx.strokeStyle = warnColor;
+        ctx.lineWidth = 2.2;
+        const rot = this.elapsed * 6;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, baseRadius + 8, rot, rot + 1.1);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, baseRadius + 8, rot + Math.PI, rot + Math.PI + 1.1);
+        ctx.stroke();
       }
       ctx.restore();
     }

@@ -264,7 +264,7 @@ export interface UpgradeDef {
   effectText: (level: number) => string;
 }
 
-export type ProtocolRarity = 'common' | 'uncommon' | 'rare' | 'exclusive' | 'boss';
+export type ProtocolRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'exclusive' | 'boss';
 
 export type ProtocolId =
   // Common
@@ -287,6 +287,11 @@ export type ProtocolId =
   | 'tesla_coil'
   | 'alien_core'
   | 'dios_backup'
+  // Epic (Ultra-Rare Elemental Jackpots!)
+  | 'epic_plasma_storm'
+  | 'epic_solar_nova'
+  | 'epic_cryo_singularity'
+  | 'epic_void_collapse'
   // Character Exclusives
   | 'ex_striker_emp'
   | 'ex_striker_drive'
@@ -369,6 +374,9 @@ export interface Enemy {
   slowTimer: number;
   stunTimer: number;
   weakenTimer: number;
+  burnTimer?: number;
+  burnDps?: number;
+  freezeTimer?: number;
   enrageTimer: number;
   attackState: EnemyAttackState;
   attackType: EnemyAttackType;

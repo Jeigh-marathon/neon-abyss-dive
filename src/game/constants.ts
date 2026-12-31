@@ -269,6 +269,44 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     maxStacks: 2
   },
 
+  // === EPIC (ULTRA-RARE ELEMENTAL JACKPOTS) ===
+  {
+    id: 'epic_plasma_storm',
+    rarity: 'epic',
+    tag: '★ EPIC // THUNDER GOD',
+    name: 'ゼウス・プラズマストーム',
+    shortName: '天雷轟沈',
+    description: '【超稀少・雷】攻撃命中時28%で天空から極太プラズマ落雷(320%威力)が降り注ぎ、周囲5体へ高圧電撃連鎖＆スタン！',
+    maxStacks: 3
+  },
+  {
+    id: 'epic_solar_nova',
+    rarity: 'epic',
+    tag: '★ EPIC // SOLAR FLARE',
+    name: 'ソーラー・スーパーノヴァ',
+    shortName: '超新星炎',
+    description: '【超稀少・炎】攻撃命中時24%・撃破時100%で灼熱の超新星大爆発(280%威力)！敵を炎上させ被ダメージ+20%！',
+    maxStacks: 3
+  },
+  {
+    id: 'epic_cryo_singularity',
+    rarity: 'epic',
+    tag: '★ EPIC // ABSOLUTE ZERO',
+    name: 'アブソリュート・ゼロ',
+    shortName: '絶対零度',
+    description: '【超稀少・氷】1.8秒毎に絶対零度ブリザード(240%威力)で敵を凍結減速＆会心被ダメ+45%！凍結撃破で氷塊連鎖爆発！',
+    maxStacks: 3
+  },
+  {
+    id: 'epic_void_collapse',
+    rarity: 'epic',
+    tag: '★ EPIC // SINGULARITY',
+    name: 'ヴォイド・コラプス',
+    shortName: '虚空崩壊',
+    description: '【超稀少・虚空】攻撃命中時20%でブラックホールを生成し敵を吸引＆連続虚空ダメージ後、380%威力の次元崩壊爆発！',
+    maxStacks: 3
+  },
+
   // === CHARACTER EXCLUSIVES ===
   {
     id: 'ex_striker_emp',
@@ -386,13 +424,16 @@ export function rollProtocolChoices(
   const getWeight = (rarity: ProtocolRarity): number => {
     switch (rarity) {
       case 'common':
-        return 56;
+        return 58;
       case 'uncommon':
-        return 27 + depthBonus * 50;
+        return 28 + depthBonus * 45;
       case 'exclusive':
-        return 15;
+        return 14;
       case 'rare':
-        return 7 + depthBonus * 65;
+        return 7 + depthBonus * 55;
+      case 'epic':
+        // Ultra-rare jackpot roll (~0.8% - 1.8% chance) for hype runs!
+        return 0.9 + depthBonus * 8;
       case 'boss':
         return 0;
     }
