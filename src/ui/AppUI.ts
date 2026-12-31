@@ -138,6 +138,7 @@ export class AppUI {
   private skill3Btn?: HTMLButtonElement;
   private skill3Mask?: HTMLElement;
   private skill3CdText?: HTMLElement;
+  private skill3ChargeBadge?: HTMLElement;
 
   constructor(root: HTMLElement, engine: GameEngine) {
     this.root = root;
@@ -2380,6 +2381,7 @@ export class AppUI {
             <button class="action-btn ${s3.colorClass}" id="btn-skill-3">
               <span class="action-btn-title">${s3.code}</span>
               <span class="action-btn-sub">${s3.sub}</span>
+              <span class="action-charge-badge" id="skill3-charge-badge" style="display: none;"></span>
               <div class="action-cd-mask" id="skill3-mask" style="height: 0%"></div>
               <div class="action-cd-text" id="skill3-cd"></div>
             </button>
@@ -2414,6 +2416,7 @@ export class AppUI {
     this.skill3Btn = this.root.querySelector('#btn-skill-3') as HTMLButtonElement;
     this.skill3Mask = this.root.querySelector('#skill3-mask') as HTMLElement;
     this.skill3CdText = this.root.querySelector('#skill3-cd') as HTMLElement;
+    this.skill3ChargeBadge = this.root.querySelector('#skill3-charge-badge') as HTMLElement;
 
     this.levelUpBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -2505,7 +2508,16 @@ export class AppUI {
 
     this.patchCooldown(this.skill1Btn, this.skill1Mask, this.skill1CdText, hud.skill1Cd, hud.skill1MaxCd);
     this.patchCooldown(this.skill2Btn, this.skill2Mask, this.skill2CdText, hud.skill2Cd, hud.skill2MaxCd);
-    this.patchCooldown(this.skill3Btn, this.skill3Mask, this.skill3CdText, hud.skill3Cd, hud.skill3MaxCd);
+    this.patchCooldown(
+      this.skill3Btn,
+      this.skill3Mask,
+      this.skill3CdText,
+      hud.skill3Cd,
+      hud.skill3MaxCd,
+      hud.skill3Charges,
+      hud.skill3MaxCharges,
+      this.skill3ChargeBadge
+    );
 
     if (this.buffsWrap) {
       const chips: string[] = [];
@@ -2561,9 +2573,32 @@ export class AppUI {
     mask?: HTMLElement,
     text?: HTMLElement,
     cd = 0,
-    maxCd = 1
+    maxCd = 1,
+    charges?: number,
+    maxCharges?: number,
+    chargeBadge?: HTMLElement
   ): void {
     if (!btn || !mask || !text) return;
+    if (charges !== undefined && maxCharges !== undefined && maxCharges > 1) {
+      // Stacked charge skill (e.g. Phantom 3-charge Parry)
+      const isEmpty = charges <= 0;
+      const recharging = charges < maxCharges && cd > 0.05;
+      btn.disabled = isEmpty;
+      mask.style.height = isEmpty
+        ? `${Math.min(100, (cd / Math.max(0.1, maxCd)) * 100)}%`
+        : '0%';
+      text.textContent = isEmpty ? cd.toFixed(1) : '';
+      if (chargeBadge) {
+        chargeBadge.style.display = 'inline-block';
+        chargeBadge.textContent = recharging
+          ? `${charges}/${maxCharges} (${cd.toFixed(1)}s)`
+          : `${charges}/${maxCharges}`;
+        chargeBadge.style.color = isEmpty ? '#ff5c77' : '#ffe047';
+      }
+      return;
+    }
+
+    if (chargeBadge) chargeBadge.style.display = 'none';
     const onCd = cd > 0.05;
     btn.disabled = onCd;
     mask.style.height = onCd ? `${Math.min(100, (cd / Math.max(0.1, maxCd)) * 100)}%` : '0%';

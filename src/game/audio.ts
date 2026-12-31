@@ -71,8 +71,16 @@ class RetroAudio {
   }
 
   public parryCue(): void {
-    // Crisp high-pitched glint cue signaling exact Parry / Just Evade window!
-    this.playTone(1380, 1980, 0.065, 'triangle', 0.065);
+    // Crisp crystalline glint chime (subtle twin-sine sparkle right before impact)
+    this.playTone(1760, 2640, 0.055, 'sine', 0.05);
+    this.playTone(2637, 3520, 0.045, 'sine', 0.035);
+  }
+
+  public parrySuccess(): void {
+    // Metallic clang + resonant ring ("GAKIN!!") for satisfying parry feedback!
+    this.playTone(320, 140, 0.08, 'sawtooth', 0.09);
+    this.playTone(1046, 1568, 0.14, 'triangle', 0.095);
+    setTimeout(() => this.playTone(2093, 1760, 0.16, 'sine', 0.075), 35);
   }
 
   public emp(): void {

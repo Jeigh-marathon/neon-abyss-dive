@@ -522,6 +522,8 @@ export interface HudSnapshot {
   skill2MaxCd: number;
   skill3Cd: number;
   skill3MaxCd: number;
+  skill3Charges?: number;
+  skill3MaxCharges?: number;
   skill2Active: number;
   skill3Active: number;
   overclockBuff: number;

@@ -193,6 +193,8 @@ export class GameEngine {
   private skill1Cd = 0;
   private skill2Cd = 0;
   private skill3Cd = 0;
+  private parryCharges = 3;
+  private parryMaxCharges = 3;
 
   private skill2Active = 0;
   private skill2VariantActive: 0 | 1 | 2 = 0;
@@ -216,6 +218,7 @@ export class GameEngine {
   private slowMoTimer = 0;
   private threatCueCooldown = 0;
   private threatImminentNow = false;
+  private glintFlashTimer = 0;
   private bannerText = '';
   private bannerTimer = 0;
 
@@ -862,6 +865,8 @@ export class GameEngine {
     this.skill1Cd = 0;
     this.skill2Cd = 0;
     this.skill3Cd = 0;
+    this.parryMaxCharges = 3;
+    this.parryCharges = this.parryMaxCharges;
     this.skill2Active = 0;
     this.skill2VariantActive = 0;
     this.skill2TickTimer = 0;
@@ -883,6 +888,7 @@ export class GameEngine {
     this.slowMoTimer = 0;
     this.threatCueCooldown = 0;
     this.threatImminentNow = false;
+    this.glintFlashTimer = 0;
 
     this.enemies = [];
     this.projectiles = [];
@@ -1403,9 +1409,20 @@ export class GameEngine {
   // SWAPPABLE SKILL 3 + ESCALATING FLASHY VFX
   // =========================================================
   public triggerSkill3(): void {
-    if (this.mode !== 'playing' || this.skill3Cd > 0) return;
+    if (this.mode !== 'playing') return;
 
-    this.skill3Cd = this.getSkill3MaxCd();
+    if (this.activeChar === 'phantom') {
+      // Phantom uses 3-charge stacked Parry: can trigger anytime while charges > 0 without touching ongoing recharge!
+      if (this.parryCharges <= 0 || this.parryTimer > 0) return;
+      const wasFull = this.parryCharges >= this.parryMaxCharges;
+      this.parryCharges -= 1;
+      if (wasFull && this.skill3Cd <= 0) {
+        this.skill3Cd = this.getSkill3MaxCd();
+      }
+    } else {
+      if (this.skill3Cd > 0) return;
+      this.skill3Cd = this.getSkill3MaxCd();
+    }
     this.applySkillCastBonuses();
     if (this.save.upgrades.phase > 0) {
       const phaseShield = Math.floor(this.save.upgrades.phase * 0.5);
@@ -1615,6 +1632,31 @@ export class GameEngine {
     return false;
   }
 
+  // Separate slightly-earlier window for the crisp 0.18s "PIKA!" glint flash (~0.25-0.32s before impact)
+  // so players can react naturally even when the screen is full of flashy elemental VFX!
+  private isParryGlintWindow(): boolean {
+    for (const p of this.projectiles) {
+      if (!p.fromPlayer && p.vx < 0) {
+        const dist = Math.hypot(p.x - this.playerX, p.y - this.playerY);
+        if (dist > 34 && dist < 118) return true;
+      }
+    }
+    for (const b of this.mortarBombs) {
+      if (b.progress > 0.7 && b.progress < 0.96 && Math.abs(b.targetX - this.playerX) < b.radius + 18) {
+        return true;
+      }
+    }
+    for (const e of this.enemies) {
+      if (
+        (e.attackState === 'telegraph' && e.stateTimer < 0.3 && e.stateTimer > 0.04) ||
+        (e.attackState === 'executing' && Math.abs(e.x - this.playerX) < 135)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private executeParryCounter(): void {
     const pVar = this.parryVariantActive;
     const br =
@@ -1625,10 +1667,10 @@ export class GameEngine {
           : { vLv: 1, p1: 0, p2: 0, total: 0, vfxTier: this.getDefaultCreditVfxTier(2) };
 
     this.parryTimer = 0;
-    this.hitInvuln = 0.35;
+    this.hitInvuln = 0.38;
     this.slowMoTimer = 0.12;
     this.screenShake = 12 + br.vfxTier * 4;
-    audio.justDodge();
+    audio.parrySuccess();
 
     const exParry = this.getStack('ex_phantom_parry');
     let healPct = exParry * 0.1;
@@ -1640,9 +1682,12 @@ export class GameEngine {
       this.grantHealingOrShield(Math.round(this.maxHp * 0.18), true);
     }
 
-    // PHANTOM Skill-based mastery: successful Parry instantly resets Parry (Skill 3) & SLASH (Skill 1),
-    // and cuts Skill 2 CD by 50%! Misses still incur full CD — pure player-skill ceiling!
-    this.skill3Cd = 0;
+    // PHANTOM Stacked Parry: success refunds exactly +1 Parry charge without interfering with ongoing recharge CD!
+    // (Stops recharge timer only if charges become full). Skill 1 resets & Skill 2 cuts CD by 50%!
+    this.parryCharges = Math.min(this.parryMaxCharges, this.parryCharges + 1);
+    if (this.parryCharges >= this.parryMaxCharges) {
+      this.skill3Cd = 0;
+    }
     this.skill1Cd = 0;
     this.skill2Cd = Math.max(0, this.skill2Cd * 0.5);
 
@@ -2294,7 +2339,25 @@ export class GameEngine {
 
     if (this.skill1Cd > 0) this.skill1Cd = Math.max(0, this.skill1Cd - rawDt);
     if (this.skill2Cd > 0) this.skill2Cd = Math.max(0, this.skill2Cd - rawDt);
-    if (this.skill3Cd > 0) this.skill3Cd = Math.max(0, this.skill3Cd - rawDt);
+    if (this.activeChar === 'phantom') {
+      if (this.parryCharges < this.parryMaxCharges) {
+        if (this.skill3Cd <= 0) {
+          this.skill3Cd = this.getSkill3MaxCd();
+        } else {
+          this.skill3Cd = Math.max(0, this.skill3Cd - rawDt);
+          if (this.skill3Cd <= 0) {
+            this.parryCharges = Math.min(this.parryMaxCharges, this.parryCharges + 1);
+            if (this.parryCharges < this.parryMaxCharges) {
+              this.skill3Cd = this.getSkill3MaxCd();
+            }
+          }
+        }
+      } else {
+        this.skill3Cd = 0;
+      }
+    } else if (this.skill3Cd > 0) {
+      this.skill3Cd = Math.max(0, this.skill3Cd - rawDt);
+    }
     if (this.skill2Active > 0) {
       this.skill2Active = Math.max(0, this.skill2Active - rawDt);
       // Titan Overheat Meltdown p2 finale explosion when buff finishes!
@@ -2634,15 +2697,19 @@ export class GameEngine {
     if (this.threatCueCooldown > 0) {
       this.threatCueCooldown = Math.max(0, this.threatCueCooldown - rawDt);
     }
+    if (this.glintFlashTimer > 0) {
+      this.glintFlashTimer = Math.max(0, this.glintFlashTimer - rawDt);
+    }
     const wasThreat = this.threatImminentNow;
     this.threatImminentNow =
       this.evadeTimer <= 0 &&
       this.parryTimer <= 0 &&
       this.hitInvuln <= 0 &&
-      this.isThreatImminent();
+      this.isParryGlintWindow();
     if (!wasThreat && this.threatImminentNow && this.threatCueCooldown <= 0) {
+      this.glintFlashTimer = 0.18;
       audio.parryCue();
-      this.threatCueCooldown = 0.28;
+      this.threatCueCooldown = 0.34;
     }
 
     this.hudEmitAccum += rawDt;
@@ -5465,55 +5532,49 @@ export class GameEngine {
       ctx.restore();
     }
 
-    // Player-side ZZZ/Sekiro-style Golden Glint Parry / Just-Evade Timing Cue!
-    if (this.mode === 'playing' && this.threatImminentNow) {
+    // Crisp 0.18s "PIKA!" Lens-Flare Glint Flash right in front of the player (no lingering clutter text!)
+    if (this.mode === 'playing' && this.glintFlashTimer > 0) {
       ctx.save();
-      const pulse = 0.85 + Math.sin(this.elapsed * 44) * 0.25;
-      const gx = this.playerX + 4;
-      const gy = this.playerY - 36;
-      const arm = 18 * pulse;
-      const shortArm = 7 * pulse;
+      const t = this.glintFlashTimer / 0.18; // 1 -> 0
+      const env = Math.sin(t * Math.PI); // Smooth sharp flash peak
+      const gx = this.playerX + 18;
+      const gy = this.playerY - 12;
 
-      // Golden focus ring around player
-      ctx.strokeStyle = '#ffd43b';
-      ctx.lineWidth = 2.8;
-      ctx.globalAlpha = 0.9;
+      // Rapidly snapping golden focus ring
+      ctx.globalAlpha = env * 0.85;
+      ctx.strokeStyle = '#ffe047';
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.arc(this.playerX, this.playerY, 32 * pulse, 0, Math.PI * 2);
+      ctx.arc(gx, gy, 8 + t * 30, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Razor-sharp golden 4-point cross star glint above player head!
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = '#ffd43b';
-      ctx.beginPath();
-      ctx.moveTo(gx, gy - arm);
-      ctx.lineTo(gx + shortArm * 0.45, gy - shortArm * 0.45);
-      ctx.lineTo(gx + arm * 1.35, gy);
-      ctx.lineTo(gx + shortArm * 0.45, gy + shortArm * 0.45);
-      ctx.lineTo(gx, gy + arm);
-      ctx.lineTo(gx - shortArm * 0.45, gy + shortArm * 0.45);
-      ctx.lineTo(gx - arm * 1.35, gy);
-      ctx.lineTo(gx - shortArm * 0.45, gy - shortArm * 0.45);
-      ctx.closePath();
-      ctx.fill();
+      // Horizontal anamorphic pure-white/gold lens flare streak ("PIKA!")
+      const streakW = 54 * env + 14;
+      const streakH = 3.5 * env + 1;
+      const grad = ctx.createLinearGradient(gx - streakW, gy, gx + streakW, gy);
+      grad.addColorStop(0, 'rgba(255, 224, 71, 0)');
+      grad.addColorStop(0.35, 'rgba(255, 224, 71, 0.9)');
+      grad.addColorStop(0.5, 'rgba(255, 255, 255, 1)');
+      grad.addColorStop(0.65, 'rgba(255, 224, 71, 0.9)');
+      grad.addColorStop(1, 'rgba(255, 224, 71, 0)');
+      ctx.globalAlpha = Math.min(1, env * 1.2);
+      ctx.fillStyle = grad;
+      ctx.fillRect(gx - streakW, gy - streakH / 2, streakW * 2, streakH);
 
+      // Vertical sharp glint cross
+      const vLen = 28 * env + 6;
+      const vGrad = ctx.createLinearGradient(gx, gy - vLen, gx, gy + vLen);
+      vGrad.addColorStop(0, 'rgba(255, 224, 71, 0)');
+      vGrad.addColorStop(0.5, 'rgba(255, 255, 255, 1)');
+      vGrad.addColorStop(1, 'rgba(255, 224, 71, 0)');
+      ctx.fillStyle = vGrad;
+      ctx.fillRect(gx - 1.5, gy - vLen, 3, vLen * 2);
+
+      // Bright white glint core dot
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(gx, gy, 4.5, 0, Math.PI * 2);
+      ctx.arc(gx, gy, 5.5 * env + 1.5, 0, Math.PI * 2);
       ctx.fill();
-
-      const cueWord =
-        this.activeChar === 'phantom'
-          ? 'PARRY!'
-          : this.activeChar === 'striker'
-            ? 'EVADE!'
-            : 'GUARD!';
-      ctx.font = `bold 9px 'Press Start 2P', monospace`;
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#000000';
-      ctx.fillText(cueWord, gx + 1, gy - arm - 3);
-      ctx.fillStyle = '#ffd43b';
-      ctx.fillText(cueWord, gx, gy - arm - 4);
       ctx.restore();
     }
 
@@ -5727,6 +5788,8 @@ export class GameEngine {
       skill2MaxCd: this.getSkill2MaxCd(),
       skill3Cd: this.skill3Cd,
       skill3MaxCd: this.getSkill3MaxCd(),
+      skill3Charges: this.activeChar === 'phantom' ? this.parryCharges : undefined,
+      skill3MaxCharges: this.activeChar === 'phantom' ? this.parryMaxCharges : undefined,
       skill2Active: this.skill2Active,
       skill3Active,
       overclockBuff: this.overclockBuff,
