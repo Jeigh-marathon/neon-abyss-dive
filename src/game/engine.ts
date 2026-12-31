@@ -3520,7 +3520,7 @@ export class GameEngine {
     }
 
     // ---------------------------------------------------------
-    // 2. PHANTOM PRIMARIES (Direct Guaranteed Melee Cleave + Slash VFX!)
+    // 2. PHANTOM PRIMARIES (Focused Close-Range Direct Melee + 1/2 DMG Ranged Sword Waves!)
     // ---------------------------------------------------------
     if (this.activeChar === 'phantom') {
       const performDirectMelee = (
@@ -3530,24 +3530,25 @@ export class GameEngine {
         maxTargets: number,
         color: string,
         vfxTier: number
-      ): boolean => {
+      ): Set<number> => {
+        const hitEnemyIds = new Set<number>();
         const inRange = this.enemies
-          .filter((e) => e.x >= this.playerX - 30 && e.x <= this.playerX + reach + e.width * 0.5)
+          .filter((e) => e.x >= this.playerX - 24 && e.x <= this.playerX + reach + e.width * 0.45)
           .sort((a, b) => a.x - b.x)
           .slice(0, maxTargets);
-        if (inRange.length === 0) return false;
+        if (inRange.length === 0) return hitEnemyIds;
 
         for (let h = 0; h < hits; h++) {
           const swingColor =
             vfxTier >= 1 && hits > 1 ? PRISM_COLORS[h % PRISM_COLORS.length] : color;
           // Crisp melee arc slash visual right in front of Phantom
-          const sx = this.playerX + 26 + h * 8;
+          const sx = this.playerX + 24 + h * 6;
           const sy = this.playerY - 6 + (h % 2 === 0 ? -12 : 12);
           this.slashLines.push({
-            x1: sx - 12,
-            y1: sy - 22,
-            x2: sx + Math.min(reach * 0.72, 95),
-            y2: sy + 22,
+            x1: sx - 10,
+            y1: sy - 20,
+            x2: sx + Math.min(reach * 0.78, 72),
+            y2: sy + 20,
             color: swingColor,
             width: 3.5 + vfxTier * 1.2,
             life: 0.16
@@ -3556,7 +3557,7 @@ export class GameEngine {
           for (const e of [...inRange]) {
             if (this.mode !== 'playing') break;
             if (this.enemies.indexOf(e) === -1) continue;
-            // Diagonal impact slash right across the enemy sprite so direct hits are unmistakable!
+            hitEnemyIds.add(e.id);
             const dir = h % 2 === 0 ? 1 : -1;
             this.slashLines.push({
               x1: e.x - 22,
@@ -3585,25 +3586,25 @@ export class GameEngine {
             this.onPlayerProjectileHit(syntheticHit, e);
           }
         }
-        return true;
+        return hitEnemyIds;
       };
 
       if (topVar === 1) {
-        // [1: Peaky] CHARGE IAI SLASH (Escalates into X-Cross Dimensional Cleave!)
+        // [1: Peaky] CHARGE IAI SLASH (Wide charged iai cleave!)
         const br = this.getBranchStats('top', 1);
-        const reach = 215 + br.vfxTier * 30;
+        const reach = 145 + br.vfxTier * 22;
         const pwrMult =
           (1 + Math.max(0, br.vLv - 1) * 0.07) * (1 + br.p1 * 0.095) * (1 + br.p2 * 0.08);
         const iaiDmg = Math.round(baseAttack * 6.5 * pwrMult);
-        const didHit = performDirectMelee(
+        const directHits = performDirectMelee(
           reach,
           iaiDmg,
           1 + extraCount,
-          8,
+          2 + this.getStack('pierce'),
           isCrit ? '#ffd43b' : '#ff2a85',
           br.vfxTier
         );
-        if (!didHit) return;
+        if (directHits.size === 0) return;
 
         this.screenShake = Math.max(this.screenShake, 6 + br.vfxTier * 3);
         if (br.vfxTier >= 2) this.triggerScreenFlash('#ff2a85', 0.15);
@@ -3611,7 +3612,7 @@ export class GameEngine {
         this.slashLines.push({
           x1: this.playerX + 4,
           y1: this.playerY - 6,
-          x2: this.playerX + reach + 35,
+          x2: this.playerX + reach + 25,
           y2: this.playerY - 12,
           color: isCrit ? '#ffd43b' : '#ff2a85',
           width: 4 + br.vfxTier * 2,
@@ -3642,22 +3643,22 @@ export class GameEngine {
       }
 
       if (topVar === 2) {
-        // [2: Stable] TWINBLADE LIFESTEAL FURY (Strong direct melee twin-strikes + 1/2 damage ranged sword waves!)
+        // [2: Stable] TWINBLADE LIFESTEAL FURY (Single front-target direct melee + 1/2 DMG sword waves to backline!)
         const br = this.getBranchStats('top', 2);
-        const reach = 165 + br.vfxTier * 18;
+        const reach = 82 + br.vfxTier * 8;
         const pwrMult =
           (1 + Math.max(0, br.vLv - 1) * 0.07) * (1 + br.p1 * 0.08) * (1 + br.p2 * 0.07);
         const count = 2 + extraCount;
         const dmg = Math.round(baseAttack * 0.92 * pwrMult);
-        const didHit = performDirectMelee(
+        const directHits = performDirectMelee(
           reach,
           dmg,
           count,
-          4 + this.getStack('pierce'),
+          1,
           isCrit ? '#ffd43b' : '#39ff14',
           br.vfxTier
         );
-        if (!didHit) return;
+        if (directHits.size === 0) return;
 
         this.grantHealingOrShield(2 + Math.floor(br.p1 / 5), false);
 
@@ -3678,7 +3679,7 @@ export class GameEngine {
               isSlash: true,
               vfxTier: br.vfxTier,
               life: 0.85,
-              hitIds: new Set<number>()
+              hitIds: new Set<number>(directHits)
             });
           }
         }
@@ -3686,18 +3687,37 @@ export class GameEngine {
         return;
       }
 
-      // [0: Default] Plasma Slash (strong direct melee cleave; guaranteed hit in melee range!)
+      // [0: Default] Plasma Slash (Focused front-target strong direct melee; pierce sends 1/2 DMG sword wave to backline!)
       const count = 1 + extraCount;
       const dmg = Math.round(baseAttack * 1.25 * (1 + this.getDefaultLv('top') * 0.06));
-      const didHit = performDirectMelee(
-        165 + defaultTier * 15,
+      const directHits = performDirectMelee(
+        78 + defaultTier * 8,
         dmg,
         count,
-        3 + this.getStack('pierce'),
+        1,
         isCrit ? '#ffd43b' : '#ff2a85',
         defaultTier
       );
-      if (didHit) {
+      if (directHits.size > 0) {
+        const pierceStacks = this.getStack('pierce') + psPierce;
+        if (pierceStacks > 0) {
+          this.projectiles.push({
+            x: this.playerX + 28,
+            y: this.playerY - 6,
+            vx: 520,
+            vy: 0,
+            radius: 14 + defaultTier * 2,
+            damage: Math.round(dmg * 0.5),
+            fromPlayer: true,
+            color: '#ff2a85',
+            pierceLeft: pierceStacks,
+            chainCount: 0,
+            isSlash: true,
+            vfxTier: defaultTier,
+            life: 0.7,
+            hitIds: new Set<number>(directHits)
+          });
+        }
         audio.shoot();
       }
       return;
