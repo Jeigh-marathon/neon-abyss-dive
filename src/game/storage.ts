@@ -1,5 +1,11 @@
 import { GEAR_SLOTS } from './accessories';
-import { CREDIT_NODES, DEFAULT_SLOT_MAX_LEVEL, VARIANT_NODE_MAX_LEVEL, createDefaultCharTree } from './characters';
+import {
+  CREDIT_NODES,
+  DEFAULT_SLOT_MAX_LEVEL,
+  MAX_PRESTIGE_LEVEL,
+  VARIANT_NODE_MAX_LEVEL,
+  createDefaultCharTree
+} from './characters';
 import type {
   CharacterId,
   CharacterTreeState,
@@ -58,6 +64,7 @@ const SPECIAL_UPGRADE_IDS: SpecialUpgradeNodeId[] = [
 ];
 
 interface RawTreeData {
+  prestige?: number;
   creditNodes?: Partial<Record<CreditNodeId, number>>;
   defaultLevels?: Partial<Record<SlotKey, number>>;
   unlockedVariants?: VariantNodeId[];
@@ -69,6 +76,10 @@ interface RawTreeData {
 function sanitizeCharTree(raw?: RawTreeData): CharacterTreeState {
   const base = createDefaultCharTree();
   if (!raw) return base;
+
+  if (typeof raw.prestige === 'number' && Number.isFinite(raw.prestige)) {
+    base.prestige = Math.max(0, Math.min(MAX_PRESTIGE_LEVEL, Math.floor(raw.prestige)));
+  }
 
   if (raw.creditNodes && typeof raw.creditNodes === 'object') {
     for (const def of CREDIT_NODES) {
@@ -144,7 +155,7 @@ export const MAX_GEAR_PRESETS_LIMIT = 10;
 
 export function getPresetExpandCost(currentMax: number): number {
   const extraCount = Math.max(0, currentMax - INITIAL_GEAR_PRESETS);
-  return Math.floor(15 * Math.pow(1.45, extraCount));
+  return Math.floor(50 * Math.pow(1.45, extraCount));
 }
 
 function createEmptyPresets(count: number): GearPreset[] {
@@ -173,6 +184,7 @@ export function createDefaultSave(): SaveData {
   return {
     bits: 0,
     cores: 0,
+    platinum: 0,
     bestDepth: 0,
     totalRuns: 0,
     totalKills: 0,
@@ -266,6 +278,7 @@ export function loadSaveData(): SaveData {
     return {
       bits: typeof parsed.bits === 'number' ? Math.max(0, Math.floor(parsed.bits)) : 0,
       cores: typeof parsed.cores === 'number' ? Math.max(0, Math.floor(parsed.cores)) : 0,
+      platinum: typeof parsed.platinum === 'number' ? Math.max(0, Math.floor(parsed.platinum)) : 0,
       bestDepth: typeof parsed.bestDepth === 'number' ? Math.max(0, Math.floor(parsed.bestDepth)) : 0,
       totalRuns: typeof parsed.totalRuns === 'number' ? Math.max(0, Math.floor(parsed.totalRuns)) : 0,
       totalKills: typeof parsed.totalKills === 'number' ? Math.max(0, Math.floor(parsed.totalKills)) : 0,

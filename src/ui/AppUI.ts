@@ -12,13 +12,16 @@ import {
   getCursedItemValues
 } from '../game/accessories';
 import {
+  BASE_CREDIT_NODE_IDS,
   CHARACTERS,
   CREDIT_NODES,
   DEFAULT_SLOT_MAX_LEVEL,
+  MAX_PRESTIGE_LEVEL,
   calcCreditNodeBulk,
   calcDefaultSlotBulk,
   calcSpecialUpgradeBulk,
   calcVariantUpgradeBulk,
+  canPrestigeTree,
   getActiveSkill1Info,
   getActiveSkill2Info,
   getActiveSkill3Info,
@@ -27,7 +30,9 @@ import {
   getCreditNodeDef,
   getDefaultSlotCost,
   getDefaultSlotStatText,
+  getEffectiveCreditLevel,
   getEquippedPrimaryName,
+  getPrestigeUnlockPlatinumCost,
   getSlotStatGraph,
   getSpecialUpgradeCost,
   getSpecialUpgradeDef,
@@ -152,7 +157,7 @@ export class AppUI {
     }
 
     if (hud.mode === 'title') {
-      const key = `title_${save.bits}_${save.cores}_${save.bestDepth}_${save.totalRuns}_${save.soundEnabled}_${save.selectedChar}_${JSON.stringify(save.charTrees[save.selectedChar])}`;
+      const key = `title_${save.bits}_${save.cores}_${save.platinum}_${save.bestDepth}_${save.totalRuns}_${save.soundEnabled}_${save.selectedChar}_${JSON.stringify(save.charTrees[save.selectedChar])}`;
       if (modeChanged || this.renderedKey !== key) {
         this.renderedMode = 'title';
         this.renderedKey = key;
@@ -172,7 +177,7 @@ export class AppUI {
           : this.selectedNode.kind === 'default_slot'
             ? `def_${this.selectedNode.slot}`
             : `${this.selectedNode.kind}_${this.selectedNode.id}`;
-      const key = `tree_${this.viewingChar}_${selKey}_${save.selectedChar}_${save.bits}_${save.cores}_${JSON.stringify(save.unlockedChars)}_${JSON.stringify(save.charTrees)}`;
+      const key = `tree_${this.viewingChar}_${selKey}_${save.selectedChar}_${save.bits}_${save.cores}_${save.platinum}_${JSON.stringify(save.unlockedChars)}_${JSON.stringify(save.charTrees)}`;
       if (modeChanged || this.renderedKey !== key) {
         this.renderedMode = 'upgrades';
         this.renderedKey = key;
@@ -202,7 +207,7 @@ export class AppUI {
         this.viewingChar = save.selectedChar;
       }
       const statFilterKey = [...this.equipStatFilters].sort().join(',');
-      const key = `equip_${this.viewingChar}_${this.selectedGearSlot ?? 'root'}_${this.equipFilterLogic}_${statFilterKey}_${save.bits}_${save.cores}_${save.maxGearPresets}_${save.activeEventMode}_${JSON.stringify(save.equippedGearByChar[this.viewingChar])}_${JSON.stringify(save.gearPresets)}_${save.gearInventory.length}_${save.gearInventory[0]?.uid ?? ''}`;
+      const key = `equip_${this.viewingChar}_${this.selectedGearSlot ?? 'root'}_${this.equipFilterLogic}_${statFilterKey}_${save.bits}_${save.cores}_${save.platinum}_${save.maxGearPresets}_${save.activeEventMode}_${JSON.stringify(save.equippedGearByChar[this.viewingChar])}_${JSON.stringify(save.gearPresets)}_${save.gearInventory.length}_${save.gearInventory[0]?.uid ?? ''}`;
       if (modeChanged || this.renderedKey !== key) {
         this.renderedMode = 'equipment';
         this.renderedKey = key;
@@ -301,8 +306,12 @@ export class AppUI {
               <div class="stat-card-val gold">◆ ${save.bits}</div>
             </div>
             <div class="stat-card">
-              <div class="stat-card-label">SPECIAL ITEM</div>
+              <div class="stat-card-label">SPECIAL</div>
               <div class="stat-card-val" style="color: #ff9f1c;">★ ${save.cores}</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-card-label">PLATINUM</div>
+              <div class="stat-card-val" style="color: #7ef9ff;">❖ ${save.platinum}</div>
             </div>
           </div>
 
@@ -726,7 +735,7 @@ export class AppUI {
 
     const expandCost = getPresetExpandCost(save.maxGearPresets);
     const canExpand =
-      save.maxGearPresets < MAX_GEAR_PRESETS_LIMIT && save.cores >= expandCost;
+      save.maxGearPresets < MAX_GEAR_PRESETS_LIMIT && save.platinum >= expandCost;
 
     const presetsHtml = save.gearPresets
       .map((preset, idx) => {
@@ -835,9 +844,10 @@ export class AppUI {
                 キャラごとに自由に装着可能・部位をタップして選択（総所持: ${save.gearInventory.length}個）
               </div>
             </div>
-            <div style="display: flex; gap: 8px; align-items: center;">
+            <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
               <div class="bit-badge">◆ ${save.bits}</div>
               <div class="bit-badge" style="color: #ff9f1c;">★ ${save.cores}</div>
+              <div class="bit-badge" style="color: #7ef9ff;">❖ ${save.platinum}</div>
             </div>
           </div>
 
@@ -850,7 +860,7 @@ export class AppUI {
               </span>
               ${
                 save.maxGearPresets < MAX_GEAR_PRESETS_LIMIT
-                  ? `<button class="icon-btn" id="btn-expand-presets" style="border-color: #ff9f1c; color: #ff9f1c;" ${canExpand ? '' : 'disabled'}>+1枠拡張 (★${expandCost})</button>`
+                  ? `<button class="icon-btn" id="btn-expand-presets" style="border-color: #7ef9ff; color: #7ef9ff;" ${canExpand ? '' : 'disabled'}>+1枠拡張 (❖${expandCost})</button>`
                   : `<span style="font-size: 10px; color: var(--lime);">MAX枠解放済み</span>`
               }
             </div>
@@ -996,9 +1006,10 @@ export class AppUI {
         <div class="tree-shell-header">
           <div class="tree-header-top">
             <div class="pixel-num" style="color: var(--gold); font-size: 11px;">CHARACTER SKILL TREE</div>
-            <div style="display: flex; gap: 10px; align-items: center;">
+            <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
               <span class="bit-badge">◆ ${save.bits}</span>
               <span class="bit-badge" style="color: #ff9f1c;">★ ${save.cores}</span>
+              <span class="bit-badge" style="color: #7ef9ff;">❖ ${save.platinum}</span>
             </div>
           </div>
           <div class="char-tabs-row compact">${charTabsHtml}</div>
@@ -1027,7 +1038,9 @@ export class AppUI {
     const scrollEl = this.root.querySelector('.tree-map-scroll') as HTMLElement | null;
     if (scrollEl) {
       if (this.needsCenterTree || this.treeScrollLeft === null) {
-        const coreRatioX = 490 / 880;
+        const curTree = save.charTrees[this.viewingChar];
+        const boardW = 880 + curTree.prestige * 92;
+        const coreRatioX = 490 / boardW;
         const targetLeft = Math.max(
           0,
           Math.round(scrollEl.scrollWidth * coreRatioX - scrollEl.clientWidth / 2)
@@ -1061,7 +1074,7 @@ export class AppUI {
     const totalLv = getTotalTreeLevel(tree);
     const spriteUrl = getSpriteDataUrl(getCharacterSprites(this.viewingChar).run1, 4);
 
-    const W = 880;
+    const W = 880 + tree.prestige * 92;
     const H = 470;
     const centerX = 490;
     const centerY = 235;
@@ -1077,7 +1090,14 @@ export class AppUI {
     const pwr2X = 64;
 
     const rightForkX = 562;
-    const rightColX = { 1: 626, 2: 724, 3: 816 };
+    const rightColX: Record<1 | 2 | 3 | 4 | 5 | 6, number> = {
+      1: 626,
+      2: 724,
+      3: 816,
+      4: 908,
+      5: 1000,
+      6: 1092
+    };
 
     const svgLines: string[] = [];
 
@@ -1115,19 +1135,34 @@ export class AppUI {
     }
 
     svgLines.push(
-      `<line x1="536" y1="${centerY}" x2="${rightForkX}" y2="${centerY}" stroke="#ff3b3b" stroke-width="3" />`
+      `<line x1="536" y1="${centerY}" x2="${rightForkX}" y2="${centerY}" stroke="#a97142" stroke-width="3" />`
     );
     for (let r = 0; r < 3; r++) {
       const cy = rightRowY[r];
       svgLines.push(
-        `<polyline points="${rightForkX},${centerY} ${rightForkX + 18},${cy} ${rightColX[1]},${cy}" fill="none" stroke="#ff3b3b" stroke-width="2.8" />`
+        `<polyline points="${rightForkX},${centerY} ${rightForkX + 18},${cy} ${rightColX[1]},${cy}" fill="none" stroke="#a97142" stroke-width="2.8" />`
       );
       svgLines.push(
-        `<line x1="${rightColX[1]}" y1="${cy}" x2="${rightColX[2]}" y2="${cy}" stroke="#2979ff" stroke-width="2.8" />`
+        `<line x1="${rightColX[1]}" y1="${cy}" x2="${rightColX[2]}" y2="${cy}" stroke="#c8d6e5" stroke-width="2.8" />`
       );
       svgLines.push(
-        `<line x1="${rightColX[2]}" y1="${cy}" x2="${rightColX[3]}" y2="${cy}" stroke="#00f0ff" stroke-width="2.5" />`
+        `<line x1="${rightColX[2]}" y1="${cy}" x2="${rightColX[3]}" y2="${cy}" stroke="#ffe047" stroke-width="2.8" />`
       );
+      if (tree.prestige >= 1) {
+        svgLines.push(
+          `<line x1="${rightColX[3]}" y1="${cy}" x2="${rightColX[4]}" y2="${cy}" stroke="#d46bff" stroke-width="2.8" />`
+        );
+      }
+      if (tree.prestige >= 2) {
+        svgLines.push(
+          `<line x1="${rightColX[4]}" y1="${cy}" x2="${rightColX[5]}" y2="${cy}" stroke="#ff4d1a" stroke-width="2.8" />`
+        );
+      }
+      if (tree.prestige >= 3) {
+        svgLines.push(
+          `<line x1="${rightColX[5]}" y1="${cy}" x2="${rightColX[6]}" y2="${cy}" stroke="#7ef9ff" stroke-width="3" />`
+        );
+      }
     }
 
     const rowCaptions = [
@@ -1215,26 +1250,28 @@ export class AppUI {
       })
       .join('');
 
-    const creditBtnsHtml = CREDIT_NODES.map((cn) => {
-      const xPct = ((rightColX[cn.col] / W) * 100).toFixed(2);
-      const yPct = ((rightRowY[cn.row] / H) * 100).toFixed(2);
-      const lv = tree.creditNodes[cn.id] ?? 0;
-      const avail = isCreditNodeUnlocked(tree, cn);
-      const isSelected =
-        this.selectedNode.kind === 'credit' && this.selectedNode.id === cn.id;
+    const creditBtnsHtml = CREDIT_NODES.filter((cn) => cn.reqPrestige <= tree.prestige)
+      .map((cn) => {
+        const xPct = ((rightColX[cn.col] / W) * 100).toFixed(2);
+        const yPct = ((rightRowY[cn.row] / H) * 100).toFixed(2);
+        const lv = tree.creditNodes[cn.id] ?? 0;
+        const avail = isCreditNodeUnlocked(tree, cn);
+        const isSelected =
+          this.selectedNode.kind === 'credit' && this.selectedNode.id === cn.id;
 
-      return `
-        <button
-          class="tree-node-circle credit-${cn.tier} ${lv > 0 ? 'is-leveled' : avail ? 'is-avail' : 'is-locked'} ${isSelected ? 'is-selected' : ''}"
-          style="left: ${xPct}%; top: ${yPct}%;"
-          data-sel-credit="${cn.id}"
-          title="${cn.name}"
-        >
-          <span class="node-code">${cn.shortLabel}</span>
-          <span class="node-lv">${avail ? `${lv}` : '🔒'}</span>
-        </button>
-      `;
-    }).join('');
+        return `
+          <button
+            class="tree-node-circle credit-${cn.tier} ${lv > 0 ? 'is-leveled' : avail ? 'is-avail' : 'is-locked'} ${isSelected ? 'is-selected' : ''}"
+            style="left: ${xPct}%; top: ${yPct}%;"
+            data-sel-credit="${cn.id}"
+            title="${cn.name}"
+          >
+            <span class="node-code">${cn.shortLabel}</span>
+            <span class="node-lv">${avail ? (cn.col <= 3 ? `P${tree.prestige}:${lv}` : `L${lv}`) : '🔒'}</span>
+          </button>
+        `;
+      })
+      .join('');
 
     const coreSelected = this.selectedNode.kind === 'core';
     const centerXPct = ((centerX / W) * 100).toFixed(2);
@@ -1242,9 +1279,9 @@ export class AppUI {
 
     return `
       <div class="tree-map-scroll">
-        <div class="tree-map-board">
-          <div class="tree-side-caption left">◀ 専用極限(橙) ── ①/②開放＆強化(黄) ── [初期]強化</div>
-          <div class="tree-side-caption right">クレジット段階強化 (◆) ▶</div>
+        <div class="tree-map-board" style="width: ${W}px; min-width: ${W}px;">
+          <div class="tree-side-caption left">◀ 専用極限(★) ── ①/②開放＆強化(★) ── [初期]強化</div>
+          <div class="tree-side-caption right">クレジット強化 (銅→銀→金${tree.prestige > 0 ? `→PS${tree.prestige}` : ''}) ▶</div>
           <svg class="tree-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
             ${svgLines.join('')}
           </svg>
@@ -1260,7 +1297,7 @@ export class AppUI {
           >
             <img src="${spriteUrl}" alt="${charDef.name}" class="core-sprite" />
             <span class="core-name">${charDef.name}</span>
-            <span class="core-lv">LV ${totalLv}</span>
+            <span class="core-lv">PS${tree.prestige} // LV ${totalLv}</span>
           </button>
 
           ${creditBtnsHtml}
@@ -1354,10 +1391,45 @@ export class AppUI {
       const s2 = getActiveSkill2Info(charDef, tree);
       const s3 = getActiveSkill3Info(charDef, tree);
 
+      const maxedBaseNodes = BASE_CREDIT_NODE_IDS.filter((id) => (tree.creditNodes[id] ?? 0) >= 100).length;
+      const isPsReady = canPrestigeTree(tree);
+      const nextPsCost = getPrestigeUnlockPlatinumCost(tree.prestige);
+      const canAffordPs = isPsReady && save.platinum >= nextPsCost;
+
+      const coreActionHtml = !isCharUnlocked
+        ? `<button class="upgrade-buy-btn" id="btn-unlock-char" style="width: 100%; height: 100%;" ${
+            save.bits >= charDef.unlockCost ? '' : 'disabled'
+          }>機体解放 // ◆ ${charDef.unlockCost}</button>`
+        : `
+          <div class="bulk-btn-row">
+            ${
+              !isEquipped
+                ? `<button class="cyber-btn primary" id="btn-select-char" style="min-height: 34px; padding: 4px 10px; font-size: 11px;">出撃機体にする</button>`
+                : ''
+            }
+            ${
+              tree.prestige < MAX_PRESTIGE_LEVEL
+                ? `<button
+                    class="upgrade-buy-btn"
+                    id="btn-prestige-char"
+                    style="border-color: #7ef9ff; color: #7ef9ff; flex: 1;"
+                    ${canAffordPs ? '' : 'disabled'}
+                  >
+                    ${
+                      isPsReady
+                        ? `❖ ${nextPsCost} で PS${tree.prestige + 1} 解放！(新ノード追加)`
+                        : `PS${tree.prestige + 1}解放: 銅銀金Lv100 (${maxedBaseNodes}/9) + ❖${nextPsCost}`
+                    }
+                  </button>`
+                : `<div class="insp-status-note" style="color: #7ef9ff;">★ PRESTIGE MAX (PS${MAX_PRESTIGE_LEVEL}) 達成！</div>`
+            }
+          </div>
+        `;
+
       return `
         <div class="node-inspector inspector-fixed-grid" style="border-color: ${charDef.accent};">
           <div class="insp-track-bar">
-            <span class="slot-switcher-label">CHARACTER CORE // 機体構成</span>
+            <span class="slot-switcher-label">CHARACTER CORE // PS${tree.prestige} (${maxedBaseNodes}/9 MAX)</span>
             <div class="nowrap-chips">
               <span class="kit-chip">[技1] ${s1.code}</span>
               <span class="kit-chip">[技2] ${s2.code}</span>
@@ -1367,7 +1439,7 @@ export class AppUI {
           <div class="insp-track-head">
             <div class="insp-head-left">
               <span class="choice-tag" style="color: var(--text-dim);">${charDef.roleLabel}</span>
-              <div class="upgrade-name" style="color: ${charDef.accent};">${charDef.name}</div>
+              <div class="upgrade-name" style="color: ${charDef.accent};">${charDef.name} [PS${tree.prestige}]</div>
             </div>
             <span class="upgrade-lv" style="color: ${isEquipped ? 'var(--lime)' : charDef.accent};">
               ${!isCharUnlocked ? `🔒 ◆${charDef.unlockCost}` : isEquipped ? '★ 出撃中' : '解放済み'}
@@ -1376,17 +1448,7 @@ export class AppUI {
           <div class="insp-track-stat" style="color: #9af9ff;">装備中の通常攻撃: ${priName}</div>
           <div class="insp-track-graph">${this.buildStatGraphHtml(save, 'top', tree.equippedVariants.top)}</div>
           <div class="insp-track-desc">${charDef.description}</div>
-          <div class="insp-track-action">
-            ${
-              !isCharUnlocked
-                ? `<button class="upgrade-buy-btn" id="btn-unlock-char" style="width: 100%; height: 100%;" ${
-                    save.bits >= charDef.unlockCost ? '' : 'disabled'
-                  }>機体解放 // ◆ ${charDef.unlockCost}</button>`
-                : isEquipped
-                  ? `<div class="insp-status-note" style="color: var(--lime);">✓ 現在この機体で出撃設定中（各ノードをタップして強化・換装）</div>`
-                  : `<button class="cyber-btn primary" id="btn-select-char" style="width: 100%; min-height: 34px; padding: 4px; font-size: 11px;">この機体を出撃機体にする</button>`
-            }
-          </div>
+          <div class="insp-track-action">${coreActionHtml}</div>
         </div>
       `;
     }
@@ -1470,39 +1532,51 @@ export class AppUI {
     if (this.selectedNode.kind === 'credit') {
       const def = getCreditNodeDef(this.selectedNode.id);
       const lv = tree.creditNodes[def.id] ?? 0;
+      const effLv = getEffectiveCreditLevel(tree, def.id);
       const isMax = lv >= def.maxLevel;
       const unlocked = isCreditNodeUnlocked(tree, def);
       const parentDef = def.parentId ? getCreditNodeDef(def.parentId) : null;
 
-      const cost1 = getCreditNodeCost(def, lv);
-      const bulk10 = calcCreditNodeBulk(def, lv, save.bits, 10);
-      const bulkMax = calcCreditNodeBulk(def, lv, save.bits, def.maxLevel);
+      const cost1 = getCreditNodeCost(def, lv, tree.prestige);
+      const bulk10 = calcCreditNodeBulk(def, lv, save.bits, 10, tree.prestige);
+      const bulkMax = calcCreditNodeBulk(def, lv, save.bits, def.maxLevel, tree.prestige);
 
-      const tierColor =
-        def.tier === 'red' ? '#ff4d4d' : def.tier === 'blue' ? '#4dabf7' : '#00f0ff';
+      const tierColorMap: Record<typeof def.tier, string> = {
+        bronze: '#a97142',
+        silver: '#c8d6e5',
+        gold: '#ffe047',
+        epic: '#d46bff',
+        legendary: '#ff4d1a',
+        platinum: '#7ef9ff'
+      };
+      const tierColor = tierColorMap[def.tier];
+      const lvBadgeText =
+        def.col <= 3
+          ? `PS${tree.prestige} LV ${lv} / ${def.maxLevel}${tree.prestige > 0 ? ` (累計${effLv})` : ''}`
+          : `PS${def.reqPrestige} LV ${lv} / ${def.maxLevel}`;
 
       return `
         <div class="node-inspector inspector-fixed-grid" style="border-color: ${tierColor};">
           <div class="insp-track-bar">
-            <span class="slot-switcher-label">CREDIT TREE // 右側クレジット強化</span>
-            <span class="kit-chip" style="border-color: ${tierColor}; color: ${tierColor};">TIER ${def.col} / 3</span>
+            <span class="slot-switcher-label">CREDIT TREE // ${def.col <= 3 ? `PS${tree.prestige} 段階強化` : `PS${def.reqPrestige} 解放特殊ノード`}</span>
+            <span class="kit-chip" style="border-color: ${tierColor}; color: ${tierColor};">TIER ${def.col}</span>
           </div>
           <div class="insp-track-head">
             <div class="insp-head-left">
-              <span class="choice-tag" style="color: ${tierColor};">クレジット段階強化ノード</span>
+              <span class="choice-tag" style="color: ${tierColor};">${def.col <= 3 ? 'ブロンズ → シルバー → ゴールド段階強化' : 'プレステージ解放 特殊強化ノード'}</span>
               <div class="upgrade-name" style="color: ${tierColor};">${def.name}</div>
             </div>
-            <span class="upgrade-lv" style="color: ${tierColor};">LV ${lv} / ${def.maxLevel}</span>
+            <span class="upgrade-lv" style="color: ${tierColor};">${lvBadgeText}</span>
           </div>
-          <div class="insp-track-stat" style="color: var(--text-main);">${def.statText(lv)}</div>
+          <div class="insp-track-stat" style="color: var(--text-main);">${def.statText(effLv)}</div>
           <div class="insp-track-graph">
-            <div class="step-bonus-line fixed-step-box">★ ステップ深化: ${def.stepBonusDesc}</div>
+            <div class="step-bonus-line fixed-step-box">★ 効果 / 解放: ${def.stepBonusDesc}</div>
           </div>
           <div class="insp-track-desc">${def.description}</div>
           <div class="insp-track-action">
             ${
               !unlocked && parentDef
-                ? `<div class="insp-status-note" style="color: var(--danger);">🔒 解放条件: 「${parentDef.name}」を Lv.${def.reqParentLevel} 以上に強化</div>`
+                ? `<div class="insp-status-note" style="color: var(--danger);">🔒 解放条件: 「${parentDef.name}」を PS${tree.prestige}-Lv.${def.reqParentLevel} 以上に強化</div>`
                 : `<div class="bulk-btn-row">
                     <button
                       class="upgrade-buy-btn"
@@ -1523,7 +1597,7 @@ export class AppUI {
                     <button
                       class="upgrade-buy-btn"
                       data-credit-buy="${def.id}"
-                      data-buy-count="250"
+                      data-buy-count="100"
                       ${isMax || bulkMax.levelsToBuy === 0 ? 'disabled' : ''}
                     >
                       ${isMax ? 'MAX' : `+MAX (+${bulkMax.levelsToBuy})`}
@@ -1764,6 +1838,9 @@ export class AppUI {
     });
     this.root.querySelector('#btn-select-char')?.addEventListener('click', () => {
       this.engine.selectCharacter(this.viewingChar);
+    });
+    this.root.querySelector('#btn-prestige-char')?.addEventListener('click', () => {
+      this.engine.prestigeCharacterTree(this.viewingChar);
     });
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-credit-buy]').forEach((btn) => {

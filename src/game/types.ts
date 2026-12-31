@@ -12,27 +12,37 @@ export type GameMode =
 
 export type CharacterId = 'striker' | 'phantom' | 'architect';
 
-// Right-side Credit Tree: 3 lines (top/mid/bot) x 3 tiers (red -> blue -> cyan) = 9 nodes
+// Right-side Credit Tree: 3 lines (ATK/SKL/DEF) x (T1 Bronze, T2 Silver, T3 Gold + PS1 T4 Epic, PS2 T5 Legendary, PS3 T6 Platinum)
 export type CreditNodeId =
   | 'atk_1'
   | 'atk_2'
   | 'atk_3'
+  | 'atk_4'
+  | 'atk_5'
+  | 'atk_6'
   | 'skl_1'
   | 'skl_2'
   | 'skl_3'
+  | 'skl_4'
+  | 'skl_5'
+  | 'skl_6'
   | 'def_1'
   | 'def_2'
-  | 'def_3';
+  | 'def_3'
+  | 'def_4'
+  | 'def_5'
+  | 'def_6';
 
-export type CreditNodeTier = 'red' | 'blue' | 'cyan';
+export type CreditNodeTier = 'bronze' | 'silver' | 'gold' | 'epic' | 'legendary' | 'platinum';
 export type TreeRow = 0 | 1 | 2 | 3; // 0: top (Primary), 1: mid (Skill 1), 2: sup (Skill 2), 3: bot (Skill 3)
 export type SlotKey = 'top' | 'mid' | 'sup' | 'bot';
 
 export interface CreditNodeDef {
   id: CreditNodeId;
   row: TreeRow;
-  col: 1 | 2 | 3;
+  col: 1 | 2 | 3 | 4 | 5 | 6;
   tier: CreditNodeTier;
+  reqPrestige: number; // 0 for T1..T3, 1 for T4, 2 for T5, 3 for T6
   name: string;
   shortLabel: string;
   maxLevel: number;
@@ -42,7 +52,7 @@ export interface CreditNodeDef {
   costMult: number;
   description: string;
   stepBonusDesc: string;
-  statText: (lv: number) => string;
+  statText: (effectiveLv: number) => string;
 }
 
 // Left-side Special Tree (Non-merging independent branches!):
@@ -118,6 +128,7 @@ export interface SpecialUpgradeNodeDef {
 }
 
 export interface CharacterTreeState {
+  prestige: number; // 0..3: unlocked by spending Platinum when all T1-T3 reach Lv100!
   creditNodes: Record<CreditNodeId, number>;
   defaultLevels: Record<SlotKey, number>; // 0..30 leveling on Default [初期] nodes!
   unlockedVariants: VariantNodeId[];
@@ -235,8 +246,9 @@ export interface GearPreset {
 }
 
 export interface SaveData {
-  bits: number;
-  cores: number;
+  bits: number; // ◆ CREDIT: normal gameplay currency (high volume)
+  cores: number; // ★ SPECIAL: long-term F2P grind currency (very high costs)
+  platinum: number; // ❖ PLATINUM: paid real-money currency (Prestige unlock & shortcuts)
   bestDepth: number;
   totalRuns: number;
   totalKills: number;

@@ -8,12 +8,16 @@ import {
 } from './accessories';
 import { audio } from './audio';
 import {
+  BASE_CREDIT_NODE_IDS,
   calcCreditNodeBulk,
   calcDefaultSlotBulk,
   calcSpecialUpgradeBulk,
   calcVariantUpgradeBulk,
+  canPrestigeTree,
   getCharacterDef,
   getCreditNodeDef,
+  getEffectiveCreditLevel,
+  getPrestigeUnlockPlatinumCost,
   getSpecialUpgradeDef,
   getVariantDef,
   getVariantUpgradeLevels,
@@ -198,6 +202,7 @@ export class GameEngine {
 
   private overclockBuff = 0;
   private reflexBuffTimer = 0;
+  private skillRecycleBuffTimer = 0;
   private hitInvuln = 0;
   private screenShake = 0;
   private screenFlashColor = '#ffffff';
@@ -327,7 +332,7 @@ export class GameEngine {
   }
 
   private getNodeLv(id: CreditNodeId, charId: CharacterId = this.activeChar): number {
-    return this.getTree(charId).creditNodes[id] ?? 0;
+    return getEffectiveCreditLevel(this.getTree(charId), id);
   }
 
   private getVariant(slot: SlotKey, charId: CharacterId = this.activeChar): 0 | 1 | 2 {
@@ -470,8 +475,8 @@ export class GameEngine {
   public expandGearPresets(): boolean {
     if (this.save.maxGearPresets >= MAX_GEAR_PRESETS_LIMIT) return false;
     const cost = getPresetExpandCost(this.save.maxGearPresets);
-    if (this.save.cores < cost) return false;
-    this.save.cores -= cost;
+    if (this.save.platinum < cost) return false;
+    this.save.platinum -= cost;
     this.save.maxGearPresets += 1;
     this.save.gearPresets.push({
       name: `MY SET ${this.save.maxGearPresets}`,
@@ -520,8 +525,9 @@ export class GameEngine {
   }
 
   public grantTestResources(): void {
-    this.save.bits += 50000;
-    this.save.cores += 250;
+    this.save.bits += 500000;
+    this.save.cores += 5000;
+    this.save.platinum += 2000;
     persistSaveData(this.save);
     audio.upgradeBuy();
     this.emitHud();
@@ -567,7 +573,8 @@ export class GameEngine {
       def,
       currentLv,
       this.save.bits,
-      requestedLevels
+      requestedLevels,
+      tree.prestige
     );
     if (levelsToBuy <= 0 || this.save.bits < totalCost) return false;
 
@@ -575,6 +582,24 @@ export class GameEngine {
     tree.creditNodes[nodeId] = currentLv + levelsToBuy;
     persistSaveData(this.save);
     audio.upgradeBuy();
+    this.emitHud();
+    return true;
+  }
+
+  public prestigeCharacterTree(charId: CharacterId): boolean {
+    const tree = this.save.charTrees[charId];
+    if (!canPrestigeTree(tree)) return false;
+    const platCost = getPrestigeUnlockPlatinumCost(tree.prestige);
+    if (this.save.platinum < platCost) return false;
+
+    this.save.platinum -= platCost;
+    tree.prestige += 1;
+    // Reset T1-T3 to PS+1 Lv.0 while retaining cumulative power via getEffectiveCreditLevel!
+    for (const id of BASE_CREDIT_NODE_IDS) {
+      tree.creditNodes[id] = 0;
+    }
+    persistSaveData(this.save);
+    audio.levelUp();
     this.emitHud();
     return true;
   }
@@ -773,6 +798,7 @@ export class GameEngine {
 
     this.overclockBuff = 0;
     this.reflexBuffTimer = 0;
+    this.skillRecycleBuffTimer = 0;
     this.hitInvuln = 0;
     this.screenShake = 0;
     this.screenFlashAlpha = 0;
@@ -1643,10 +1669,35 @@ export class GameEngine {
   }
 
   private applySkillCastBonuses(): void {
-    const s2 = this.getNodeLv('skl_2');
-    if (s2 >= 75) {
-      const shieldBonus = 1 + s2 * 0.004;
-      this.grantHealingOrShield(Math.round(this.maxHp * 0.07 * shieldBonus), true);
+    const s3 = this.getNodeLv('skl_3');
+    if (s3 > 0) {
+      const shieldPct = Math.min(0.45, s3 * 0.0016);
+      this.grantHealingOrShield(Math.max(2, Math.round(this.maxHp * shieldPct)), true);
+    }
+
+    // PS1 (T4) Energy Recycle: 4s attack buff on skill cast!
+    const s4 = this.getNodeLv('skl_4');
+    if (s4 > 0) {
+      this.skillRecycleBuffTimer = 4.0;
+    }
+
+    // PS2 (T5) Chain Amp: auto lightning burst across enemies on skill cast!
+    const s5 = this.getNodeLv('skl_5');
+    if (s5 > 0 && this.enemies.length > 0) {
+      const ampDmg = Math.round(this.calcAttackDamage() * (1.5 + s5 * 0.12));
+      for (const e of [...this.enemies]) {
+        if (this.mode !== 'playing') break;
+        this.arcs.push({
+          x1: this.playerX,
+          y1: this.playerY - 12,
+          x2: e.x,
+          y2: e.y,
+          color: '#ff4d1a',
+          width: 3.5,
+          life: 0.22
+        });
+        this.damageEnemy(e, ampDmg, true, '#ff4d1a');
+      }
     }
   }
 
@@ -1765,13 +1816,11 @@ export class GameEngine {
   private calcMaxHp(): number {
     const charDef = getCharacterDef(this.activeChar);
     const d1 = this.getNodeLv('def_1');
-    const d2 = this.getNodeLv('def_2');
-    const d3 = this.getNodeLv('def_3');
+    const d6 = this.getNodeLv('def_6');
 
-    const flatBase =
-      charDef.baseHp + Math.floor(this.save.upgrades.hull * 1.2) + d1 * 7 + d2 * 13 + d3 * 20;
-    let mult = 1 + d1 * 0.0045;
-    if (d1 >= 50) mult *= 1.12;
+    const flatBase = charDef.baseHp + Math.floor(this.save.upgrades.hull * 1.2) + d1 * 10;
+    let mult = 1 + d1 * 0.0055;
+    if (d6 > 0) mult *= 1 + d6 * 0.02;
     mult *= 1 + this.getStack('repair') * 0.15;
     mult *= 1 + this.getStack('boss_guardian_heart') * 0.35;
 
@@ -1788,13 +1837,15 @@ export class GameEngine {
   private calcAttackDamage(): number {
     const charDef = getCharacterDef(this.activeChar);
     const a1 = this.getNodeLv('atk_1');
-    const a2 = this.getNodeLv('atk_2');
-    const a3 = this.getNodeLv('atk_3');
+    const a6 = this.getNodeLv('atk_6');
+    const s4 = this.getNodeLv('skl_4');
 
-    const flat = charDef.baseAtk + this.save.upgrades.output * 0.24 + Math.floor(a1 * 0.35);
-    let mult = 1 + a1 * 0.009 + a2 * 0.0115 + a3 * 0.0145;
-    if (a3 >= 1) mult *= 1.2;
-    if (a3 >= 250) mult *= 1.35;
+    const flat = charDef.baseAtk + this.save.upgrades.output * 0.24 + Math.floor(a1 * 0.5);
+    let mult = 1 + a1 * 0.01;
+    if (a6 > 0) mult *= 1 + a6 * 0.02;
+    if (this.skillRecycleBuffTimer > 0 && s4 > 0) {
+      mult *= 1 + s4 * 0.014;
+    }
 
     mult *= 1 + this.getStack('overclock') * 0.12;
     mult *= 1 + this.getStack('alien_core') * 0.25;
@@ -1824,6 +1875,28 @@ export class GameEngine {
       const br = this.getBranchStats('sup', 1);
       mult *= 1.75 + Math.max(0, br.vLv - 1) * 0.04 + br.p1 * 0.04;
     }
+    // PS2 (T5) Counter Reactor: auto shockwave retaliation on hit!
+    const def5Lv = this.getNodeLv('def_5');
+    if (def5Lv > 0 && this.enemies.length > 0) {
+      const counterDmg = Math.round(this.calcAttackDamage() * (1.2 + def5Lv * 0.1));
+      this.shockwaves.push({
+        x: this.playerX,
+        y: this.playerY,
+        radius: 12,
+        maxRadius: 210,
+        color: '#ff4d1a',
+        lineWidth: 4,
+        fillGlow: true,
+        life: 0.28
+      });
+      for (const e of [...this.enemies]) {
+        if (this.mode !== 'playing') break;
+        if (Math.hypot(e.x - this.playerX, e.y - this.playerY) <= 220) {
+          this.damageEnemy(e, counterDmg, true, '#ff4d1a', true);
+        }
+      }
+    }
+
     if (this.activeChar === 'architect' && this.guardTimer > 0) {
       if (this.getStack('ex_titan_guard') > 0) {
         mult *= 1 + this.getStack('ex_titan_guard') * 0.45;
@@ -1861,9 +1934,8 @@ export class GameEngine {
       }
     }
 
-    if (a2 >= 1) chance += 0.05;
-    mult += a2 * 0.0025;
-    if (a3 >= 150) mult += 0.45;
+    chance += a2 * 0.0016;
+    mult += a3 * 0.012;
 
     chance += this.getStack('crit') * 0.05;
     mult += this.getStack('crit') * 0.15;
@@ -1900,13 +1972,12 @@ export class GameEngine {
 
   private calcSkillPowerMultiplier(): number {
     const s1 = this.getNodeLv('skl_1');
-    const s2 = this.getNodeLv('skl_2');
     const s3 = this.getNodeLv('skl_3');
+    const s5 = this.getNodeLv('skl_5');
+    const s6 = this.getNodeLv('skl_6');
 
-    let mult = 1 + s1 * 0.0085 + s2 * 0.0115 + s3 * 0.0135;
-    if (s2 >= 1) mult *= 1.08;
-    if (s3 >= 150) mult *= 1.2;
-    if (s3 >= 250) mult *= 1.4;
+    let mult = 1 + s1 * 0.011 + s3 * 0.008 + s5 * 0.018;
+    if (s6 > 0) mult *= 1 + s6 * 0.022;
 
     mult *= 1 + this.getStack('emp_boost') * 0.32;
     mult *= 1 + this.getStack('boss_overload_core') * 0.35;
@@ -1920,9 +1991,10 @@ export class GameEngine {
     return mult;
   }
 
-  // Generic CDR is strictly eliminated! Only Rare Legendary item Alien Core gives a modest -10%/stack (max 2).
+  // Generic CDR is strictly gated: Rare Alien Core (-10%/stack) & PS3 Singularity node (-0.3%/Lv)
   private calcSkillCooldownFactor(): number {
-    let factor = Math.pow(0.9, this.getStack('alien_core'));
+    const s6 = this.getNodeLv('skl_6');
+    let factor = Math.pow(0.9, this.getStack('alien_core')) * Math.max(0.85, 1 - s6 * 0.003);
     const hex = this.getGearBonuses().cursedEffects.get('overload_hex');
     if (hex) {
       factor *= 1 + hex.demeritMainPct / 100;
@@ -1932,8 +2004,8 @@ export class GameEngine {
 
   private calcFireInterval(): number {
     const charDef = getCharacterDef(this.activeChar);
-    const s1 = this.getNodeLv('skl_1');
-    const s3 = this.getNodeLv('skl_3');
+    const s2 = this.getNodeLv('skl_2');
+    const a5 = this.getNodeLv('atk_5');
     const topVar = this.getVariant('top');
 
     let baseInterval = charDef.baseFireInterval;
@@ -1950,7 +2022,8 @@ export class GameEngine {
     let speedMult =
       1 +
       this.save.upgrades.clock * 0.0016 +
-      s1 * 0.0035 +
+      s2 * 0.0045 +
+      a5 * 0.009 +
       this.getStack('overclock') * 0.18 +
       this.getStack('boss_overload_core') * 0.25;
 
@@ -1958,9 +2031,6 @@ export class GameEngine {
     if (topVar === 0) {
       speedMult *= 1 + this.getDefaultLv('top') * 0.02;
     }
-
-    if (s1 >= 50) speedMult += 0.12;
-    if (s3 >= 1) speedMult += 0.16;
 
     if (this.activeChar === 'striker' && this.skill2Active > 0) {
       speedMult *=
@@ -1990,21 +2060,42 @@ export class GameEngine {
 
   private calcDamageReduction(fromEliteOrBoss = false): number {
     const d2 = this.getNodeLv('def_2');
-    const d3 = this.getNodeLv('def_3');
+    const d5 = this.getNodeLv('def_5');
     const gear = this.getGearBonuses();
 
     let red =
       Math.min(0.35, this.save.upgrades.firewall * 0.0007) +
-      Math.min(0.16, d2 * 0.0009) +
+      Math.min(0.35, d2 * 0.0014) +
       gear.defPct / 100;
-    if (d2 >= 1) red += 0.07;
-    if (fromEliteOrBoss && d3 >= 1) red += 0.14;
+    if (fromEliteOrBoss && d5 > 0) red += Math.min(0.2, d5 * 0.003);
     const greed = gear.cursedEffects.get('abyss_greed');
     if (greed) {
       red *= Math.max(0.2, 1 - greed.demeritSubPct / 100);
     }
 
     let remain = Math.max(0.2, 1 - red);
+
+    // PS2 (T5) Counter Reactor: auto shockwave retaliation on hit!
+    const def5Lv = this.getNodeLv('def_5');
+    if (def5Lv > 0 && this.enemies.length > 0) {
+      const counterDmg = Math.round(this.calcAttackDamage() * (1.2 + def5Lv * 0.1));
+      this.shockwaves.push({
+        x: this.playerX,
+        y: this.playerY,
+        radius: 12,
+        maxRadius: 210,
+        color: '#ff4d1a',
+        lineWidth: 4,
+        fillGlow: true,
+        life: 0.28
+      });
+      for (const e of [...this.enemies]) {
+        if (this.mode !== 'playing') break;
+        if (Math.hypot(e.x - this.playerX, e.y - this.playerY) <= 220) {
+          this.damageEnemy(e, counterDmg, true, '#ff4d1a', true);
+        }
+      }
+    }
 
     if (this.activeChar === 'architect' && this.guardTimer > 0) {
       const guardCut =
@@ -2029,11 +2120,9 @@ export class GameEngine {
   }
 
   private calcMiningMultiplier(): number {
-    const d1 = this.getNodeLv('def_1');
     const d3 = this.getNodeLv('def_3');
 
-    let mult = 1 + this.save.upgrades.mining * 0.006 + d1 * 0.004 + d3 * 0.0055;
-    if (d3 >= 1) mult += 0.3;
+    let mult = 1 + this.save.upgrades.mining * 0.006 + d3 * 0.0085;
     mult *= 1 + this.getStack('boss_abyss_miner') * 0.55;
     const gear = this.getGearBonuses();
     mult *= 1 + gear.bitPct / 100;
@@ -2188,14 +2277,19 @@ export class GameEngine {
     }
     if (this.bannerTimer > 0) this.bannerTimer = Math.max(0, this.bannerTimer - rawDt);
 
-    const def2Lv = this.getNodeLv('def_2');
+    if (this.skillRecycleBuffTimer > 0) {
+      this.skillRecycleBuffTimer = Math.max(0, this.skillRecycleBuffTimer - rawDt);
+    }
+
+    const def3Lv = this.getNodeLv('def_3');
     const guardianStacks = this.getStack('boss_guardian_heart');
-    if (def2Lv >= 75 || guardianStacks > 0) {
+    if (def3Lv > 0 || guardianStacks > 0) {
       this.regenAccum += dt;
       if (this.regenAccum >= 0.5) {
         this.regenAccum = 0;
-        if (def2Lv >= 75 && this.hp < this.maxHp) {
-          this.grantHealingOrShield(Math.max(1, Math.round(this.maxHp * 0.006)), false);
+        if (def3Lv > 0 && this.hp < this.maxHp) {
+          const regenPct = Math.min(0.05, def3Lv * 0.0002);
+          this.grantHealingOrShield(Math.max(1, Math.round(this.maxHp * regenPct)), false);
         }
         if (guardianStacks > 0 && this.shield < this.maxHp * 0.5) {
           this.grantHealingOrShield(
@@ -2497,8 +2591,10 @@ export class GameEngine {
     const waveSize = d < 180 ? 2 : d < 650 ? 3 : 3 + (Math.random() < 0.45 ? 1 : 0);
 
     const accShieldPct = this.getGearBonuses().accessoryTraits.acc_shield_start ?? 0;
-    if (accShieldPct > 0) {
-      this.grantHealingOrShield(Math.max(2, Math.round(this.maxHp * (accShieldPct / 100))), true);
+    const def4Lv = this.getNodeLv('def_4');
+    const waveShieldPct = accShieldPct + (def4Lv > 0 ? 6 + def4Lv * 0.45 : 0);
+    if (waveShieldPct > 0) {
+      this.grantHealingOrShield(Math.max(2, Math.round(this.maxHp * (waveShieldPct / 100))), true);
     }
 
     const minFront = Math.max(this.homePlayerX + 135, this.width * 0.44);
@@ -3098,14 +3194,12 @@ export class GameEngine {
 
     const topVar = this.getVariant('top');
     const a1 = this.getNodeLv('atk_1');
-    const a2 = this.getNodeLv('atk_2');
-    const a3 = this.getNodeLv('atk_3');
     const defaultTier = this.getDefaultCreditVfxTier(0);
 
     const extraCount =
       this.getStack('multishot') +
-      this.getStack('boss_overload_core') +
-      (a2 >= 75 ? 1 : 0);
+      this.getStack('boss_overload_core');
+    const psPierce = this.getNodeLv('atk_6') > 0 ? 1 : 0;
 
     const { chance: critChance, mult: critMult } = this.calcCritStats();
     const isCrit = Math.random() < critChance;
@@ -3215,7 +3309,7 @@ export class GameEngine {
             damage: dmg,
             fromPlayer: true,
             color: col,
-            pierceLeft: 1 + this.getStack('pierce') + (a3 >= 150 ? 1 : 0),
+            pierceLeft: 1 + this.getStack('pierce') + psPierce,
             chainCount: this.getStack('chain') + (br.p2 >= 5 ? 1 : 0),
             isCrit,
             homing: true,
@@ -3234,7 +3328,7 @@ export class GameEngine {
       const speed = 530 * (a1 >= 50 ? 1.15 : 1.0) * (1 + this.getStack('pierce') * 0.15);
       let pierce =
         this.getStack('pierce') +
-        (a3 >= 150 ? 1 : 0) +
+        psPierce +
         (this.getGearBonuses().cursedEffects.has('void_crown') ? 1 : 0);
       if (this.skill2Active > 0 && this.getStack('ex_striker_drive') > 0) pierce += 1;
 
@@ -3505,7 +3599,7 @@ export class GameEngine {
         damage: dmg,
         fromPlayer: true,
         color: isCrit ? '#ffd43b' : '#39ff14',
-        pierceLeft: this.getStack('pierce') + (a3 >= 150 ? 1 : 0),
+        pierceLeft: this.getStack('pierce') + psPierce,
         chainCount: this.getStack('chain'),
         isCrit,
         splashRadius: 62 + defaultTier * 10,
@@ -3832,7 +3926,8 @@ export class GameEngine {
       target.kind === 'shielder' &&
       !p.isSlash &&
       target.stunTimer <= 0 &&
-      target.attackState === 'idle'
+      target.attackState === 'idle' &&
+      this.getNodeLv('atk_4') <= 0
     ) {
       dmg = Math.max(1, Math.round(dmg * 0.65));
     }
@@ -3934,6 +4029,24 @@ export class GameEngine {
     if (atg > 0 && !p.homing && Math.random() < 0.22) {
       const mDmg = Math.round(this.calcAttackDamage() * (1.8 + atg * 0.75));
       this.spawnHomingMissile(this.playerX + 10, this.playerY - 18, mDmg, '#39ff14', tier);
+    }
+
+    // PS2 (T5) Overload Flurry: chance for 180% plasma burst followup!
+    const a5 = this.getNodeLv('atk_5');
+    if (a5 > 0 && !p.homing && Math.random() < (8 + a5 * 0.4) / 100) {
+      const flurryDmg = Math.round(this.calcAttackDamage() * 1.8);
+      this.shockwaves.push({
+        x: target.x,
+        y: target.y,
+        radius: 6,
+        maxRadius: 72,
+        color: '#ff4d1a',
+        lineWidth: 3,
+        fillGlow: true,
+        life: 0.2
+      });
+      this.spawnBurst(target.x, target.y, '#ff4d1a', 8);
+      this.damageEnemy(target, flurryDmg, true, '#ff4d1a', true);
     }
 
     // === ULTRA-RARE EPIC ELEMENTAL PROCS (DOPAMINE OVERDRIVE!) ===
@@ -4106,7 +4219,10 @@ export class GameEngine {
     }
     if (enemy.isBoss || enemy.isElite) {
       const accSlayer = (this.getGearBonuses().accessoryTraits.acc_boss_slayer ?? 0) / 100;
-      damage = Math.round(damage * (1 + this.getStack('boss_shatter_spine') * 0.45 + accSlayer));
+      const psSlayer = this.getNodeLv('atk_4') * 0.024;
+      damage = Math.round(
+        damage * (1 + this.getStack('boss_shatter_spine') * 0.45 + accSlayer + psSlayer)
+      );
     }
 
     enemy.hp -= damage;
@@ -4364,6 +4480,28 @@ export class GameEngine {
       }
     }
 
+    // PS2 (T5) Counter Reactor: auto shockwave retaliation on hit!
+    const def5Lv = this.getNodeLv('def_5');
+    if (def5Lv > 0 && this.enemies.length > 0) {
+      const counterDmg = Math.round(this.calcAttackDamage() * (1.2 + def5Lv * 0.1));
+      this.shockwaves.push({
+        x: this.playerX,
+        y: this.playerY,
+        radius: 12,
+        maxRadius: 210,
+        color: '#ff4d1a',
+        lineWidth: 4,
+        fillGlow: true,
+        life: 0.28
+      });
+      for (const e of [...this.enemies]) {
+        if (this.mode !== 'playing') break;
+        if (Math.hypot(e.x - this.playerX, e.y - this.playerY) <= 220) {
+          this.damageEnemy(e, counterDmg, true, '#ff4d1a', true);
+        }
+      }
+    }
+
     if (this.activeChar === 'architect' && this.guardTimer > 0) {
       const exGuard = this.getStack('ex_titan_guard');
 
@@ -4469,7 +4607,7 @@ export class GameEngine {
         return;
       }
 
-      if (this.getNodeLv('def_3') >= 250 && !this.immortalCoreUsed) {
+      if (this.getNodeLv('def_6') > 0 && !this.immortalCoreUsed) {
         this.immortalCoreUsed = true;
         this.hp = 1;
         this.grantHealingOrShield(Math.round(this.maxHp * 0.35), true);

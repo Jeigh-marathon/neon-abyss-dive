@@ -908,25 +908,46 @@ body,
   transform: translate(-50%, -50%) scale(1.08);
 }
 
-.tree-node-circle.credit-red {
+.tree-node-circle.credit-bronze {
   width: 54px;
   height: 54px;
-  border: 3px solid #ff3b3b;
-  box-shadow: 0 0 12px rgba(255, 59, 59, 0.35);
+  border: 3px solid #a97142;
+  box-shadow: 0 0 12px rgba(169, 113, 66, 0.42);
 }
 
-.tree-node-circle.credit-blue {
+.tree-node-circle.credit-silver {
+  width: 50px;
+  height: 50px;
+  border: 3px solid #c8d6e5;
+  box-shadow: 0 0 12px rgba(200, 214, 229, 0.45);
+}
+
+.tree-node-circle.credit-gold {
   width: 48px;
   height: 48px;
-  border: 3px solid #2979ff;
-  box-shadow: 0 0 12px rgba(41, 121, 255, 0.35);
+  border: 3px solid #ffe047;
+  box-shadow: 0 0 14px rgba(255, 224, 71, 0.5);
 }
 
-.tree-node-circle.credit-cyan {
-  width: 42px;
-  height: 42px;
-  border: 3px solid #00f0ff;
-  box-shadow: 0 0 12px rgba(0, 240, 255, 0.35);
+.tree-node-circle.credit-epic {
+  width: 48px;
+  height: 48px;
+  border: 3px solid #d46bff;
+  box-shadow: 0 0 16px rgba(212, 107, 255, 0.58);
+}
+
+.tree-node-circle.credit-legendary {
+  width: 48px;
+  height: 48px;
+  border: 3px solid #ff4d1a;
+  box-shadow: 0 0 18px rgba(255, 77, 26, 0.65);
+}
+
+.tree-node-circle.credit-platinum {
+  width: 50px;
+  height: 50px;
+  border: 3px solid #7ef9ff;
+  box-shadow: 0 0 22px rgba(126, 249, 255, 0.78);
 }
 
 .tree-node-circle.variant-yellow {

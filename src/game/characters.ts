@@ -15,150 +15,312 @@ import type {
 
 export const DEFAULT_SLOT_MAX_LEVEL = 30;
 export const VARIANT_NODE_MAX_LEVEL = 20;
+export const MAX_PRESTIGE_LEVEL = 3;
+
+export const BASE_CREDIT_NODE_IDS: CreditNodeId[] = [
+  'atk_1',
+  'atk_2',
+  'atk_3',
+  'skl_1',
+  'skl_2',
+  'skl_3',
+  'def_1',
+  'def_2',
+  'def_3'
+];
+
+export function getPrestigeUnlockPlatinumCost(currentPrestige: number): number {
+  const table = [300, 600, 1200];
+  return table[currentPrestige] ?? 1200 * Math.pow(2, currentPrestige - 2);
+}
 
 export const CREDIT_NODES: CreditNodeDef[] = [
-  // === TOP ROW: ATTACK / WEAPON LINE (Total 500 Lv) ===
+  // === TOP ROW: ATTACK LINE (T1: Base DMG, T2: CRIT Rate, T3: CRIT DMG + PS1..3 Specials) ===
   {
     id: 'atk_1',
     row: 0,
     col: 1,
-    tier: 'red',
-    name: '出力コア I [赤]',
-    shortLabel: 'ATK I',
+    tier: 'bronze',
+    reqPrestige: 0,
+    name: '基礎ダメージ [ブロンズ]',
+    shortLabel: '基礎攻撃',
     maxLevel: 100,
-    baseCost: 10,
-    costMult: 0.75,
-    description: '基礎攻撃力を細かく積み上げる第1ティア。Lv.50到達で次の青ノードが解放される。',
-    stepBonusDesc: 'Lv.50達成: 青ノード解放＆弾速/チャージ速度 +15%・攻撃エフェクト強化',
-    statText: (lv) => `基礎攻撃力 +${(lv * 0.9).toFixed(1)}% (固定+${Math.floor(lv * 0.35)})`
+    baseCost: 12,
+    costMult: 0.9,
+    description: 'キャラクターの基礎攻撃力をシンプルに強化するブロンズティア（最大Lv.100）。Lv.50でシルバー解放。',
+    stepBonusDesc: 'Lv.50到達: シルバー[CRIT率]解放 / 全9ノードLv.100でプレステージ昇格可能',
+    statText: (lv) => `基礎攻撃力 +${(lv * 1.0).toFixed(1)}% (固定 +${Math.floor(lv * 0.5)})`
   },
   {
     id: 'atk_2',
     row: 0,
     col: 2,
-    tier: 'blue',
-    name: '会心・連撃深化 II [青]',
-    shortLabel: 'ATK II',
-    maxLevel: 150,
+    tier: 'silver',
+    reqPrestige: 0,
+    name: 'CRIT率 [シルバー]',
+    shortLabel: 'CRIT率',
+    maxLevel: 100,
     parentId: 'atk_1',
     reqParentLevel: 50,
-    baseCost: 260,
-    costMult: 1.55,
-    description: '中盤以降の火力を底上げしつつクリティカル性能を強化する第2ティア。',
-    stepBonusDesc: '解放: 会心率 +5% / Lv.75達成: 通常攻撃の連撃・ビーム数 +1＆水色ノード解放',
-    statText: (lv) => `追加攻撃力 +${(lv * 1.15).toFixed(1)}% / 会心威力 +${(lv * 0.25).toFixed(1)}%`
+    baseCost: 180,
+    costMult: 1.75,
+    description: 'クリティカル発生率をシンプルに高めるシルバーティア（最大Lv.100）。Lv.50でゴールド解放。',
+    stepBonusDesc: 'Lv.50到達: ゴールド[CRITダメ]解放 / PS累積でさらに会心率を極限まで伸ばせる',
+    statText: (lv) => `クリティカル率 +${(lv * 0.16).toFixed(2)}%`
   },
   {
     id: 'atk_3',
     row: 0,
     col: 3,
-    tier: 'cyan',
-    name: '極限殲滅出力 III [水]',
-    shortLabel: 'ATK III',
-    maxLevel: 250,
+    tier: 'gold',
+    reqPrestige: 0,
+    name: 'CRITダメージ [ゴールド]',
+    shortLabel: 'CRIT倍率',
+    maxLevel: 100,
     parentId: 'atk_2',
-    reqParentLevel: 75,
-    baseCost: 1600,
-    costMult: 3.1,
-    description: '深層ボスの重装甲を打ち破る最終火力ティア（初期装備も極限エフェクト＆高火力へ進化！）。',
-    stepBonusDesc: '解放: 最終与ダメ x1.2 / Lv.150: 貫通+1 / Lv.250 MASTER: 最終与ダメさらに x1.35',
-    statText: (lv) => `極限攻撃力 +${(lv * 1.45).toFixed(1)}%`
+    reqParentLevel: 50,
+    baseCost: 1200,
+    costMult: 3.2,
+    description: 'クリティカル時のダメージ倍率をシンプルに引き上げるゴールドティア（最大Lv.100）。',
+    stepBonusDesc: 'Lv.100到達: 他ノードも全てLv.100でプレステージ(❖プラチナム)解放可能！',
+    statText: (lv) => `クリティカルダメージ +${(lv * 1.2).toFixed(1)}%`
+  },
+  {
+    id: 'atk_4',
+    row: 0,
+    col: 4,
+    tier: 'epic',
+    reqPrestige: 1,
+    name: '巨人殺しプロトコル [PS1・紫]',
+    shortLabel: 'PS1特効',
+    maxLevel: 50,
+    baseCost: 24000,
+    costMult: 12,
+    description: '【PS1解放ノード】中ボス・大ボス・エリートへのダメージを大幅に引き上げる特殊火力ノード。',
+    stepBonusDesc: '特殊効果: Lv.1以上でシールド持ちの防御を貫通し、ボス/エリート特効ダメージを大幅加算！',
+    statText: (lv) => `ボス＆エリート特効 +${(lv * 2.4).toFixed(1)}%`
+  },
+  {
+    id: 'atk_5',
+    row: 0,
+    col: 5,
+    tier: 'legendary',
+    reqPrestige: 2,
+    name: 'オーバーロード連撃 [PS2・橙]',
+    shortLabel: 'PS2連撃',
+    maxLevel: 50,
+    baseCost: 120000,
+    costMult: 35,
+    description: '【PS2解放ノード】攻撃速度を大幅に上げつつ、通常攻撃命中時に確率で高威力プラズマ追撃を発動！',
+    stepBonusDesc: '特殊効果: 攻撃命中時 (8 + Lv×0.4)% で攻撃力180%の追撃プラズマ爆発を発生！',
+    statText: (lv) => `攻撃速度 +${(lv * 0.9).toFixed(1)}% / 追撃発生率 ${lv > 0 ? (8 + lv * 0.4).toFixed(1) : '0.0'}%`
+  },
+  {
+    id: 'atk_6',
+    row: 0,
+    col: 6,
+    tier: 'platinum',
+    reqPrestige: 3,
+    name: '極限次元出力 [PS3・白金]',
+    shortLabel: 'PS3極限',
+    maxLevel: 50,
+    baseCost: 480000,
+    costMult: 95,
+    description: '【PS3解放ノード】すべての攻撃ダメージを最終乗算で引き上げる究極のプレステージノード。',
+    stepBonusDesc: '特殊効果: 最終与ダメージを直接乗算強化し、通常攻撃の貫通数 +1！',
+    statText: (lv) => `最終攻撃力 乗算 ×${(1 + lv * 0.02).toFixed(2)} (貫通+1)`
   },
 
-  // === MID ROW: SKILL / SPEED LINE (Total 500 Lv) ===
+  // === MID ROW: SKILL LINE (T1: Skill Power, T2: Attack Speed, T3: Skill Crit/Shield + PS1..3) ===
   {
     id: 'skl_1',
     row: 1,
     col: 1,
-    tier: 'red',
-    name: '戦術クロック I [赤]',
-    shortLabel: 'SKL I',
+    tier: 'bronze',
+    reqPrestige: 0,
+    name: 'スキル威力 [ブロンズ]',
+    shortLabel: 'スキル力',
     maxLevel: 100,
-    baseCost: 10,
-    costMult: 0.75,
-    description: '基本攻撃の回転速度と全スキルの威力を細かく伸ばす第1ティア。Lv.50で青ノード解放。',
-    stepBonusDesc: 'Lv.50達成: 青ノード解放＆攻撃/チャージ速度 +12%',
-    statText: (lv) => `スキル威力 +${(lv * 0.85).toFixed(1)}% / 攻撃速度 +${(lv * 0.35).toFixed(1)}%`
+    baseCost: 12,
+    costMult: 0.9,
+    description: '全アクティブスキルのダメージ・効果量をシンプルに高めるブロンズティア（最大Lv.100）。',
+    stepBonusDesc: 'Lv.50到達: シルバー[攻撃速度]解放',
+    statText: (lv) => `全スキル威力 +${(lv * 1.1).toFixed(1)}%`
   },
   {
     id: 'skl_2',
     row: 1,
     col: 2,
-    tier: 'blue',
-    name: '戦術増幅回路 II [青]',
-    shortLabel: 'SKL II',
-    maxLevel: 150,
+    tier: 'silver',
+    reqPrestige: 0,
+    name: '攻撃速度 [シルバー]',
+    shortLabel: '攻撃速度',
+    maxLevel: 100,
     parentId: 'skl_1',
     reqParentLevel: 50,
-    baseCost: 260,
-    costMult: 1.55,
-    description: '全アクティブスキルの威力と発動時の防護性能を高める第2ティア（※CT短縮は左ツリーの専用強化のみ）。',
-    stepBonusDesc: '解放: スキル会心威力 +20% / Lv.75達成: スキル使用時にシールド付与＆水色ノード解放',
-    statText: (lv) => `スキル威力 +${(lv * 1.15).toFixed(1)}% / 発動時バリア強化 +${(lv * 0.4).toFixed(1)}%`
+    baseCost: 180,
+    costMult: 1.75,
+    description: '通常攻撃の連射速度・チャージ回転率をシンプルに強化するシルバーティア（最大Lv.100）。',
+    stepBonusDesc: 'Lv.50到達: ゴールド[スキル障壁]解放',
+    statText: (lv) => `攻撃・チャージ速度 +${(lv * 0.45).toFixed(1)}%`
   },
   {
     id: 'skl_3',
     row: 1,
     col: 3,
-    tier: 'cyan',
-    name: '超限界スキル出力 III [水]',
-    shortLabel: 'SKL III',
-    maxLevel: 250,
+    tier: 'gold',
+    reqPrestige: 0,
+    name: 'スキル障壁出力 [ゴールド]',
+    shortLabel: 'スキル盾',
+    maxLevel: 100,
     parentId: 'skl_2',
-    reqParentLevel: 75,
-    baseCost: 1600,
-    costMult: 3.1,
-    description: '全スキルの破壊力と通常攻撃速度を高める最終戦術ティア（ライン合計Lv.500）。',
-    stepBonusDesc: '解放: 攻撃速度 +16% / Lv.150: スキル直撃ダメージ x1.2 / Lv.250 MASTER: 全スキル威力 x1.4',
-    statText: (lv) => `極限スキル出力 +${(lv * 1.35).toFixed(1)}%`
+    reqParentLevel: 50,
+    baseCost: 1200,
+    costMult: 3.2,
+    description: 'スキル発動時のシールド獲得量とスキル追加威力を強化するゴールドティア（最大Lv.100）。',
+    stepBonusDesc: 'Lv.1以上: スキル発動毎にオーバーシールド自動展開（Lvで大幅強化）',
+    statText: (lv) => `スキル発動シールド +${(lv * 0.16).toFixed(1)}%HP / スキル追加 +${(lv * 0.8).toFixed(1)}%`
+  },
+  {
+    id: 'skl_4',
+    row: 1,
+    col: 4,
+    tier: 'epic',
+    reqPrestige: 1,
+    name: 'エナジー・リサイクル [PS1・紫]',
+    shortLabel: 'PS1循環',
+    maxLevel: 50,
+    baseCost: 24000,
+    costMult: 12,
+    description: '【PS1解放ノード】スキル発動後に強力な攻撃力ブーストを付与する特殊スキルノード。',
+    stepBonusDesc: '特殊効果: スキル発動のたびに4秒間、基本攻撃力を大幅ブースト！',
+    statText: (lv) => `スキル後4秒 攻撃力 +${(lv * 1.4).toFixed(1)}%`
+  },
+  {
+    id: 'skl_5',
+    row: 1,
+    col: 5,
+    tier: 'legendary',
+    reqPrestige: 2,
+    name: 'チェイン・アンプ [PS2・橙]',
+    shortLabel: 'PS2電撃',
+    maxLevel: 50,
+    baseCost: 120000,
+    costMult: 35,
+    description: '【PS2解放ノード】アクティブスキル発動時に周囲の敵へ高圧プラズマ雷撃を自動追撃！',
+    stepBonusDesc: '特殊効果: スキル1/2/3使用時、敵全体へ攻撃力×(150+Lv×12)%の雷撃追撃！',
+    statText: (lv) => `スキル威力 +${(lv * 1.8).toFixed(1)}% / 発動雷撃 ${lv > 0 ? 150 + lv * 12 : 0}%`
+  },
+  {
+    id: 'skl_6',
+    row: 1,
+    col: 6,
+    tier: 'platinum',
+    reqPrestige: 3,
+    name: 'シンギュラリティ演算 [PS3・白金]',
+    shortLabel: 'PS3演算',
+    maxLevel: 50,
+    baseCost: 480000,
+    costMult: 95,
+    description: '【PS3解放ノード】全スキル威力を最終乗算で極限強化し、わずかな専用CT短縮も付与！',
+    stepBonusDesc: '特殊効果: 全スキル最終威力 乗算強化 ＆ 全スキルCD -0.3%/Lv（最大-15%）',
+    statText: (lv) => `スキル最終威力 ×${(1 + lv * 0.022).toFixed(2)} / 全CD -${(lv * 0.3).toFixed(1)}%`
   },
 
-  // === BOTTOM ROW: SURVIVAL / CREDIT LINE (Total 500 Lv) ===
+  // === BOTTOM ROW: DEFENSE / SURVIVAL LINE (T1: Max HP, T2: DMG Reduction, T3: CREDIT & Regen + PS1..3) ===
   {
     id: 'def_1',
     row: 2,
     col: 1,
-    tier: 'red',
-    name: '装甲＆採掘フレーム I [赤]',
-    shortLabel: 'DEF I',
+    tier: 'bronze',
+    reqPrestige: 0,
+    name: '最大HP [ブロンズ]',
+    shortLabel: '最大HP',
     maxLevel: 100,
-    baseCost: 10,
-    costMult: 0.75,
-    description: '最大HPと獲得クレジット効率を細かく伸ばす第1ティア。Lv.50で青ノード解放。',
-    stepBonusDesc: 'Lv.50達成: 青ノード解放＆最大HP +12%',
-    statText: (lv) => `最大HP +${lv * 7} (+${(lv * 0.45).toFixed(1)}%) / CREDIT +${(lv * 0.4).toFixed(1)}%`
+    baseCost: 12,
+    costMult: 0.9,
+    description: 'キャラクターの最大HPをシンプルに引き上げるブロンズティア（最大Lv.100）。',
+    stepBonusDesc: 'Lv.50到達: シルバー[ダメ軽減]解放',
+    statText: (lv) => `最大HP +${lv * 10} (+${(lv * 0.55).toFixed(1)}%)`
   },
   {
     id: 'def_2',
     row: 2,
     col: 2,
-    tier: 'blue',
-    name: 'ナノ再生障壁 II [青]',
-    shortLabel: 'DEF II',
-    maxLevel: 150,
+    tier: 'silver',
+    reqPrestige: 0,
+    name: 'ダメージ軽減 [シルバー]',
+    shortLabel: 'ダメ軽減',
+    maxLevel: 100,
     parentId: 'def_1',
     reqParentLevel: 50,
-    baseCost: 260,
-    costMult: 1.55,
-    description: '被ダメージ軽減と持久戦のための再生能力を獲得する第2ティア。',
-    stepBonusDesc: '解放: 被ダメージ -7% / Lv.75達成: 毎秒HPオートリジェネ解放＆水色ノード解放',
-    statText: (lv) => `最大HP +${lv * 13} / 被ダメ軽減 +${Math.min(16, lv * 0.09).toFixed(1)}%`
+    baseCost: 180,
+    costMult: 1.75,
+    description: '敵から受けるダメージをシンプルにカットするシルバーティア（最大Lv.100）。',
+    stepBonusDesc: 'Lv.50到達: ゴールド[採掘＆再生]解放',
+    statText: (lv) => `被ダメージ軽減 +${Math.min(35, lv * 0.14).toFixed(1)}%`
   },
   {
     id: 'def_3',
     row: 2,
     col: 3,
-    tier: 'cyan',
-    name: '不沈イモータル核 III [水]',
-    shortLabel: 'DEF III',
-    maxLevel: 250,
+    tier: 'gold',
+    reqPrestige: 0,
+    name: '採掘＆再生 [ゴールド]',
+    shortLabel: '採掘再生',
+    maxLevel: 100,
     parentId: 'def_2',
-    reqParentLevel: 75,
-    baseCost: 1600,
-    costMult: 3.1,
-    description: '高深度の強敵の猛攻を耐え抜く最終サバイバルティア（ライン合計Lv.500）。',
-    stepBonusDesc: '解放: CREDIT獲得 +30%＆対ボス軽減 +14% / Lv.250 MASTER: 1ラン1回致死攻撃をHP1で耐える',
-    statText: (lv) => `極限HP +${lv * 20} / CREDITさらに +${(lv * 0.55).toFixed(1)}%`
+    reqParentLevel: 50,
+    baseCost: 1200,
+    costMult: 3.2,
+    description: 'CREDIT獲得効率と毎秒HP自動回復を高めるゴールドティア（最大Lv.100）。',
+    stepBonusDesc: 'Lv.1以上: 毎秒HPオートリジェネ常時稼働＆CREDIT獲得量大幅UP！',
+    statText: (lv) => `CREDIT獲得 +${(lv * 0.85).toFixed(1)}% / 毎秒HP回復 +${(lv * 0.04).toFixed(2)}%`
+  },
+  {
+    id: 'def_4',
+    row: 2,
+    col: 4,
+    tier: 'epic',
+    reqPrestige: 1,
+    name: 'ナノ・イージス [PS1・紫]',
+    shortLabel: 'PS1障壁',
+    maxLevel: 50,
+    baseCost: 24000,
+    costMult: 12,
+    description: '【PS1解放ノード】ウェーブ開始ごとに自動でオーバーシールドを展開する特殊防御ノード。',
+    stepBonusDesc: '特殊効果: 新規ウェーブ遭遇時、最大HP割合の自動シールドを展開！',
+    statText: (lv) => `ウェーブ開始バリア +${lv > 0 ? (6 + lv * 0.45).toFixed(1) : '0.0'}%HP`
+  },
+  {
+    id: 'def_5',
+    row: 2,
+    col: 5,
+    tier: 'legendary',
+    reqPrestige: 2,
+    name: 'カウンター・リアクター [PS2・橙]',
+    shortLabel: 'PS2反撃',
+    maxLevel: 50,
+    baseCost: 120000,
+    costMult: 35,
+    description: '【PS2解放ノード】被弾時に強力な衝撃波カウンターを放出し周囲の敵へ大ダメージ！',
+    stepBonusDesc: '特殊効果: 被弾時、攻撃力×(120+Lv×10)%のネオン反撃衝撃波を自動放出！',
+    statText: (lv) => `反撃衝撃波威力 ${lv > 0 ? 120 + lv * 10 : 0}% / 対ボス軽減 +${(lv * 0.3).toFixed(1)}%`
+  },
+  {
+    id: 'def_6',
+    row: 2,
+    col: 6,
+    tier: 'platinum',
+    reqPrestige: 3,
+    name: 'イモータル核 [PS3・白金]',
+    shortLabel: 'PS3不死',
+    maxLevel: 50,
+    baseCost: 480000,
+    costMult: 95,
+    description: '【PS3解放ノード】最大HPを最終乗算強化し、1ランに1回だけ致死ダメージを完全無効化！',
+    stepBonusDesc: '特殊効果: Lv.1以上で1ラン1回致死攻撃をHP35%シールド付きで無敵回避！',
+    statText: (lv) => `最終最大HP ×${(1 + lv * 0.02).toFixed(2)} (致死無効)`
   }
 ];
 
@@ -184,10 +346,10 @@ function makeVariantDef(
     name,
     buttonCode,
     buttonSub,
-    unlockCoreCost,
+    unlockCoreCost: unlockCoreCost * 12,
     maxLevel: VARIANT_NODE_MAX_LEVEL,
-    baseUpgradeCost: 5,
-    upgradeCostGrowth: 1.22,
+    baseUpgradeCost: 35,
+    upgradeCostGrowth: 1.28,
     cdOverride,
     description,
     levelStatText: (lv) =>
@@ -227,8 +389,8 @@ function makeBranchUpgrades(
       name: name1,
       shortLabel: `①②`[variantNum - 1] + '強化I',
       maxLevel: 25,
-      baseCoreCost: 8,
-      coreCostGrowth: 1.22,
+      baseCoreCost: 60,
+      coreCostGrowth: 1.28,
       description: desc1,
       vfxNote: vfx1,
       statText: stat1
@@ -246,8 +408,8 @@ function makeBranchUpgrades(
       name: name2,
       shortLabel: `①②`[variantNum - 1] + '極限II',
       maxLevel: 25,
-      baseCoreCost: 26,
-      coreCostGrowth: 1.25,
+      baseCoreCost: 180,
+      coreCostGrowth: 1.3,
       cdrPerLevel: dedicatedCdr,
       description: desc2,
       vfxNote: vfx2,
@@ -995,15 +1157,37 @@ export function getCreditNodeDef(id: CreditNodeId): CreditNodeDef {
 }
 
 export function isCreditNodeUnlocked(tree: CharacterTreeState, def: CreditNodeDef): boolean {
+  if (tree.prestige < def.reqPrestige) return false;
   if (!def.parentId || !def.reqParentLevel) return true;
   return (tree.creditNodes[def.parentId] ?? 0) >= def.reqParentLevel;
 }
 
-export function getCreditNodeCost(def: CreditNodeDef, currentLevel: number): number {
+export function getEffectiveCreditLevel(tree: CharacterTreeState, id: CreditNodeId): number {
+  const def = getCreditNodeDef(id);
+  const lv = tree.creditNodes[id] ?? 0;
+  // Base T1-T3 nodes carry over 100 levels per completed Prestige!
+  if (def.col <= 3) {
+    return tree.prestige * 100 + lv;
+  }
+  return lv;
+}
+
+export function canPrestigeTree(tree: CharacterTreeState): boolean {
+  if (tree.prestige >= MAX_PRESTIGE_LEVEL) return false;
+  return BASE_CREDIT_NODE_IDS.every((id) => (tree.creditNodes[id] ?? 0) >= 100);
+}
+
+export function getCreditNodeCost(
+  def: CreditNodeDef,
+  currentLevel: number,
+  prestige = 0
+): number {
+  const psScale = def.col <= 3 ? Math.pow(2.4, prestige) : 1;
   return Math.floor(
-    def.baseCost +
-      currentLevel * 5.5 * def.costMult +
-      Math.pow(currentLevel, 1.62) * 1.15 * def.costMult
+    (def.baseCost +
+      currentLevel * 6.5 * def.costMult +
+      Math.pow(currentLevel, 1.65) * 1.25 * def.costMult) *
+      psScale
   );
 }
 
@@ -1011,13 +1195,14 @@ export function calcCreditNodeBulk(
   def: CreditNodeDef,
   currentLevel: number,
   availableBits: number,
-  requestedLevels: number
+  requestedLevels: number,
+  prestige = 0
 ): { levelsToBuy: number; totalCost: number } {
   let lv = currentLevel;
   let totalCost = 0;
   let count = 0;
   while (lv < def.maxLevel && count < requestedLevels) {
-    const c = getCreditNodeCost(def, lv);
+    const c = getCreditNodeCost(def, lv, prestige);
     if (totalCost + c > availableBits) break;
     totalCost += c;
     lv += 1;
@@ -1042,7 +1227,7 @@ export function getSpecialUpgradeDef(
 }
 
 export function getDefaultSlotCost(currentLevel: number): number {
-  return Math.floor(3 * Math.pow(1.21, currentLevel));
+  return Math.floor(20 * Math.pow(1.26, currentLevel));
 }
 
 export function calcDefaultSlotBulk(
@@ -1379,7 +1564,9 @@ export function getActiveSkill3Info(
 }
 
 export function getTotalTreeLevel(tree: CharacterTreeState): number {
-  return Object.values(tree.creditNodes).reduce((acc, v) => acc + (v || 0), 0);
+  const baseBonus = tree.prestige * 900;
+  const currentSum = Object.values(tree.creditNodes).reduce((acc, v) => acc + (v || 0), 0);
+  return baseBonus + currentSum;
 }
 
 export function getTotalSpecialLevel(tree: CharacterTreeState): number {
@@ -1394,16 +1581,26 @@ export function getTotalSpecialLevel(tree: CharacterTreeState): number {
 
 export function createDefaultCharTree(): CharacterTreeState {
   return {
+    prestige: 0,
     creditNodes: {
       atk_1: 0,
       atk_2: 0,
       atk_3: 0,
+      atk_4: 0,
+      atk_5: 0,
+      atk_6: 0,
       skl_1: 0,
       skl_2: 0,
       skl_3: 0,
+      skl_4: 0,
+      skl_5: 0,
+      skl_6: 0,
       def_1: 0,
       def_2: 0,
-      def_3: 0
+      def_3: 0,
+      def_4: 0,
+      def_5: 0,
+      def_6: 0
     },
     defaultLevels: {
       top: 0,
