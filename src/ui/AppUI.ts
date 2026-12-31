@@ -115,14 +115,13 @@ export class AppUI {
   // Cached playing HUD elements
   private hpFill?: HTMLElement;
   private hpText?: HTMLElement;
+  private shieldFill?: HTMLElement;
   private expFill?: HTMLElement;
   private expText?: HTMLElement;
   private depthVal?: HTMLElement;
   private zoneLabel?: HTMLElement;
   private bossDistLabel?: HTMLElement;
   private bitVal?: HTMLElement;
-  private soundBtn?: HTMLButtonElement;
-  private vfxBtn?: HTMLButtonElement;
   private bossWrap?: HTMLElement;
   private bossName?: HTMLElement;
   private bossHpText?: HTMLElement;
@@ -2314,6 +2313,12 @@ export class AppUI {
                 <div class="bar-text" id="hud-hp-text">100/100</div>
               </div>
             </div>
+            <div class="bar-row shield-bar-row">
+              <span class="bar-label shield-bar-label">SHD</span>
+              <div class="bar-track shield-track">
+                <div class="bar-fill shield" id="hud-shield-fill" style="width: 0%"></div>
+              </div>
+            </div>
             <div class="bar-row">
               <span class="bar-label">EXP</span>
               <div class="bar-track">
@@ -2332,8 +2337,6 @@ export class AppUI {
           <div class="hud-right">
             <div class="hud-box bit-badge" id="hud-bits">◆ 0</div>
             <div class="hud-mini-btns interactive">
-              <button class="icon-btn" id="hud-vfx-btn">VFX:${save.vfxIntensity.toUpperCase()}</button>
-              <button class="icon-btn" id="hud-sound-btn">${save.soundEnabled ? 'SFX:ON' : 'SFX:OFF'}</button>
               <button class="icon-btn" id="hud-retreat-btn">MENU</button>
             </div>
           </div>
@@ -2387,14 +2390,13 @@ export class AppUI {
 
     this.hpFill = this.root.querySelector('#hud-hp-fill') as HTMLElement;
     this.hpText = this.root.querySelector('#hud-hp-text') as HTMLElement;
+    this.shieldFill = this.root.querySelector('#hud-shield-fill') as HTMLElement;
     this.expFill = this.root.querySelector('#hud-exp-fill') as HTMLElement;
     this.expText = this.root.querySelector('#hud-exp-text') as HTMLElement;
     this.depthVal = this.root.querySelector('#hud-depth') as HTMLElement;
     this.zoneLabel = this.root.querySelector('#hud-zone') as HTMLElement;
     this.bossDistLabel = this.root.querySelector('#hud-boss-dist') as HTMLElement;
     this.bitVal = this.root.querySelector('#hud-bits') as HTMLElement;
-    this.soundBtn = this.root.querySelector('#hud-sound-btn') as HTMLButtonElement;
-    this.vfxBtn = this.root.querySelector('#hud-vfx-btn') as HTMLButtonElement;
     this.bossWrap = this.root.querySelector('#hud-boss-wrap') as HTMLElement;
     this.bossName = this.root.querySelector('#hud-boss-name') as HTMLElement;
     this.bossHpText = this.root.querySelector('#hud-boss-hp') as HTMLElement;
@@ -2433,14 +2435,13 @@ export class AppUI {
       e.preventDefault();
       this.engine.triggerSkill3();
     });
-    this.soundBtn.addEventListener('click', () => this.engine.toggleSound());
-    this.vfxBtn.addEventListener('click', () => this.engine.cycleVfxIntensity());
     this.root.querySelector('#hud-retreat-btn')?.addEventListener('click', () => this.engine.openPauseMenu());
     this.buffsWrap.addEventListener('click', () => this.engine.openPauseMenu());
   }
 
-  private patchPlayingHud(hud: HudSnapshot, save: SaveData): void {
+  private patchPlayingHud(hud: HudSnapshot, _save: SaveData): void {
     const hpPct = Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100));
+    const shieldPct = Math.max(0, Math.min(100, (hud.shield / Math.max(1, hud.maxHp)) * 100));
     const expPct = Math.max(0, Math.min(100, (hud.exp / Math.max(1, hud.expToNext)) * 100));
 
     if (this.hpFill) this.hpFill.style.width = `${hpPct}%`;
@@ -2448,6 +2449,7 @@ export class AppUI {
       this.hpText.textContent =
         hud.shield > 0 ? `${hud.hp}+${hud.shield}/${hud.maxHp}` : `${hud.hp}/${hud.maxHp}`;
     }
+    if (this.shieldFill) this.shieldFill.style.width = `${shieldPct}%`;
     if (this.expFill) this.expFill.style.width = `${expPct}%`;
     if (this.expText) this.expText.textContent = `LV ${hud.level}`;
     if (this.depthVal) {
@@ -2489,8 +2491,6 @@ export class AppUI {
         this.holdBtn.textContent = '▶ ADVANCE';
       }
     }
-    if (this.soundBtn) this.soundBtn.textContent = save.soundEnabled ? 'SFX:ON' : 'SFX:OFF';
-    if (this.vfxBtn) this.vfxBtn.textContent = `VFX:${save.vfxIntensity.toUpperCase()}`;
 
     if (this.bossWrap && this.bossName && this.bossHpText && this.bossFill) {
       if (hud.activeBoss) {
