@@ -1728,9 +1728,6 @@ export class GameEngine {
     const range = pVar === 1 || (pVar === 2 && br.p2 > 0) ? this.width + 80 : 310;
     for (const e of [...this.enemies]) {
       if (e.x <= this.playerX + range) {
-        if (!e.isBoss) {
-          this.interruptAndStunEnemy(e, 0.6);
-        }
         this.arcs.push({
           x1: this.playerX,
           y1: this.playerY - 8,
