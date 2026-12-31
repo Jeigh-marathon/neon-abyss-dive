@@ -33,12 +33,14 @@ export type CreditNodeId =
   | 'def_5'
   | 'def_6';
 
+export type CreditLineKey = 'atk' | 'skl' | 'def';
 export type CreditNodeTier = 'bronze' | 'silver' | 'gold' | 'epic' | 'legendary' | 'platinum';
 export type TreeRow = 0 | 1 | 2 | 3; // 0: top (Primary), 1: mid (Skill 1), 2: sup (Skill 2), 3: bot (Skill 3)
 export type SlotKey = 'top' | 'mid' | 'sup' | 'bot';
 
 export interface CreditNodeDef {
   id: CreditNodeId;
+  line: CreditLineKey;
   row: TreeRow;
   col: 1 | 2 | 3 | 4 | 5 | 6;
   tier: CreditNodeTier;
@@ -128,7 +130,7 @@ export interface SpecialUpgradeNodeDef {
 }
 
 export interface CharacterTreeState {
-  prestige: number; // 0..3: unlocked by spending Platinum when all T1-T3 reach Lv100!
+  prestigeByLine: Record<CreditLineKey, number>; // 0..3 per line (atk / skl / def), unlocked with ★ or ❖!
   creditNodes: Record<CreditNodeId, number>;
   defaultLevels: Record<SlotKey, number>; // 0..30 leveling on Default [初期] nodes!
   unlockedVariants: VariantNodeId[];

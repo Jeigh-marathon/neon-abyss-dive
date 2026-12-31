@@ -8,16 +8,19 @@ import {
 } from './accessories';
 import { audio } from './audio';
 import {
-  BASE_CREDIT_NODE_IDS,
+  BASE_CREDIT_NODES_BY_LINE,
   calcCreditNodeBulk,
   calcDefaultSlotBulk,
   calcSpecialUpgradeBulk,
   calcVariantUpgradeBulk,
-  canPrestigeTree,
+  canPrestigeLine,
+  coreToPlatinumCost,
   getCharacterDef,
   getCreditNodeDef,
   getEffectiveCreditLevel,
-  getPrestigeUnlockPlatinumCost,
+  getLinePrestige,
+  getLinePrestigeCoreCost,
+  getLinePrestigePlatinumCost,
   getSpecialUpgradeDef,
   getVariantDef,
   getVariantUpgradeLevels,
@@ -36,7 +39,8 @@ import {
 import { drawSprite, getCharacterSprites } from './sprites';
 import {
   MAX_GEAR_PRESETS_LIMIT,
-  getPresetExpandCost,
+  getPresetExpandCoreCost,
+  getPresetExpandPlatinumCost,
   loadSaveData,
   persistSaveData,
   resetSaveData
@@ -44,6 +48,7 @@ import {
 import type {
   CharacterId,
   CharacterTreeState,
+  CreditLineKey,
   CreditNodeId,
   Enemy,
   EnemyAttackType,
@@ -472,11 +477,19 @@ export class GameEngine {
     return true;
   }
 
-  public expandGearPresets(): boolean {
+  public expandGearPresets(currency: 'cores' | 'platinum' = 'cores'): boolean {
     if (this.save.maxGearPresets >= MAX_GEAR_PRESETS_LIMIT) return false;
-    const cost = getPresetExpandCost(this.save.maxGearPresets);
-    if (this.save.platinum < cost) return false;
-    this.save.platinum -= cost;
+    const cost =
+      currency === 'platinum'
+        ? getPresetExpandPlatinumCost(this.save.maxGearPresets)
+        : getPresetExpandCoreCost(this.save.maxGearPresets);
+    if (currency === 'platinum') {
+      if (this.save.platinum < cost) return false;
+      this.save.platinum -= cost;
+    } else {
+      if (this.save.cores < cost) return false;
+      this.save.cores -= cost;
+    }
     this.save.maxGearPresets += 1;
     this.save.gearPresets.push({
       name: `MY SET ${this.save.maxGearPresets}`,
@@ -569,12 +582,13 @@ export class GameEngine {
     if (!isCreditNodeUnlocked(tree, def)) return false;
 
     const currentLv = tree.creditNodes[nodeId] ?? 0;
+    const linePs = getLinePrestige(tree, def.line);
     const { levelsToBuy, totalCost } = calcCreditNodeBulk(
       def,
       currentLv,
       this.save.bits,
       requestedLevels,
-      tree.prestige
+      linePs
     );
     if (levelsToBuy <= 0 || this.save.bits < totalCost) return false;
 
@@ -586,16 +600,30 @@ export class GameEngine {
     return true;
   }
 
-  public prestigeCharacterTree(charId: CharacterId): boolean {
+  public prestigeCreditLine(
+    charId: CharacterId,
+    line: CreditLineKey,
+    currency: 'cores' | 'platinum' = 'cores'
+  ): boolean {
     const tree = this.save.charTrees[charId];
-    if (!canPrestigeTree(tree)) return false;
-    const platCost = getPrestigeUnlockPlatinumCost(tree.prestige);
-    if (this.save.platinum < platCost) return false;
+    if (!canPrestigeLine(tree, line)) return false;
+    const curPs = getLinePrestige(tree, line);
+    const cost =
+      currency === 'platinum'
+        ? getLinePrestigePlatinumCost(curPs)
+        : getLinePrestigeCoreCost(curPs);
 
-    this.save.platinum -= platCost;
-    tree.prestige += 1;
-    // Reset T1-T3 to PS+1 Lv.0 while retaining cumulative power via getEffectiveCreditLevel!
-    for (const id of BASE_CREDIT_NODE_IDS) {
+    if (currency === 'platinum') {
+      if (this.save.platinum < cost) return false;
+      this.save.platinum -= cost;
+    } else {
+      if (this.save.cores < cost) return false;
+      this.save.cores -= cost;
+    }
+
+    tree.prestigeByLine[line] = curPs + 1;
+    // Reset only this line's T1-T3 to PS+1 Lv.0 while keeping cumulative power!
+    for (const id of BASE_CREDIT_NODES_BY_LINE[line]) {
       tree.creditNodes[id] = 0;
     }
     persistSaveData(this.save);
@@ -607,18 +635,23 @@ export class GameEngine {
   public upgradeDefaultSlot(
     charId: CharacterId,
     slot: SlotKey,
-    requestedLevels: number
+    requestedLevels: number,
+    currency: 'cores' | 'platinum' = 'cores'
   ): boolean {
     const tree = this.save.charTrees[charId];
     const currentLv = tree.defaultLevels[slot] ?? 0;
+    const usePlat = currency === 'platinum';
+    const available = usePlat ? this.save.platinum : this.save.cores;
     const { levelsToBuy, totalCost } = calcDefaultSlotBulk(
       currentLv,
-      this.save.cores,
-      requestedLevels
+      available,
+      requestedLevels,
+      usePlat
     );
-    if (levelsToBuy <= 0 || this.save.cores < totalCost) return false;
+    if (levelsToBuy <= 0 || available < totalCost) return false;
 
-    this.save.cores -= totalCost;
+    if (usePlat) this.save.platinum -= totalCost;
+    else this.save.cores -= totalCost;
     tree.defaultLevels[slot] = currentLv + levelsToBuy;
     persistSaveData(this.save);
     audio.levelUp();
@@ -626,14 +659,26 @@ export class GameEngine {
     return true;
   }
 
-  public unlockVariant(charId: CharacterId, variantId: VariantNodeId): boolean {
+  public unlockVariant(
+    charId: CharacterId,
+    variantId: VariantNodeId,
+    currency: 'cores' | 'platinum' = 'cores'
+  ): boolean {
     const charDef = getCharacterDef(charId);
     const vDef = getVariantDef(charDef, variantId);
     const tree = this.save.charTrees[charId];
     if (tree.unlockedVariants.includes(variantId)) return false;
-    if (this.save.cores < vDef.unlockCoreCost) return false;
 
-    this.save.cores -= vDef.unlockCoreCost;
+    const cost =
+      currency === 'platinum' ? coreToPlatinumCost(vDef.unlockCoreCost) : vDef.unlockCoreCost;
+    if (currency === 'platinum') {
+      if (this.save.platinum < cost) return false;
+      this.save.platinum -= cost;
+    } else {
+      if (this.save.cores < cost) return false;
+      this.save.cores -= cost;
+    }
+
     tree.unlockedVariants.push(variantId);
     tree.variantLevels[variantId] = 1;
     tree.equippedVariants[vDef.slot] = vDef.variantNum;
@@ -646,7 +691,8 @@ export class GameEngine {
   public upgradeVariantNode(
     charId: CharacterId,
     variantId: VariantNodeId,
-    requestedLevels: number
+    requestedLevels: number,
+    currency: 'cores' | 'platinum' = 'cores'
   ): boolean {
     const charDef = getCharacterDef(charId);
     const vDef = getVariantDef(charDef, variantId);
@@ -654,15 +700,19 @@ export class GameEngine {
     if (!tree.unlockedVariants.includes(variantId)) return false;
 
     const currentLv = Math.max(1, tree.variantLevels[variantId] ?? 1);
+    const usePlat = currency === 'platinum';
+    const available = usePlat ? this.save.platinum : this.save.cores;
     const { levelsToBuy, totalCost } = calcVariantUpgradeBulk(
       vDef,
       currentLv,
-      this.save.cores,
-      requestedLevels
+      available,
+      requestedLevels,
+      usePlat
     );
-    if (levelsToBuy <= 0 || this.save.cores < totalCost) return false;
+    if (levelsToBuy <= 0 || available < totalCost) return false;
 
-    this.save.cores -= totalCost;
+    if (usePlat) this.save.platinum -= totalCost;
+    else this.save.cores -= totalCost;
     tree.variantLevels[variantId] = currentLv + levelsToBuy;
     persistSaveData(this.save);
     audio.levelUp();
@@ -689,7 +739,8 @@ export class GameEngine {
   public upgradeSpecialNode(
     charId: CharacterId,
     nodeId: SpecialUpgradeNodeId,
-    requestedLevels: number
+    requestedLevels: number,
+    currency: 'cores' | 'platinum' = 'cores'
   ): boolean {
     const charDef = getCharacterDef(charId);
     const def = getSpecialUpgradeDef(charDef, nodeId);
@@ -697,15 +748,19 @@ export class GameEngine {
     if (!isSpecialUpgradeAvailable(tree, def)) return false;
 
     const currentLv = tree.specialLevels[nodeId] ?? 0;
+    const usePlat = currency === 'platinum';
+    const available = usePlat ? this.save.platinum : this.save.cores;
     const { levelsToBuy, totalCost } = calcSpecialUpgradeBulk(
       def,
       currentLv,
-      this.save.cores,
-      requestedLevels
+      available,
+      requestedLevels,
+      usePlat
     );
-    if (levelsToBuy <= 0 || this.save.cores < totalCost) return false;
+    if (levelsToBuy <= 0 || available < totalCost) return false;
 
-    this.save.cores -= totalCost;
+    if (usePlat) this.save.platinum -= totalCost;
+    else this.save.cores -= totalCost;
     tree.specialLevels[nodeId] = currentLv + levelsToBuy;
     persistSaveData(this.save);
     audio.levelUp();

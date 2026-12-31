@@ -12,8 +12,10 @@ import {
   getCursedItemValues
 } from '../game/accessories';
 import {
-  BASE_CREDIT_NODE_IDS,
+  BASE_CREDIT_NODES_BY_LINE,
   CHARACTERS,
+  CREDIT_LINES,
+  CREDIT_LINE_LABELS,
   CREDIT_NODES,
   DEFAULT_SLOT_MAX_LEVEL,
   MAX_PRESTIGE_LEVEL,
@@ -21,7 +23,8 @@ import {
   calcDefaultSlotBulk,
   calcSpecialUpgradeBulk,
   calcVariantUpgradeBulk,
-  canPrestigeTree,
+  canPrestigeLine,
+  coreToPlatinumCost,
   getActiveSkill1Info,
   getActiveSkill2Info,
   getActiveSkill3Info,
@@ -32,7 +35,10 @@ import {
   getDefaultSlotStatText,
   getEffectiveCreditLevel,
   getEquippedPrimaryName,
-  getPrestigeUnlockPlatinumCost,
+  getLinePrestige,
+  getLinePrestigeCoreCost,
+  getLinePrestigePlatinumCost,
+  getMaxLinePrestige,
   getSlotStatGraph,
   getSpecialUpgradeCost,
   getSpecialUpgradeDef,
@@ -47,10 +53,15 @@ import {
 import { PROTOCOL_DEFS, UPGRADE_DEFS, calcUpgradeBulk, getUpgradeCost } from '../game/constants';
 import type { GameEngine } from '../game/engine';
 import { getCharacterSprites, getSpriteDataUrl } from '../game/sprites';
-import { MAX_GEAR_PRESETS_LIMIT, getPresetExpandCost } from '../game/storage';
+import {
+  MAX_GEAR_PRESETS_LIMIT,
+  getPresetExpandCoreCost,
+  getPresetExpandPlatinumCost
+} from '../game/storage';
 import type {
   AccessoryTraitId,
   CharacterId,
+  CreditLineKey,
   CreditNodeId,
   EventDropMode,
   GameMode,
@@ -733,9 +744,12 @@ export class AppUI {
       `;
     }).join('');
 
-    const expandCost = getPresetExpandCost(save.maxGearPresets);
-    const canExpand =
-      save.maxGearPresets < MAX_GEAR_PRESETS_LIMIT && save.platinum >= expandCost;
+    const expandCoreCost = getPresetExpandCoreCost(save.maxGearPresets);
+    const expandPlatCost = getPresetExpandPlatinumCost(save.maxGearPresets);
+    const canExpandCore =
+      save.maxGearPresets < MAX_GEAR_PRESETS_LIMIT && save.cores >= expandCoreCost;
+    const canExpandPlat =
+      save.maxGearPresets < MAX_GEAR_PRESETS_LIMIT && save.platinum >= expandPlatCost;
 
     const presetsHtml = save.gearPresets
       .map((preset, idx) => {
@@ -860,7 +874,10 @@ export class AppUI {
               </span>
               ${
                 save.maxGearPresets < MAX_GEAR_PRESETS_LIMIT
-                  ? `<button class="icon-btn" id="btn-expand-presets" style="border-color: #7ef9ff; color: #7ef9ff;" ${canExpand ? '' : 'disabled'}>+1枠拡張 (❖${expandCost})</button>`
+                  ? `<div style="display: flex; gap: 4px;">
+                      <button class="icon-btn" id="btn-expand-presets-core" style="border-color: #ff9f1c; color: #ff9f1c;" ${canExpandCore ? '' : 'disabled'}>+1枠 (★${expandCoreCost})</button>
+                      <button class="icon-btn" id="btn-expand-presets-plat" style="border-color: #7ef9ff; color: #7ef9ff;" ${canExpandPlat ? '' : 'disabled'}>+1枠 (❖${expandPlatCost})</button>
+                    </div>`
                   : `<span style="font-size: 10px; color: var(--lime);">MAX枠解放済み</span>`
               }
             </div>
@@ -931,8 +948,11 @@ export class AppUI {
       });
     });
 
-    this.root.querySelector('#btn-expand-presets')?.addEventListener('click', () => {
-      this.engine.expandGearPresets();
+    this.root.querySelector('#btn-expand-presets-core')?.addEventListener('click', () => {
+      this.engine.expandGearPresets('cores');
+    });
+    this.root.querySelector('#btn-expand-presets-plat')?.addEventListener('click', () => {
+      this.engine.expandGearPresets('platinum');
     });
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-open-gear-slot]').forEach((btn) => {
@@ -1039,7 +1059,7 @@ export class AppUI {
     if (scrollEl) {
       if (this.needsCenterTree || this.treeScrollLeft === null) {
         const curTree = save.charTrees[this.viewingChar];
-        const boardW = 880 + curTree.prestige * 92;
+        const boardW = 880 + getMaxLinePrestige(curTree) * 92;
         const coreRatioX = 490 / boardW;
         const targetLeft = Math.max(
           0,
@@ -1074,7 +1094,8 @@ export class AppUI {
     const totalLv = getTotalTreeLevel(tree);
     const spriteUrl = getSpriteDataUrl(getCharacterSprites(this.viewingChar).run1, 4);
 
-    const W = 880 + tree.prestige * 92;
+    const maxPs = getMaxLinePrestige(tree);
+    const W = 880 + maxPs * 92;
     const H = 470;
     const centerX = 490;
     const centerY = 235;
@@ -1139,6 +1160,8 @@ export class AppUI {
     );
     for (let r = 0; r < 3; r++) {
       const cy = rightRowY[r];
+      const line = CREDIT_LINES[r];
+      const linePs = getLinePrestige(tree, line);
       svgLines.push(
         `<polyline points="${rightForkX},${centerY} ${rightForkX + 18},${cy} ${rightColX[1]},${cy}" fill="none" stroke="#a97142" stroke-width="2.8" />`
       );
@@ -1148,17 +1171,17 @@ export class AppUI {
       svgLines.push(
         `<line x1="${rightColX[2]}" y1="${cy}" x2="${rightColX[3]}" y2="${cy}" stroke="#ffe047" stroke-width="2.8" />`
       );
-      if (tree.prestige >= 1) {
+      if (linePs >= 1) {
         svgLines.push(
           `<line x1="${rightColX[3]}" y1="${cy}" x2="${rightColX[4]}" y2="${cy}" stroke="#d46bff" stroke-width="2.8" />`
         );
       }
-      if (tree.prestige >= 2) {
+      if (linePs >= 2) {
         svgLines.push(
           `<line x1="${rightColX[4]}" y1="${cy}" x2="${rightColX[5]}" y2="${cy}" stroke="#ff4d1a" stroke-width="2.8" />`
         );
       }
-      if (tree.prestige >= 3) {
+      if (linePs >= 3) {
         svgLines.push(
           `<line x1="${rightColX[5]}" y1="${cy}" x2="${rightColX[6]}" y2="${cy}" stroke="#7ef9ff" stroke-width="3" />`
         );
@@ -1250,8 +1273,9 @@ export class AppUI {
       })
       .join('');
 
-    const creditBtnsHtml = CREDIT_NODES.filter((cn) => cn.reqPrestige <= tree.prestige)
+    const creditBtnsHtml = CREDIT_NODES.filter((cn) => cn.reqPrestige <= getLinePrestige(tree, cn.line))
       .map((cn) => {
+        const linePs = getLinePrestige(tree, cn.line);
         const xPct = ((rightColX[cn.col] / W) * 100).toFixed(2);
         const yPct = ((rightRowY[cn.row] / H) * 100).toFixed(2);
         const lv = tree.creditNodes[cn.id] ?? 0;
@@ -1267,7 +1291,7 @@ export class AppUI {
             title="${cn.name}"
           >
             <span class="node-code">${cn.shortLabel}</span>
-            <span class="node-lv">${avail ? (cn.col <= 3 ? `P${tree.prestige}:${lv}` : `L${lv}`) : '🔒'}</span>
+            <span class="node-lv">${avail ? (cn.col <= 3 ? `P${linePs}:${lv}` : `L${lv}`) : '🔒'}</span>
           </button>
         `;
       })
@@ -1280,8 +1304,8 @@ export class AppUI {
     return `
       <div class="tree-map-scroll">
         <div class="tree-map-board" style="width: ${W}px; min-width: ${W}px;">
-          <div class="tree-side-caption left">◀ 専用極限(★) ── ①/②開放＆強化(★) ── [初期]強化</div>
-          <div class="tree-side-caption right">クレジット強化 (銅→銀→金${tree.prestige > 0 ? `→PS${tree.prestige}` : ''}) ▶</div>
+          <div class="tree-side-caption left">◀ 専用極限(★/❖) ── ①/②開放＆強化(★/❖) ── [初期]強化</div>
+          <div class="tree-side-caption right">クレジット強化 (銅→銀→金${maxPs > 0 ? `→PS${maxPs}` : ''}) ▶</div>
           <svg class="tree-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
             ${svgLines.join('')}
           </svg>
@@ -1297,7 +1321,7 @@ export class AppUI {
           >
             <img src="${spriteUrl}" alt="${charDef.name}" class="core-sprite" />
             <span class="core-name">${charDef.name}</span>
-            <span class="core-lv">PS${tree.prestige} // LV ${totalLv}</span>
+            <span class="core-lv">LV ${totalLv}</span>
           </button>
 
           ${creditBtnsHtml}
@@ -1391,45 +1415,38 @@ export class AppUI {
       const s2 = getActiveSkill2Info(charDef, tree);
       const s3 = getActiveSkill3Info(charDef, tree);
 
-      const maxedBaseNodes = BASE_CREDIT_NODE_IDS.filter((id) => (tree.creditNodes[id] ?? 0) >= 100).length;
-      const isPsReady = canPrestigeTree(tree);
-      const nextPsCost = getPrestigeUnlockPlatinumCost(tree.prestige);
-      const canAffordPs = isPsReady && save.platinum >= nextPsCost;
+      const psSummary = `攻PS${getLinePrestige(tree, 'atk')} / 技PS${getLinePrestige(tree, 'skl')} / 防PS${getLinePrestige(tree, 'def')}`;
+      const readyLine = CREDIT_LINES.find((l) => canPrestigeLine(tree, l));
 
-      const coreActionHtml = !isCharUnlocked
-        ? `<button class="upgrade-buy-btn" id="btn-unlock-char" style="width: 100%; height: 100%;" ${
-            save.bits >= charDef.unlockCost ? '' : 'disabled'
-          }>機体解放 // ◆ ${charDef.unlockCost}</button>`
-        : `
+      let coreActionHtml: string;
+      if (!isCharUnlocked) {
+        coreActionHtml = `<button class="upgrade-buy-btn" id="btn-unlock-char" style="width: 100%; height: 100%;" ${
+          save.bits >= charDef.unlockCost ? '' : 'disabled'
+        }>機体解放 // ◆ ${charDef.unlockCost}</button>`;
+      } else if (readyLine) {
+        const curPs = getLinePrestige(tree, readyLine);
+        const cCost = getLinePrestigeCoreCost(curPs);
+        const pCost = getLinePrestigePlatinumCost(curPs);
+        coreActionHtml = `
           <div class="bulk-btn-row">
-            ${
-              !isEquipped
-                ? `<button class="cyber-btn primary" id="btn-select-char" style="min-height: 34px; padding: 4px 10px; font-size: 11px;">出撃機体にする</button>`
-                : ''
-            }
-            ${
-              tree.prestige < MAX_PRESTIGE_LEVEL
-                ? `<button
-                    class="upgrade-buy-btn"
-                    id="btn-prestige-char"
-                    style="border-color: #7ef9ff; color: #7ef9ff; flex: 1;"
-                    ${canAffordPs ? '' : 'disabled'}
-                  >
-                    ${
-                      isPsReady
-                        ? `❖ ${nextPsCost} で PS${tree.prestige + 1} 解放！(新ノード追加)`
-                        : `PS${tree.prestige + 1}解放: 銅銀金Lv100 (${maxedBaseNodes}/9) + ❖${nextPsCost}`
-                    }
-                  </button>`
-                : `<div class="insp-status-note" style="color: #7ef9ff;">★ PRESTIGE MAX (PS${MAX_PRESTIGE_LEVEL}) 達成！</div>`
-            }
+            <button class="upgrade-buy-btn" data-prestige-line="${readyLine}" data-pay-curr="cores" style="border-color: #ff9f1c; color: #ff9f1c;" ${save.cores >= cCost ? '' : 'disabled'}>
+              ${CREDIT_LINE_LABELS[readyLine]} PS${curPs + 1} (★${cCost})
+            </button>
+            <button class="upgrade-buy-btn" data-prestige-line="${readyLine}" data-pay-curr="platinum" style="border-color: #7ef9ff; color: #7ef9ff;" ${save.platinum >= pCost ? '' : 'disabled'}>
+              ${CREDIT_LINE_LABELS[readyLine]} PS${curPs + 1} (❖${pCost})
+            </button>
           </div>
         `;
+      } else if (!isEquipped) {
+        coreActionHtml = `<button class="cyber-btn primary" id="btn-select-char" style="width: 100%; min-height: 34px; padding: 4px; font-size: 11px;">この機体を出撃機体にする</button>`;
+      } else {
+        coreActionHtml = `<div class="insp-status-note" style="color: var(--lime);">✓ 出撃中（各ラインの銅・銀・金をLv100にするとライン別にPS解放可）</div>`;
+      }
 
       return `
         <div class="node-inspector inspector-fixed-grid" style="border-color: ${charDef.accent};">
           <div class="insp-track-bar">
-            <span class="slot-switcher-label">CHARACTER CORE // PS${tree.prestige} (${maxedBaseNodes}/9 MAX)</span>
+            <span class="slot-switcher-label">CHARACTER CORE // ${psSummary}</span>
             <div class="nowrap-chips">
               <span class="kit-chip">[技1] ${s1.code}</span>
               <span class="kit-chip">[技2] ${s2.code}</span>
@@ -1439,7 +1456,7 @@ export class AppUI {
           <div class="insp-track-head">
             <div class="insp-head-left">
               <span class="choice-tag" style="color: var(--text-dim);">${charDef.roleLabel}</span>
-              <div class="upgrade-name" style="color: ${charDef.accent};">${charDef.name} [PS${tree.prestige}]</div>
+              <div class="upgrade-name" style="color: ${charDef.accent};">${charDef.name}</div>
             </div>
             <span class="upgrade-lv" style="color: ${isEquipped ? 'var(--lime)' : charDef.accent};">
               ${!isCharUnlocked ? `🔒 ◆${charDef.unlockCost}` : isEquipped ? '★ 出撃中' : '解放済み'}
@@ -1458,9 +1475,10 @@ export class AppUI {
       const isThisEquipped = tree.equippedVariants[slot] === 0;
       const lv = tree.defaultLevels[slot] ?? 0;
       const isMax = lv >= DEFAULT_SLOT_MAX_LEVEL;
-      const cost1 = getDefaultSlotCost(lv);
-      const bulk5 = calcDefaultSlotBulk(lv, save.cores, 5);
-      const bulkMax = calcDefaultSlotBulk(lv, save.cores, DEFAULT_SLOT_MAX_LEVEL);
+      const cost1Core = getDefaultSlotCost(lv);
+      const cost1Plat = coreToPlatinumCost(cost1Core);
+      const bulkMaxCore = calcDefaultSlotBulk(lv, save.cores, DEFAULT_SLOT_MAX_LEVEL, false);
+      const bulkMaxPlat = calcDefaultSlotBulk(lv, save.platinum, DEFAULT_SLOT_MAX_LEVEL, true);
 
       const name =
         slot === 'top'
@@ -1500,28 +1518,41 @@ export class AppUI {
                 class="upgrade-buy-btn"
                 data-default-buy="${slot}"
                 data-buy-count="1"
-                style="border-color: var(--cyan); color: #9af9ff;"
-                ${isMax || save.cores < cost1 ? 'disabled' : ''}
+                data-pay-curr="cores"
+                style="border-color: #ff9f1c; color: #ffd8a8;"
+                ${isMax || save.cores < cost1Core ? 'disabled' : ''}
               >
-                ${isMax ? 'MAX' : `+1 (★${cost1})`}
-              </button>
-              <button
-                class="upgrade-buy-btn"
-                data-default-buy="${slot}"
-                data-buy-count="5"
-                style="border-color: var(--cyan); color: #9af9ff;"
-                ${isMax || bulk5.levelsToBuy === 0 ? 'disabled' : ''}
-              >
-                ${isMax ? 'MAX' : `+${bulk5.levelsToBuy || 5} (★${bulk5.totalCost || '-'})`}
+                ${isMax ? 'MAX' : `+1 (★${cost1Core})`}
               </button>
               <button
                 class="upgrade-buy-btn"
                 data-default-buy="${slot}"
                 data-buy-count="30"
-                style="border-color: var(--cyan); color: #9af9ff;"
-                ${isMax || bulkMax.levelsToBuy === 0 ? 'disabled' : ''}
+                data-pay-curr="cores"
+                style="border-color: #ff9f1c; color: #ffd8a8;"
+                ${isMax || bulkMaxCore.levelsToBuy === 0 ? 'disabled' : ''}
               >
-                ${isMax ? 'MAX' : `+MAX (+${bulkMax.levelsToBuy})`}
+                ${isMax ? 'MAX' : `+MAX★(+${bulkMaxCore.levelsToBuy})`}
+              </button>
+              <button
+                class="upgrade-buy-btn"
+                data-default-buy="${slot}"
+                data-buy-count="1"
+                data-pay-curr="platinum"
+                style="border-color: #7ef9ff; color: #7ef9ff;"
+                ${isMax || save.platinum < cost1Plat ? 'disabled' : ''}
+              >
+                ${isMax ? 'MAX' : `+1 (❖${cost1Plat})`}
+              </button>
+              <button
+                class="upgrade-buy-btn"
+                data-default-buy="${slot}"
+                data-buy-count="30"
+                data-pay-curr="platinum"
+                style="border-color: #7ef9ff; color: #7ef9ff;"
+                ${isMax || bulkMaxPlat.levelsToBuy === 0 ? 'disabled' : ''}
+              >
+                ${isMax ? 'MAX' : `+MAX❖(+${bulkMaxPlat.levelsToBuy})`}
               </button>
             </div>
           </div>
@@ -1531,15 +1562,22 @@ export class AppUI {
 
     if (this.selectedNode.kind === 'credit') {
       const def = getCreditNodeDef(this.selectedNode.id);
+      const linePs = getLinePrestige(tree, def.line);
       const lv = tree.creditNodes[def.id] ?? 0;
       const effLv = getEffectiveCreditLevel(tree, def.id);
       const isMax = lv >= def.maxLevel;
       const unlocked = isCreditNodeUnlocked(tree, def);
       const parentDef = def.parentId ? getCreditNodeDef(def.parentId) : null;
 
-      const cost1 = getCreditNodeCost(def, lv, tree.prestige);
-      const bulk10 = calcCreditNodeBulk(def, lv, save.bits, 10, tree.prestige);
-      const bulkMax = calcCreditNodeBulk(def, lv, save.bits, def.maxLevel, tree.prestige);
+      const cost1 = getCreditNodeCost(def, lv, linePs);
+      const bulk10 = calcCreditNodeBulk(def, lv, save.bits, 10, linePs);
+      const bulkMax = calcCreditNodeBulk(def, lv, save.bits, def.maxLevel, linePs);
+      const lineReadyForPs = def.col <= 3 && canPrestigeLine(tree, def.line);
+      const psCoreCost = getLinePrestigeCoreCost(linePs);
+      const psPlatCost = getLinePrestigePlatinumCost(linePs);
+      const lineMaxedCount = BASE_CREDIT_NODES_BY_LINE[def.line].filter(
+        (id) => (tree.creditNodes[id] ?? 0) >= 100
+      ).length;
 
       const tierColorMap: Record<typeof def.tier, string> = {
         bronze: '#a97142',
@@ -1552,13 +1590,13 @@ export class AppUI {
       const tierColor = tierColorMap[def.tier];
       const lvBadgeText =
         def.col <= 3
-          ? `PS${tree.prestige} LV ${lv} / ${def.maxLevel}${tree.prestige > 0 ? ` (累計${effLv})` : ''}`
+          ? `PS${linePs} LV ${lv} / ${def.maxLevel}${linePs > 0 ? ` (累計${effLv})` : ''}`
           : `PS${def.reqPrestige} LV ${lv} / ${def.maxLevel}`;
 
       return `
         <div class="node-inspector inspector-fixed-grid" style="border-color: ${tierColor};">
           <div class="insp-track-bar">
-            <span class="slot-switcher-label">CREDIT TREE // ${def.col <= 3 ? `PS${tree.prestige} 段階強化` : `PS${def.reqPrestige} 解放特殊ノード`}</span>
+            <span class="slot-switcher-label">${CREDIT_LINE_LABELS[def.line]} // ${def.col <= 3 ? `PS${linePs} (${lineMaxedCount}/3 MAX)` : `PS${def.reqPrestige} 解放特殊ノード`}</span>
             <span class="kit-chip" style="border-color: ${tierColor}; color: ${tierColor};">TIER ${def.col}</span>
           </div>
           <div class="insp-track-head">
@@ -1576,33 +1614,42 @@ export class AppUI {
           <div class="insp-track-action">
             ${
               !unlocked && parentDef
-                ? `<div class="insp-status-note" style="color: var(--danger);">🔒 解放条件: 「${parentDef.name}」を PS${tree.prestige}-Lv.${def.reqParentLevel} 以上に強化</div>`
-                : `<div class="bulk-btn-row">
-                    <button
-                      class="upgrade-buy-btn"
-                      data-credit-buy="${def.id}"
-                      data-buy-count="1"
-                      ${isMax || save.bits < cost1 ? 'disabled' : ''}
-                    >
-                      ${isMax ? 'MAX' : `+1 (◆${cost1})`}
-                    </button>
-                    <button
-                      class="upgrade-buy-btn"
-                      data-credit-buy="${def.id}"
-                      data-buy-count="10"
-                      ${isMax || bulk10.levelsToBuy === 0 ? 'disabled' : ''}
-                    >
-                      ${isMax ? 'MAX' : `+${bulk10.levelsToBuy || 10} (◆${bulk10.totalCost || '-'})`}
-                    </button>
-                    <button
-                      class="upgrade-buy-btn"
-                      data-credit-buy="${def.id}"
-                      data-buy-count="100"
-                      ${isMax || bulkMax.levelsToBuy === 0 ? 'disabled' : ''}
-                    >
-                      ${isMax ? 'MAX' : `+MAX (+${bulkMax.levelsToBuy})`}
-                    </button>
-                  </div>`
+                ? `<div class="insp-status-note" style="color: var(--danger);">🔒 解放条件: 「${parentDef.name}」を PS${linePs}-Lv.${def.reqParentLevel} 以上に強化</div>`
+                : lineReadyForPs
+                  ? `<div class="bulk-btn-row">
+                      <button class="upgrade-buy-btn" data-prestige-line="${def.line}" data-pay-curr="cores" style="border-color: #ff9f1c; color: #ff9f1c;" ${save.cores >= psCoreCost ? '' : 'disabled'}>
+                        PS${linePs + 1} 解放 (★${psCoreCost})
+                      </button>
+                      <button class="upgrade-buy-btn" data-prestige-line="${def.line}" data-pay-curr="platinum" style="border-color: #7ef9ff; color: #7ef9ff;" ${save.platinum >= psPlatCost ? '' : 'disabled'}>
+                        PS${linePs + 1} 解放 (❖${psPlatCost})
+                      </button>
+                    </div>`
+                  : `<div class="bulk-btn-row">
+                      <button
+                        class="upgrade-buy-btn"
+                        data-credit-buy="${def.id}"
+                        data-buy-count="1"
+                        ${isMax || save.bits < cost1 ? 'disabled' : ''}
+                      >
+                        ${isMax ? (linePs >= MAX_PRESTIGE_LEVEL ? 'MAX' : `Lv100 (${lineMaxedCount}/3)`) : `+1 (◆${cost1})`}
+                      </button>
+                      <button
+                        class="upgrade-buy-btn"
+                        data-credit-buy="${def.id}"
+                        data-buy-count="10"
+                        ${isMax || bulk10.levelsToBuy === 0 ? 'disabled' : ''}
+                      >
+                        ${isMax ? 'MAX' : `+${bulk10.levelsToBuy || 10} (◆${bulk10.totalCost || '-'})`}
+                      </button>
+                      <button
+                        class="upgrade-buy-btn"
+                        data-credit-buy="${def.id}"
+                        data-buy-count="100"
+                        ${isMax || bulkMax.levelsToBuy === 0 ? 'disabled' : ''}
+                      >
+                        ${isMax ? 'MAX' : `+MAX (+${bulkMax.levelsToBuy})`}
+                      </button>
+                    </div>`
             }
           </div>
         </div>
@@ -1618,10 +1665,14 @@ export class AppUI {
       const isThisEquipped = curEquipped === vDef.variantNum;
       const br = getVariantUpgradeLevels(tree, vDef.slot, vDef.variantNum);
 
-      const cost1 = unlocked ? getVariantUpgradeCost(vDef, vLv) : 0;
-      const bulk5 = unlocked ? calcVariantUpgradeBulk(vDef, vLv, save.cores, 5) : { levelsToBuy: 0, totalCost: 0 };
-      const bulkMax = unlocked
-        ? calcVariantUpgradeBulk(vDef, vLv, save.cores, vDef.maxLevel)
+      const unlockPlatCost = coreToPlatinumCost(vDef.unlockCoreCost);
+      const cost1Core = unlocked ? getVariantUpgradeCost(vDef, vLv) : 0;
+      const cost1Plat = unlocked ? coreToPlatinumCost(cost1Core) : 0;
+      const bulkMaxCore = unlocked
+        ? calcVariantUpgradeBulk(vDef, vLv, save.cores, vDef.maxLevel, false)
+        : { levelsToBuy: 0, totalCost: 0 };
+      const bulkMaxPlat = unlocked
+        ? calcVariantUpgradeBulk(vDef, vLv, save.platinum, vDef.maxLevel, true)
         : { levelsToBuy: 0, totalCost: 0 };
 
       return `
@@ -1649,38 +1700,54 @@ export class AppUI {
           <div class="insp-track-action">
             ${
               !unlocked
-                ? `<button class="upgrade-buy-btn evo-buy" data-variant-unlock="${vDef.id}" style="width: 100%; height: 100%; border-color: #f7e018; color: #f7e018;" ${
-                    save.cores >= vDef.unlockCoreCost ? '' : 'disabled'
-                  }>
-                    解放して装着（ビルド変化！） // ★ ${vDef.unlockCoreCost} SPECIAL ITEM
-                  </button>`
+                ? `<div class="bulk-btn-row">
+                    <button class="upgrade-buy-btn evo-buy" data-variant-unlock="${vDef.id}" data-pay-curr="cores" style="border-color: #ff9f1c; color: #ff9f1c;" ${
+                      save.cores >= vDef.unlockCoreCost ? '' : 'disabled'
+                    }>解放 (★${vDef.unlockCoreCost})</button>
+                    <button class="upgrade-buy-btn evo-buy" data-variant-unlock="${vDef.id}" data-pay-curr="platinum" style="border-color: #7ef9ff; color: #7ef9ff;" ${
+                      save.platinum >= unlockPlatCost ? '' : 'disabled'
+                    }>解放 (❖${unlockPlatCost})</button>
+                  </div>`
                 : `<div class="bulk-btn-row">
                     <button
                       class="upgrade-buy-btn evo-buy"
                       data-variant-buy="${vDef.id}"
                       data-buy-count="1"
-                      style="border-color: #f7e018; color: #fff3bf;"
-                      ${isMax || save.cores < cost1 ? 'disabled' : ''}
+                      data-pay-curr="cores"
+                      style="border-color: #ff9f1c; color: #ffd8a8;"
+                      ${isMax || save.cores < cost1Core ? 'disabled' : ''}
                     >
-                      ${isMax ? 'MAX' : `+1 (★${cost1})`}
-                    </button>
-                    <button
-                      class="upgrade-buy-btn evo-buy"
-                      data-variant-buy="${vDef.id}"
-                      data-buy-count="5"
-                      style="border-color: #f7e018; color: #fff3bf;"
-                      ${isMax || bulk5.levelsToBuy === 0 ? 'disabled' : ''}
-                    >
-                      ${isMax ? 'MAX' : `+${bulk5.levelsToBuy || 5} (★${bulk5.totalCost || '-'})`}
+                      ${isMax ? 'MAX' : `+1 (★${cost1Core})`}
                     </button>
                     <button
                       class="upgrade-buy-btn evo-buy"
                       data-variant-buy="${vDef.id}"
                       data-buy-count="20"
-                      style="border-color: #f7e018; color: #fff3bf;"
-                      ${isMax || bulkMax.levelsToBuy === 0 ? 'disabled' : ''}
+                      data-pay-curr="cores"
+                      style="border-color: #ff9f1c; color: #ffd8a8;"
+                      ${isMax || bulkMaxCore.levelsToBuy === 0 ? 'disabled' : ''}
                     >
-                      ${isMax ? 'MAX' : `+MAX (+${bulkMax.levelsToBuy})`}
+                      ${isMax ? 'MAX' : `+MAX★(+${bulkMaxCore.levelsToBuy})`}
+                    </button>
+                    <button
+                      class="upgrade-buy-btn evo-buy"
+                      data-variant-buy="${vDef.id}"
+                      data-buy-count="1"
+                      data-pay-curr="platinum"
+                      style="border-color: #7ef9ff; color: #7ef9ff;"
+                      ${isMax || save.platinum < cost1Plat ? 'disabled' : ''}
+                    >
+                      ${isMax ? 'MAX' : `+1 (❖${cost1Plat})`}
+                    </button>
+                    <button
+                      class="upgrade-buy-btn evo-buy"
+                      data-variant-buy="${vDef.id}"
+                      data-buy-count="20"
+                      data-pay-curr="platinum"
+                      style="border-color: #7ef9ff; color: #7ef9ff;"
+                      ${isMax || bulkMaxPlat.levelsToBuy === 0 ? 'disabled' : ''}
+                    >
+                      ${isMax ? 'MAX' : `+MAX❖(+${bulkMaxPlat.levelsToBuy})`}
                     </button>
                   </div>`
             }
@@ -1700,9 +1767,10 @@ export class AppUI {
       : null;
     const br = getVariantUpgradeLevels(tree, uDef.slot, uDef.variantNum);
 
-    const cost1 = getSpecialUpgradeCost(uDef, lv);
-    const bulk5 = calcSpecialUpgradeBulk(uDef, lv, save.cores, 5);
-    const bulkMax = calcSpecialUpgradeBulk(uDef, lv, save.cores, uDef.maxLevel);
+    const cost1Core = getSpecialUpgradeCost(uDef, lv);
+    const cost1Plat = coreToPlatinumCost(cost1Core);
+    const bulkMaxCore = calcSpecialUpgradeBulk(uDef, lv, save.cores, uDef.maxLevel, false);
+    const bulkMaxPlat = calcSpecialUpgradeBulk(uDef, lv, save.platinum, uDef.maxLevel, true);
     const parentVarLv = tree.variantLevels[uDef.parentVariantId] ?? 0;
 
     return `
@@ -1731,28 +1799,41 @@ export class AppUI {
                       class="upgrade-buy-btn evo-buy"
                       data-spupg-buy="${uDef.id}"
                       data-buy-count="1"
+                      data-pay-curr="cores"
                       style="border-color: #ff9f1c; color: #ffd8a8;"
-                      ${isMax || save.cores < cost1 ? 'disabled' : ''}
+                      ${isMax || save.cores < cost1Core ? 'disabled' : ''}
                     >
-                      ${isMax ? 'MAX' : `+1 (★${cost1})`}
-                    </button>
-                    <button
-                      class="upgrade-buy-btn evo-buy"
-                      data-spupg-buy="${uDef.id}"
-                      data-buy-count="5"
-                      style="border-color: #ff9f1c; color: #ffd8a8;"
-                      ${isMax || bulk5.levelsToBuy === 0 ? 'disabled' : ''}
-                    >
-                      ${isMax ? 'MAX' : `+${bulk5.levelsToBuy || 5} (★${bulk5.totalCost || '-'})`}
+                      ${isMax ? 'MAX' : `+1 (★${cost1Core})`}
                     </button>
                     <button
                       class="upgrade-buy-btn evo-buy"
                       data-spupg-buy="${uDef.id}"
                       data-buy-count="25"
+                      data-pay-curr="cores"
                       style="border-color: #ff9f1c; color: #ffd8a8;"
-                      ${isMax || bulkMax.levelsToBuy === 0 ? 'disabled' : ''}
+                      ${isMax || bulkMaxCore.levelsToBuy === 0 ? 'disabled' : ''}
                     >
-                      ${isMax ? 'MAX' : `+MAX (+${bulkMax.levelsToBuy})`}
+                      ${isMax ? 'MAX' : `+MAX★(+${bulkMaxCore.levelsToBuy})`}
+                    </button>
+                    <button
+                      class="upgrade-buy-btn evo-buy"
+                      data-spupg-buy="${uDef.id}"
+                      data-buy-count="1"
+                      data-pay-curr="platinum"
+                      style="border-color: #7ef9ff; color: #7ef9ff;"
+                      ${isMax || save.platinum < cost1Plat ? 'disabled' : ''}
+                    >
+                      ${isMax ? 'MAX' : `+1 (❖${cost1Plat})`}
+                    </button>
+                    <button
+                      class="upgrade-buy-btn evo-buy"
+                      data-spupg-buy="${uDef.id}"
+                      data-buy-count="25"
+                      data-pay-curr="platinum"
+                      style="border-color: #7ef9ff; color: #7ef9ff;"
+                      ${isMax || bulkMaxPlat.levelsToBuy === 0 ? 'disabled' : ''}
+                    >
+                      ${isMax ? 'MAX' : `+MAX❖(+${bulkMaxPlat.levelsToBuy})`}
                     </button>
                   </div>`
           }
@@ -1839,8 +1920,12 @@ export class AppUI {
     this.root.querySelector('#btn-select-char')?.addEventListener('click', () => {
       this.engine.selectCharacter(this.viewingChar);
     });
-    this.root.querySelector('#btn-prestige-char')?.addEventListener('click', () => {
-      this.engine.prestigeCharacterTree(this.viewingChar);
+    this.root.querySelectorAll<HTMLButtonElement>('[data-prestige-line]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const line = btn.dataset.prestigeLine as CreditLineKey;
+        const curr = (btn.dataset.payCurr === 'platinum' ? 'platinum' : 'cores') as 'cores' | 'platinum';
+        this.engine.prestigeCreditLine(this.viewingChar, line, curr);
+      });
     });
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-credit-buy]').forEach((btn) => {
@@ -1855,14 +1940,16 @@ export class AppUI {
       btn.addEventListener('click', () => {
         const slot = btn.dataset.defaultBuy as SlotKey;
         const count = Number(btn.dataset.buyCount || '1');
-        this.engine.upgradeDefaultSlot(this.viewingChar, slot, count);
+        const curr = (btn.dataset.payCurr === 'platinum' ? 'platinum' : 'cores') as 'cores' | 'platinum';
+        this.engine.upgradeDefaultSlot(this.viewingChar, slot, count, curr);
       });
     });
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-variant-unlock]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const vId = btn.dataset.variantUnlock as VariantNodeId;
-        this.engine.unlockVariant(this.viewingChar, vId);
+        const curr = (btn.dataset.payCurr === 'platinum' ? 'platinum' : 'cores') as 'cores' | 'platinum';
+        this.engine.unlockVariant(this.viewingChar, vId, curr);
       });
     });
 
@@ -1870,7 +1957,8 @@ export class AppUI {
       btn.addEventListener('click', () => {
         const vId = btn.dataset.variantBuy as VariantNodeId;
         const count = Number(btn.dataset.buyCount || '1');
-        this.engine.upgradeVariantNode(this.viewingChar, vId, count);
+        const curr = (btn.dataset.payCurr === 'platinum' ? 'platinum' : 'cores') as 'cores' | 'platinum';
+        this.engine.upgradeVariantNode(this.viewingChar, vId, count, curr);
       });
     });
 
@@ -1878,7 +1966,8 @@ export class AppUI {
       btn.addEventListener('click', () => {
         const uId = btn.dataset.spupgBuy as SpecialUpgradeNodeId;
         const count = Number(btn.dataset.buyCount || '1');
-        this.engine.upgradeSpecialNode(this.viewingChar, uId, count);
+        const curr = (btn.dataset.payCurr === 'platinum' ? 'platinum' : 'cores') as 'cores' | 'platinum';
+        this.engine.upgradeSpecialNode(this.viewingChar, uId, count, curr);
       });
     });
 

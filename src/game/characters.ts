@@ -3,6 +3,7 @@ import type {
   CharacterId,
   CharacterSkillInfo,
   CharacterTreeState,
+  CreditLineKey,
   CreditNodeDef,
   CreditNodeId,
   SlotKey,
@@ -17,27 +18,40 @@ export const DEFAULT_SLOT_MAX_LEVEL = 30;
 export const VARIANT_NODE_MAX_LEVEL = 20;
 export const MAX_PRESTIGE_LEVEL = 3;
 
-export const BASE_CREDIT_NODE_IDS: CreditNodeId[] = [
-  'atk_1',
-  'atk_2',
-  'atk_3',
-  'skl_1',
-  'skl_2',
-  'skl_3',
-  'def_1',
-  'def_2',
-  'def_3'
-];
+export const CREDIT_LINES: CreditLineKey[] = ['atk', 'skl', 'def'];
 
-export function getPrestigeUnlockPlatinumCost(currentPrestige: number): number {
-  const table = [300, 600, 1200];
-  return table[currentPrestige] ?? 1200 * Math.pow(2, currentPrestige - 2);
+export const CREDIT_LINE_LABELS: Record<CreditLineKey, string> = {
+  atk: '攻撃ライン',
+  skl: 'スキルライン',
+  def: '防御ライン'
+};
+
+export const BASE_CREDIT_NODES_BY_LINE: Record<CreditLineKey, CreditNodeId[]> = {
+  atk: ['atk_1', 'atk_2', 'atk_3'],
+  skl: ['skl_1', 'skl_2', 'skl_3'],
+  def: ['def_1', 'def_2', 'def_3']
+};
+
+// High F2P ★ SPECIAL cost vs paid ❖ PLATINUM shortcut cost
+export function getLinePrestigeCoreCost(currentPrestige: number): number {
+  const table = [1200, 3500, 9000];
+  return table[currentPrestige] ?? 9000 * Math.pow(2.5, currentPrestige - 2);
+}
+
+export function getLinePrestigePlatinumCost(currentPrestige: number): number {
+  const table = [150, 350, 750];
+  return table[currentPrestige] ?? 750 * Math.pow(2, currentPrestige - 2);
+}
+
+export function coreToPlatinumCost(coreCost: number): number {
+  return Math.max(5, Math.ceil(coreCost / 8));
 }
 
 export const CREDIT_NODES: CreditNodeDef[] = [
   // === TOP ROW: ATTACK LINE (T1: Base DMG, T2: CRIT Rate, T3: CRIT DMG + PS1..3 Specials) ===
   {
     id: 'atk_1',
+    line: 'atk',
     row: 0,
     col: 1,
     tier: 'bronze',
@@ -53,6 +67,7 @@ export const CREDIT_NODES: CreditNodeDef[] = [
   },
   {
     id: 'atk_2',
+    line: 'atk',
     row: 0,
     col: 2,
     tier: 'silver',
@@ -70,6 +85,7 @@ export const CREDIT_NODES: CreditNodeDef[] = [
   },
   {
     id: 'atk_3',
+    line: 'atk',
     row: 0,
     col: 3,
     tier: 'gold',
@@ -87,6 +103,7 @@ export const CREDIT_NODES: CreditNodeDef[] = [
   },
   {
     id: 'atk_4',
+    line: 'atk',
     row: 0,
     col: 4,
     tier: 'epic',
@@ -102,6 +119,7 @@ export const CREDIT_NODES: CreditNodeDef[] = [
   },
   {
     id: 'atk_5',
+    line: 'atk',
     row: 0,
     col: 5,
     tier: 'legendary',
@@ -117,6 +135,7 @@ export const CREDIT_NODES: CreditNodeDef[] = [
   },
   {
     id: 'atk_6',
+    line: 'atk',
     row: 0,
     col: 6,
     tier: 'platinum',
@@ -134,6 +153,7 @@ export const CREDIT_NODES: CreditNodeDef[] = [
   // === MID ROW: SKILL LINE (T1: Skill Power, T2: Attack Speed, T3: Skill Crit/Shield + PS1..3) ===
   {
     id: 'skl_1',
+    line: 'skl',
     row: 1,
     col: 1,
     tier: 'bronze',
@@ -149,6 +169,7 @@ export const CREDIT_NODES: CreditNodeDef[] = [
   },
   {
     id: 'skl_2',
+    line: 'skl',
     row: 1,
     col: 2,
     tier: 'silver',
@@ -166,6 +187,7 @@ export const CREDIT_NODES: CreditNodeDef[] = [
   },
   {
     id: 'skl_3',
+    line: 'skl',
     row: 1,
     col: 3,
     tier: 'gold',
@@ -183,6 +205,7 @@ export const CREDIT_NODES: CreditNodeDef[] = [
   },
   {
     id: 'skl_4',
+    line: 'skl',
     row: 1,
     col: 4,
     tier: 'epic',
@@ -198,6 +221,7 @@ export const CREDIT_NODES: CreditNodeDef[] = [
   },
   {
     id: 'skl_5',
+    line: 'skl',
     row: 1,
     col: 5,
     tier: 'legendary',
@@ -213,6 +237,7 @@ export const CREDIT_NODES: CreditNodeDef[] = [
   },
   {
     id: 'skl_6',
+    line: 'skl',
     row: 1,
     col: 6,
     tier: 'platinum',
@@ -230,6 +255,7 @@ export const CREDIT_NODES: CreditNodeDef[] = [
   // === BOTTOM ROW: DEFENSE / SURVIVAL LINE (T1: Max HP, T2: DMG Reduction, T3: CREDIT & Regen + PS1..3) ===
   {
     id: 'def_1',
+    line: 'def',
     row: 2,
     col: 1,
     tier: 'bronze',
@@ -245,6 +271,7 @@ export const CREDIT_NODES: CreditNodeDef[] = [
   },
   {
     id: 'def_2',
+    line: 'def',
     row: 2,
     col: 2,
     tier: 'silver',
@@ -262,6 +289,7 @@ export const CREDIT_NODES: CreditNodeDef[] = [
   },
   {
     id: 'def_3',
+    line: 'def',
     row: 2,
     col: 3,
     tier: 'gold',
@@ -279,6 +307,7 @@ export const CREDIT_NODES: CreditNodeDef[] = [
   },
   {
     id: 'def_4',
+    line: 'def',
     row: 2,
     col: 4,
     tier: 'epic',
@@ -294,6 +323,7 @@ export const CREDIT_NODES: CreditNodeDef[] = [
   },
   {
     id: 'def_5',
+    line: 'def',
     row: 2,
     col: 5,
     tier: 'legendary',
@@ -309,6 +339,7 @@ export const CREDIT_NODES: CreditNodeDef[] = [
   },
   {
     id: 'def_6',
+    line: 'def',
     row: 2,
     col: 6,
     tier: 'platinum',
@@ -1156,8 +1187,21 @@ export function getCreditNodeDef(id: CreditNodeId): CreditNodeDef {
   return found;
 }
 
+export function getLinePrestige(tree: CharacterTreeState, line: CreditLineKey): number {
+  return tree.prestigeByLine[line] ?? 0;
+}
+
+export function getMaxLinePrestige(tree: CharacterTreeState): number {
+  return Math.max(
+    tree.prestigeByLine.atk ?? 0,
+    tree.prestigeByLine.skl ?? 0,
+    tree.prestigeByLine.def ?? 0
+  );
+}
+
 export function isCreditNodeUnlocked(tree: CharacterTreeState, def: CreditNodeDef): boolean {
-  if (tree.prestige < def.reqPrestige) return false;
+  const linePs = getLinePrestige(tree, def.line);
+  if (linePs < def.reqPrestige) return false;
   if (!def.parentId || !def.reqParentLevel) return true;
   return (tree.creditNodes[def.parentId] ?? 0) >= def.reqParentLevel;
 }
@@ -1165,16 +1209,16 @@ export function isCreditNodeUnlocked(tree: CharacterTreeState, def: CreditNodeDe
 export function getEffectiveCreditLevel(tree: CharacterTreeState, id: CreditNodeId): number {
   const def = getCreditNodeDef(id);
   const lv = tree.creditNodes[id] ?? 0;
-  // Base T1-T3 nodes carry over 100 levels per completed Prestige!
+  // Base T1-T3 nodes carry over 100 levels per completed Prestige on that line!
   if (def.col <= 3) {
-    return tree.prestige * 100 + lv;
+    return getLinePrestige(tree, def.line) * 100 + lv;
   }
   return lv;
 }
 
-export function canPrestigeTree(tree: CharacterTreeState): boolean {
-  if (tree.prestige >= MAX_PRESTIGE_LEVEL) return false;
-  return BASE_CREDIT_NODE_IDS.every((id) => (tree.creditNodes[id] ?? 0) >= 100);
+export function canPrestigeLine(tree: CharacterTreeState, line: CreditLineKey): boolean {
+  if (getLinePrestige(tree, line) >= MAX_PRESTIGE_LEVEL) return false;
+  return BASE_CREDIT_NODES_BY_LINE[line].every((id) => (tree.creditNodes[id] ?? 0) >= 100);
 }
 
 export function getCreditNodeCost(
@@ -1232,15 +1276,17 @@ export function getDefaultSlotCost(currentLevel: number): number {
 
 export function calcDefaultSlotBulk(
   currentLevel: number,
-  availableCores: number,
-  requestedLevels: number
+  availableAmount: number,
+  requestedLevels: number,
+  usePlatinum = false
 ): { levelsToBuy: number; totalCost: number } {
   let lv = currentLevel;
   let totalCost = 0;
   let count = 0;
   while (lv < DEFAULT_SLOT_MAX_LEVEL && count < requestedLevels) {
-    const c = getDefaultSlotCost(lv);
-    if (totalCost + c > availableCores) break;
+    const raw = getDefaultSlotCost(lv);
+    const c = usePlatinum ? coreToPlatinumCost(raw) : raw;
+    if (totalCost + c > availableAmount) break;
     totalCost += c;
     lv += 1;
     count += 1;
@@ -1270,15 +1316,17 @@ export function getVariantUpgradeCost(def: VariantSkillDef, currentLevel: number
 export function calcVariantUpgradeBulk(
   def: VariantSkillDef,
   currentLevel: number,
-  availableCores: number,
-  requestedLevels: number
+  availableAmount: number,
+  requestedLevels: number,
+  usePlatinum = false
 ): { levelsToBuy: number; totalCost: number } {
   let lv = currentLevel;
   let totalCost = 0;
   let count = 0;
   while (lv < def.maxLevel && count < requestedLevels) {
-    const c = getVariantUpgradeCost(def, lv);
-    if (totalCost + c > availableCores) break;
+    const raw = getVariantUpgradeCost(def, lv);
+    const c = usePlatinum ? coreToPlatinumCost(raw) : raw;
+    if (totalCost + c > availableAmount) break;
     totalCost += c;
     lv += 1;
     count += 1;
@@ -1305,15 +1353,17 @@ export function getSpecialUpgradeCost(def: SpecialUpgradeNodeDef, currentLevel: 
 export function calcSpecialUpgradeBulk(
   def: SpecialUpgradeNodeDef,
   currentLevel: number,
-  availableCores: number,
-  requestedLevels: number
+  availableAmount: number,
+  requestedLevels: number,
+  usePlatinum = false
 ): { levelsToBuy: number; totalCost: number } {
   let lv = currentLevel;
   let totalCost = 0;
   let count = 0;
   while (lv < def.maxLevel && count < requestedLevels) {
-    const c = getSpecialUpgradeCost(def, lv);
-    if (totalCost + c > availableCores) break;
+    const raw = getSpecialUpgradeCost(def, lv);
+    const c = usePlatinum ? coreToPlatinumCost(raw) : raw;
+    if (totalCost + c > availableAmount) break;
     totalCost += c;
     lv += 1;
     count += 1;
@@ -1564,9 +1614,12 @@ export function getActiveSkill3Info(
 }
 
 export function getTotalTreeLevel(tree: CharacterTreeState): number {
-  const baseBonus = tree.prestige * 900;
+  const psSum =
+    (tree.prestigeByLine.atk ?? 0) +
+    (tree.prestigeByLine.skl ?? 0) +
+    (tree.prestigeByLine.def ?? 0);
   const currentSum = Object.values(tree.creditNodes).reduce((acc, v) => acc + (v || 0), 0);
-  return baseBonus + currentSum;
+  return psSum * 300 + currentSum;
 }
 
 export function getTotalSpecialLevel(tree: CharacterTreeState): number {
@@ -1581,7 +1634,11 @@ export function getTotalSpecialLevel(tree: CharacterTreeState): number {
 
 export function createDefaultCharTree(): CharacterTreeState {
   return {
-    prestige: 0,
+    prestigeByLine: {
+      atk: 0,
+      skl: 0,
+      def: 0
+    },
     creditNodes: {
       atk_1: 0,
       atk_2: 0,

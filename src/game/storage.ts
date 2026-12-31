@@ -1,5 +1,6 @@
 import { GEAR_SLOTS } from './accessories';
 import {
+  CREDIT_LINES,
   CREDIT_NODES,
   DEFAULT_SLOT_MAX_LEVEL,
   MAX_PRESTIGE_LEVEL,
@@ -9,6 +10,7 @@ import {
 import type {
   CharacterId,
   CharacterTreeState,
+  CreditLineKey,
   CreditNodeId,
   EventDropMode,
   GearItem,
@@ -65,6 +67,7 @@ const SPECIAL_UPGRADE_IDS: SpecialUpgradeNodeId[] = [
 
 interface RawTreeData {
   prestige?: number;
+  prestigeByLine?: Partial<Record<CreditLineKey, number>>;
   creditNodes?: Partial<Record<CreditNodeId, number>>;
   defaultLevels?: Partial<Record<SlotKey, number>>;
   unlockedVariants?: VariantNodeId[];
@@ -77,8 +80,16 @@ function sanitizeCharTree(raw?: RawTreeData): CharacterTreeState {
   const base = createDefaultCharTree();
   if (!raw) return base;
 
-  if (typeof raw.prestige === 'number' && Number.isFinite(raw.prestige)) {
-    base.prestige = Math.max(0, Math.min(MAX_PRESTIGE_LEVEL, Math.floor(raw.prestige)));
+  const legacyPs =
+    typeof raw.prestige === 'number' && Number.isFinite(raw.prestige)
+      ? Math.max(0, Math.min(MAX_PRESTIGE_LEVEL, Math.floor(raw.prestige)))
+      : 0;
+  for (const line of CREDIT_LINES) {
+    const val = raw.prestigeByLine?.[line];
+    base.prestigeByLine[line] =
+      typeof val === 'number' && Number.isFinite(val)
+        ? Math.max(0, Math.min(MAX_PRESTIGE_LEVEL, Math.floor(val)))
+        : legacyPs;
   }
 
   if (raw.creditNodes && typeof raw.creditNodes === 'object') {
@@ -153,9 +164,14 @@ const DEFAULT_EQUIPPED_GEAR: Record<GearSlot, string | null> = {
 export const INITIAL_GEAR_PRESETS = 2;
 export const MAX_GEAR_PRESETS_LIMIT = 10;
 
-export function getPresetExpandCost(currentMax: number): number {
+export function getPresetExpandCoreCost(currentMax: number): number {
   const extraCount = Math.max(0, currentMax - INITIAL_GEAR_PRESETS);
-  return Math.floor(50 * Math.pow(1.45, extraCount));
+  return Math.floor(320 * Math.pow(1.5, extraCount));
+}
+
+export function getPresetExpandPlatinumCost(currentMax: number): number {
+  const extraCount = Math.max(0, currentMax - INITIAL_GEAR_PRESETS);
+  return Math.floor(45 * Math.pow(1.45, extraCount));
 }
 
 function createEmptyPresets(count: number): GearPreset[] {
