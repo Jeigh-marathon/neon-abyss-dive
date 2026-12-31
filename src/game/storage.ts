@@ -205,6 +205,7 @@ export function createDefaultSave(): SaveData {
     totalRuns: 0,
     totalKills: 0,
     soundEnabled: true,
+    vfxIntensity: 'full',
     selectedChar: 'striker',
     unlockedChars: ['striker'],
     charTrees: {
@@ -299,6 +300,10 @@ export function loadSaveData(): SaveData {
       totalRuns: typeof parsed.totalRuns === 'number' ? Math.max(0, Math.floor(parsed.totalRuns)) : 0,
       totalKills: typeof parsed.totalKills === 'number' ? Math.max(0, Math.floor(parsed.totalKills)) : 0,
       soundEnabled: typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true,
+      vfxIntensity:
+        parsed.vfxIntensity === 'half' || parsed.vfxIntensity === 'low'
+          ? parsed.vfxIntensity
+          : 'full',
       selectedChar: selected,
       unlockedChars: unlocked,
       charTrees: {

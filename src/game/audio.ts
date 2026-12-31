@@ -70,6 +70,11 @@ class RetroAudio {
     setTimeout(() => this.playTone(980, 1560, 0.12, 'triangle', 0.08), 55);
   }
 
+  public parryCue(): void {
+    // Crisp high-pitched glint cue signaling exact Parry / Just Evade window!
+    this.playTone(1380, 1980, 0.065, 'triangle', 0.065);
+  }
+
   public emp(): void {
     this.playTone(540, 70, 0.35, 'sawtooth', 0.11);
   }

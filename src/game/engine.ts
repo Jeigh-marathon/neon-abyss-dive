@@ -214,6 +214,8 @@ export class GameEngine {
   private screenFlashColor = '#ffffff';
   private screenFlashAlpha = 0;
   private slowMoTimer = 0;
+  private threatCueCooldown = 0;
+  private threatImminentNow = false;
   private bannerText = '';
   private bannerTimer = 0;
 
@@ -374,6 +376,25 @@ export class GameEngine {
     audio.setEnabled(this.save.soundEnabled);
     persistSaveData(this.save);
     this.emitHud();
+  }
+
+  public cycleVfxIntensity(): void {
+    const next =
+      this.save.vfxIntensity === 'full'
+        ? 'half'
+        : this.save.vfxIntensity === 'half'
+          ? 'low'
+          : 'full';
+    this.save.vfxIntensity = next;
+    persistSaveData(this.save);
+    audio.upgradeBuy();
+    this.emitHud();
+  }
+
+  private getAllyVfxAlpha(): number {
+    if (this.save.vfxIntensity === 'low') return 0.22;
+    if (this.save.vfxIntensity === 'half') return 0.48;
+    return 1.0;
   }
 
   public openTitle(): void {
@@ -860,6 +881,8 @@ export class GameEngine {
     this.screenShake = 0;
     this.screenFlashAlpha = 0;
     this.slowMoTimer = 0;
+    this.threatCueCooldown = 0;
+    this.threatImminentNow = false;
 
     this.enemies = [];
     this.projectiles = [];
@@ -2600,6 +2623,20 @@ export class GameEngine {
     this.updateProjectiles(dt);
     if (this.mode !== 'playing') return;
     this.updateEffects(dt);
+
+    if (this.threatCueCooldown > 0) {
+      this.threatCueCooldown = Math.max(0, this.threatCueCooldown - rawDt);
+    }
+    const wasThreat = this.threatImminentNow;
+    this.threatImminentNow =
+      this.evadeTimer <= 0 &&
+      this.parryTimer <= 0 &&
+      this.hitInvuln <= 0 &&
+      this.isThreatImminent();
+    if (!wasThreat && this.threatImminentNow && this.threatCueCooldown <= 0) {
+      audio.parryCue();
+      this.threatCueCooldown = 0.28;
+    }
 
     this.hudEmitAccum += rawDt;
     if (this.hudEmitAccum >= 0.05) {
@@ -4859,42 +4896,12 @@ export class GameEngine {
     }
     ctx.stroke();
 
-    this.renderEnemyTelegraphs(ctx);
+    const vfxAlpha = this.getAllyVfxAlpha();
 
-    for (const b of this.mortarBombs) {
-      ctx.save();
-      ctx.strokeStyle = '#ff3b5c';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.ellipse(b.targetX, b.targetY + 8, b.radius, 12, 0, 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.fillStyle = 'rgba(255, 59, 92, 0.3)';
-      ctx.beginPath();
-      ctx.ellipse(
-        b.targetX,
-        b.targetY + 8,
-        b.radius * Math.min(1, b.progress),
-        12 * Math.min(1, b.progress),
-        0,
-        0,
-        Math.PI * 2
-      );
-      ctx.fill();
-
-      const bx = b.startX + (b.targetX - b.startX) * b.progress;
-      const arcLift = Math.sin(b.progress * Math.PI) * 115;
-      const by = b.startY + (b.targetY - b.startY) * b.progress - arcLift;
-      ctx.fillStyle = '#ff7b00';
-      ctx.fillRect(Math.round(bx - 5), Math.round(by - 5), 10, 10);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(Math.round(bx - 2), Math.round(by - 2), 4, 4);
-      ctx.restore();
-    }
-
-    // Singularity Gravity Wells (escalates with vfxTier!)
+    // Singularity Gravity Wells (escalates with vfxTier; respects ally VFX opacity!)
     for (const gw of this.gravityWells) {
       ctx.save();
+      ctx.globalAlpha = vfxAlpha;
       const baseR = 40 + gw.vfxTier * 14 + Math.sin(this.elapsed * 16) * 6;
       ctx.fillStyle = gw.vfxTier >= 2 ? 'rgba(138, 43, 226, 0.38)' : 'rgba(0, 240, 255, 0.25)';
       ctx.beginPath();
@@ -4923,7 +4930,7 @@ export class GameEngine {
     // Multi-layered Laser Beams with Helical Lightning Coils at higher VFX tiers!
     for (const bm of this.beamEffects) {
       ctx.save();
-      ctx.globalAlpha = Math.min(1, bm.life * 4.2);
+      ctx.globalAlpha = Math.min(1, bm.life * 4.2) * vfxAlpha;
 
       if (bm.vfxTier >= 2) {
         ctx.strokeStyle = 'rgba(0, 240, 255, 0.32)';
@@ -4972,7 +4979,7 @@ export class GameEngine {
     // Dimensional Slash Lines
     for (const sl of this.slashLines) {
       ctx.save();
-      ctx.globalAlpha = Math.min(1, sl.life * 4.5);
+      ctx.globalAlpha = Math.min(1, sl.life * 4.5) * vfxAlpha;
       ctx.strokeStyle = sl.color;
       ctx.lineWidth = sl.width;
       ctx.beginPath();
@@ -4985,10 +4992,10 @@ export class GameEngine {
       ctx.restore();
     }
 
-    // Shockwaves (Enhanced neon glow fill + crisp double ring!)
+    // Shockwaves (Enhanced neon glow fill + crisp double ring; respects ally VFX opacity!)
     for (const sw of this.shockwaves) {
       ctx.save();
-      const alpha = Math.max(0, Math.min(1, sw.life * 3.0));
+      const alpha = Math.max(0, Math.min(1, sw.life * 3.0)) * vfxAlpha;
       if (sw.fillGlow) {
         ctx.globalAlpha = alpha * 0.22;
         ctx.fillStyle = sw.color;
@@ -5302,7 +5309,7 @@ export class GameEngine {
       pts.push({ x: arc.x2, y: arc.y2 });
 
       // Outer glow
-      ctx.globalAlpha = 0.38;
+      ctx.globalAlpha = 0.38 * vfxAlpha;
       ctx.strokeStyle = arc.color;
       ctx.lineWidth = (arc.width ?? 2.5) * 3.0;
       ctx.beginPath();
@@ -5310,24 +5317,26 @@ export class GameEngine {
       ctx.stroke();
 
       // Main colored arc
-      ctx.globalAlpha = 0.95;
+      ctx.globalAlpha = 0.95 * vfxAlpha;
       ctx.strokeStyle = arc.color;
       ctx.lineWidth = arc.width ?? 2.5;
       ctx.stroke();
 
       // White-hot core
-      ctx.globalAlpha = 1;
+      ctx.globalAlpha = vfxAlpha;
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = Math.max(1.2, (arc.width ?? 2.5) * 0.42);
       ctx.stroke();
       ctx.restore();
     }
 
-    // Projectiles (Escalates with vfxTier: double crescent blades & glowing outer halos!)
+    // Ally Projectiles (drawn BEFORE enemy hazards & telegraphs so they never obscure enemy attacks!)
     for (const p of this.projectiles) {
+      if (!p.fromPlayer) continue;
       const tier = p.vfxTier ?? 0;
       if (p.isSlash) {
         ctx.save();
+        ctx.globalAlpha = Math.max(0.45, vfxAlpha);
         ctx.strokeStyle = p.color;
         ctx.lineWidth = 4 + tier * 1.4;
         ctx.beginPath();
@@ -5342,9 +5351,11 @@ export class GameEngine {
         }
         ctx.restore();
       } else {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0.45, vfxAlpha);
         if (tier >= 2) {
           ctx.save();
-          ctx.globalAlpha = 0.35;
+          ctx.globalAlpha = 0.35 * vfxAlpha;
           ctx.fillStyle = p.color;
           ctx.beginPath();
           ctx.arc(p.x, p.y, p.radius * 1.85, 0, Math.PI * 2);
@@ -5361,14 +5372,141 @@ export class GameEngine {
           Math.max(2, s * 0.45),
           Math.max(2, s * 0.45)
         );
+        ctx.restore();
       }
     }
 
     for (const pt of this.particles) {
       ctx.save();
-      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife) * vfxAlpha;
       ctx.fillStyle = pt.color;
       ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
+      ctx.restore();
+    }
+
+    // Screen Flash for Ultimate VFX (drawn BEFORE foreground enemy hazards so telegraphs stay crystal clear!)
+    if (this.screenFlashAlpha > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = this.screenFlashAlpha * vfxAlpha;
+      ctx.fillStyle = this.screenFlashColor;
+      ctx.fillRect(0, 0, this.width, this.height);
+      ctx.restore();
+    }
+
+    // =========================================================
+    // TOPMOST FOREGROUND COMBAT CLARITY LAYER (ALWAYS ABOVE ALL ALLY VFX!)
+    // 1) Enemy Telegraphs, 2) Enemy Mortar Zones, 3) High-Contrast Enemy Bullets,
+    // 4) Player-side Golden Glint Parry/Just-Evade Cue!
+    // =========================================================
+    this.renderEnemyTelegraphs(ctx);
+
+    for (const b of this.mortarBombs) {
+      ctx.save();
+      ctx.strokeStyle = '#ff3b5c';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.ellipse(b.targetX, b.targetY + 8, b.radius, 12, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(255, 42, 85, 0.36)';
+      ctx.beginPath();
+      ctx.ellipse(
+        b.targetX,
+        b.targetY + 8,
+        b.radius * Math.min(1, b.progress),
+        12 * Math.min(1, b.progress),
+        0,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+
+      const bx = b.startX + (b.targetX - b.startX) * b.progress;
+      const arcLift = Math.sin(b.progress * Math.PI) * 115;
+      const by = b.startY + (b.targetY - b.startY) * b.progress - arcLift;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(Math.round(bx - 6), Math.round(by - 6), 12, 12);
+      ctx.fillStyle = '#ff3b5c';
+      ctx.fillRect(Math.round(bx - 5), Math.round(by - 5), 10, 10);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(Math.round(bx - 2), Math.round(by - 2), 4, 4);
+      ctx.restore();
+    }
+
+    // High-contrast Enemy Projectiles (always on top of Zeus/Solar Nova/particles with crisp white rim!)
+    for (const p of this.projectiles) {
+      if (p.fromPlayer) continue;
+      ctx.save();
+      ctx.fillStyle = 'rgba(255, 42, 85, 0.35)';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius + 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius + 1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, Math.max(2, p.radius * 0.4), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Player-side ZZZ/Sekiro-style Golden Glint Parry / Just-Evade Timing Cue!
+    if (this.mode === 'playing' && this.threatImminentNow) {
+      ctx.save();
+      const pulse = 0.85 + Math.sin(this.elapsed * 44) * 0.25;
+      const gx = this.playerX + 4;
+      const gy = this.playerY - 36;
+      const arm = 18 * pulse;
+      const shortArm = 7 * pulse;
+
+      // Golden focus ring around player
+      ctx.strokeStyle = '#ffd43b';
+      ctx.lineWidth = 2.8;
+      ctx.globalAlpha = 0.9;
+      ctx.beginPath();
+      ctx.arc(this.playerX, this.playerY, 32 * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Razor-sharp golden 4-point cross star glint above player head!
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#ffd43b';
+      ctx.beginPath();
+      ctx.moveTo(gx, gy - arm);
+      ctx.lineTo(gx + shortArm * 0.45, gy - shortArm * 0.45);
+      ctx.lineTo(gx + arm * 1.35, gy);
+      ctx.lineTo(gx + shortArm * 0.45, gy + shortArm * 0.45);
+      ctx.lineTo(gx, gy + arm);
+      ctx.lineTo(gx - shortArm * 0.45, gy + shortArm * 0.45);
+      ctx.lineTo(gx - arm * 1.35, gy);
+      ctx.lineTo(gx - shortArm * 0.45, gy - shortArm * 0.45);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(gx, gy, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      const cueWord =
+        this.activeChar === 'phantom'
+          ? 'PARRY!'
+          : this.activeChar === 'striker'
+            ? 'EVADE!'
+            : 'GUARD!';
+      ctx.font = `bold 9px 'Press Start 2P', monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#000000';
+      ctx.fillText(cueWord, gx + 1, gy - arm - 3);
+      ctx.fillStyle = '#ffd43b';
+      ctx.fillText(cueWord, gx, gy - arm - 4);
       ctx.restore();
     }
 
@@ -5381,15 +5519,6 @@ export class GameEngine {
       ctx.fillText(ft.text, Math.round(ft.x) + 1, Math.round(ft.y) + 1);
       ctx.fillStyle = ft.color;
       ctx.fillText(ft.text, Math.round(ft.x), Math.round(ft.y));
-      ctx.restore();
-    }
-
-    // Screen Flash for Ultimate VFX!
-    if (this.screenFlashAlpha > 0.01) {
-      ctx.save();
-      ctx.globalAlpha = this.screenFlashAlpha;
-      ctx.fillStyle = this.screenFlashColor;
-      ctx.fillRect(0, 0, this.width, this.height);
       ctx.restore();
     }
 

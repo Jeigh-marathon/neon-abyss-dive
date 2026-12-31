@@ -247,6 +247,8 @@ export interface GearPreset {
   gear: Record<GearSlot, string | null>;
 }
 
+export type VfxIntensity = 'full' | 'half' | 'low';
+
 export interface SaveData {
   bits: number; // ◆ CREDIT: normal gameplay currency (high volume)
   cores: number; // ★ SPECIAL: long-term F2P grind currency (very high costs)
@@ -255,6 +257,7 @@ export interface SaveData {
   totalRuns: number;
   totalKills: number;
   soundEnabled: boolean;
+  vfxIntensity: VfxIntensity;
   selectedChar: CharacterId;
   unlockedChars: CharacterId[];
   charTrees: Record<CharacterId, CharacterTreeState>;

@@ -122,6 +122,7 @@ export class AppUI {
   private bossDistLabel?: HTMLElement;
   private bitVal?: HTMLElement;
   private soundBtn?: HTMLButtonElement;
+  private vfxBtn?: HTMLButtonElement;
   private bossWrap?: HTMLElement;
   private bossName?: HTMLElement;
   private bossHpText?: HTMLElement;
@@ -158,7 +159,7 @@ export class AppUI {
     }
 
     if (hud.mode === 'paused') {
-      const key = `paused_${hud.depth}_${hud.hp}_${save.soundEnabled}`;
+      const key = `paused_${hud.depth}_${hud.hp}_${save.soundEnabled}_${save.vfxIntensity}`;
       if (modeChanged || this.renderedKey !== key) {
         this.renderedMode = 'paused';
         this.renderedKey = key;
@@ -168,7 +169,7 @@ export class AppUI {
     }
 
     if (hud.mode === 'title') {
-      const key = `title_${save.bits}_${save.cores}_${save.platinum}_${save.bestDepth}_${save.totalRuns}_${save.soundEnabled}_${save.selectedChar}_${JSON.stringify(save.charTrees[save.selectedChar])}`;
+      const key = `title_${save.bits}_${save.cores}_${save.platinum}_${save.bestDepth}_${save.totalRuns}_${save.soundEnabled}_${save.vfxIntensity}_${save.selectedChar}_${JSON.stringify(save.charTrees[save.selectedChar])}`;
       if (modeChanged || this.renderedKey !== key) {
         this.renderedMode = 'title';
         this.renderedKey = key;
@@ -336,6 +337,7 @@ export class AppUI {
           </div>
           <div class="btn-row" style="margin-top: 8px;">
             <button class="cyber-btn ghost" id="btn-sound-toggle">SOUND: ${save.soundEnabled ? 'ON' : 'OFF'}</button>
+            <button class="cyber-btn ghost" id="btn-vfx-toggle">VFX: ${save.vfxIntensity.toUpperCase()}</button>
           </div>
         </div>
       </div>
@@ -346,6 +348,7 @@ export class AppUI {
     this.root.querySelector('#btn-open-global')?.addEventListener('click', () => this.engine.openGlobalUpgrades());
     this.root.querySelector('#btn-open-equip')?.addEventListener('click', () => this.engine.openEquipment());
     this.root.querySelector('#btn-sound-toggle')?.addEventListener('click', () => this.engine.toggleSound());
+    this.root.querySelector('#btn-vfx-toggle')?.addEventListener('click', () => this.engine.cycleVfxIntensity());
   }
 
   // =========================================================
@@ -2214,6 +2217,7 @@ export class AppUI {
           <div class="btn-row" style="margin-top: 10px;">
             <button class="cyber-btn primary" id="btn-pause-resume">▶ 戦闘に戻る</button>
             <button class="cyber-btn ghost" id="btn-pause-sound">SFX: ${save.soundEnabled ? 'ON' : 'OFF'}</button>
+            <button class="cyber-btn ghost" id="btn-pause-vfx">VFX: ${save.vfxIntensity.toUpperCase()}</button>
             <button class="cyber-btn" id="btn-pause-retreat" style="border-color: var(--danger); color: var(--danger);">⟲ 途中帰還する</button>
           </div>
         </div>
@@ -2225,6 +2229,9 @@ export class AppUI {
     });
     this.root.querySelector('#btn-pause-sound')?.addEventListener('click', () => {
       this.engine.toggleSound();
+    });
+    this.root.querySelector('#btn-pause-vfx')?.addEventListener('click', () => {
+      this.engine.cycleVfxIntensity();
     });
     this.root.querySelector('#btn-pause-retreat')?.addEventListener('click', () => {
       if (window.confirm('ステージから途中帰還しますか？（ここまで獲得したCREDIT・特殊アイテム・装備は持ち帰れます）')) {
@@ -2325,6 +2332,7 @@ export class AppUI {
           <div class="hud-right">
             <div class="hud-box bit-badge" id="hud-bits">◆ 0</div>
             <div class="hud-mini-btns interactive">
+              <button class="icon-btn" id="hud-vfx-btn">VFX:${save.vfxIntensity.toUpperCase()}</button>
               <button class="icon-btn" id="hud-sound-btn">${save.soundEnabled ? 'SFX:ON' : 'SFX:OFF'}</button>
               <button class="icon-btn" id="hud-retreat-btn">MENU</button>
             </div>
@@ -2386,6 +2394,7 @@ export class AppUI {
     this.bossDistLabel = this.root.querySelector('#hud-boss-dist') as HTMLElement;
     this.bitVal = this.root.querySelector('#hud-bits') as HTMLElement;
     this.soundBtn = this.root.querySelector('#hud-sound-btn') as HTMLButtonElement;
+    this.vfxBtn = this.root.querySelector('#hud-vfx-btn') as HTMLButtonElement;
     this.bossWrap = this.root.querySelector('#hud-boss-wrap') as HTMLElement;
     this.bossName = this.root.querySelector('#hud-boss-name') as HTMLElement;
     this.bossHpText = this.root.querySelector('#hud-boss-hp') as HTMLElement;
@@ -2425,6 +2434,7 @@ export class AppUI {
       this.engine.triggerSkill3();
     });
     this.soundBtn.addEventListener('click', () => this.engine.toggleSound());
+    this.vfxBtn.addEventListener('click', () => this.engine.cycleVfxIntensity());
     this.root.querySelector('#hud-retreat-btn')?.addEventListener('click', () => this.engine.openPauseMenu());
     this.buffsWrap.addEventListener('click', () => this.engine.openPauseMenu());
   }
@@ -2480,6 +2490,7 @@ export class AppUI {
       }
     }
     if (this.soundBtn) this.soundBtn.textContent = save.soundEnabled ? 'SFX:ON' : 'SFX:OFF';
+    if (this.vfxBtn) this.vfxBtn.textContent = `VFX:${save.vfxIntensity.toUpperCase()}`;
 
     if (this.bossWrap && this.bossName && this.bossHpText && this.bossFill) {
       if (hud.activeBoss) {
