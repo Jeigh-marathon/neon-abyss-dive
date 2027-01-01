@@ -308,11 +308,15 @@ export interface GearPreset {
 }
 
 export type VfxIntensity = 'full' | 'half' | 'low';
+export type GameSpeed = 1 | 1.5 | 2 | 3;
 export type ChestRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
 
 export interface UnlockedFeatures {
   seen1000mCutscene: boolean; // First 1,000m boss defeat transmission ("deeper bosses await...")
   gearSystem: boolean; // Unlocked by obtaining "CIPHER BREAKER" artifact from 2,000m boss!
+  speedX15: boolean; // Unlocked free at 1,000m depth!
+  speedX20: boolean; // Unlocked free at 3,000m depth or via ★ Special!
+  speedX30: boolean; // Unlocked via ❖ Platinum (premium time-saver)!
 }
 
 export interface SaveData {
@@ -479,6 +483,10 @@ export interface Enemy {
   isBoss: boolean;
   isMajorBoss?: boolean;
   bossName?: string;
+  maxBreak?: number;
+  breakGauge?: number;
+  breakTimer?: number;
+  heavyAttack?: boolean;
 }
 
 export interface MortarBomb {
@@ -549,6 +557,7 @@ export interface RunStats {
   kills: number;
   bossKills: number;
   bitsEarned: number;
+  retreatBonusBits?: number;
   coresEarned: number;
   isNewBest: boolean;
   level: number;
@@ -600,13 +609,21 @@ export interface HudSnapshot {
   skill3Active: number;
   overclockBuff: number;
   holdMode: boolean;
+  gameSpeed: GameSpeed;
   threatLevel: number;
   pendingLevelUps: number;
   runTreeLevels: Partial<Record<RunTreeNodeId, number>>;
   runTreeTotalLv: number;
   nextRandomSkillAtLv: number;
   activeRouteName: string;
-  activeBoss: { name: string; hp: number; maxHp: number } | null;
+  activeBoss: {
+    name: string;
+    hp: number;
+    maxHp: number;
+    breakGauge?: number;
+    maxBreak?: number;
+    broken?: boolean;
+  } | null;
   protocolStacks: Partial<Record<ProtocolId, number>>;
   pendingChoices: ProtocolDef[];
   pendingRouteAfterProtocol?: boolean;

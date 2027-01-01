@@ -47,6 +47,7 @@ ui.update(
     skill3Active: 0,
     overclockBuff: 0,
     holdMode: false,
+    gameSpeed: 1,
     threatLevel: 0,
     pendingLevelUps: 0,
     runTreeLevels: {},

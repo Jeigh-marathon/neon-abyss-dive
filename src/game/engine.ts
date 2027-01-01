@@ -67,6 +67,7 @@ import type {
   EventDropMode,
   FloatingText,
   GameMode,
+  GameSpeed,
   GearItem,
   GearRarity,
   GearSlot,
@@ -222,7 +223,9 @@ export class GameEngine {
   private parryCritBuff = 0;
   private flashCritBuff = 0;
   private guardTimer = 0;
+  private guardJustWindow = 0;
   private guardVariantActive: 0 | 1 | 2 = 0;
+  private gameSpeed: GameSpeed = 1;
 
   private overclockBuff = 0;
   private reflexBuffTimer = 0;
@@ -566,6 +569,51 @@ export class GameEngine {
     if (this.mode !== 'run_tree') return;
     this.mode = 'playing';
     this.emitHud();
+  }
+
+  public getAvailableSpeeds(): GameSpeed[] {
+    const list: GameSpeed[] = [1];
+    if (this.save.unlockedFeatures.speedX15) list.push(1.5);
+    if (this.save.unlockedFeatures.speedX20) list.push(2);
+    if (this.save.unlockedFeatures.speedX30) list.push(3);
+    return list;
+  }
+
+  public cycleGameSpeed(): void {
+    const list = this.getAvailableSpeeds();
+    const idx = list.indexOf(this.gameSpeed);
+    this.gameSpeed = list[(idx + 1) % list.length];
+    audio.upgradeBuy();
+    this.emitHud();
+  }
+
+  public unlockSpeedTier(tier: 'x20' | 'x30', currency: 'cores' | 'platinum'): boolean {
+    if (tier === 'x20') {
+      if (this.save.unlockedFeatures.speedX20) return false;
+      const cost = currency === 'cores' ? 40 : 12;
+      if (currency === 'cores') {
+        if (this.save.cores < cost) return false;
+        this.save.cores -= cost;
+      } else {
+        if (this.save.platinum < cost) return false;
+        this.save.platinum -= cost;
+      }
+      this.save.unlockedFeatures.speedX15 = true;
+      this.save.unlockedFeatures.speedX20 = true;
+    } else {
+      if (this.save.unlockedFeatures.speedX30) return false;
+      if (currency !== 'platinum') return false;
+      const cost = 30;
+      if (this.save.platinum < cost) return false;
+      this.save.platinum -= cost;
+      this.save.unlockedFeatures.speedX15 = true;
+      this.save.unlockedFeatures.speedX20 = true;
+      this.save.unlockedFeatures.speedX30 = true;
+    }
+    persistSaveData(this.save);
+    audio.levelUp();
+    this.emitHud();
+    return true;
   }
 
   private getRunTreeLv(id: RunTreeNodeId): number {
@@ -1108,6 +1156,7 @@ export class GameEngine {
     this.parryCritBuff = 0;
     this.flashCritBuff = 0;
     this.guardTimer = 0;
+    this.guardJustWindow = 0;
     this.guardVariantActive = 0;
 
     this.overclockBuff = 0;
@@ -1778,11 +1827,17 @@ export class GameEngine {
             this.spawnMultiShockwaves(this.playerX, this.playerY, 150 + br.vfxTier * 40, '#ffd43b', 1 + br.vfxTier);
             this.addFloatingText(this.playerX + 12, this.playerY - 44, 'FLASH COUNTER!!', '#ffd43b', 1.3);
           } else {
-            // Reward well-timed Just Evade with 50% evade CD refund (strict floor 1.15s) + 20% EMP CD refund!
+            // Reward well-timed Just Evade with 50% evade CD refund (strict floor 1.15s) + 20% EMP CD refund + Shield + Break!
             this.skill3Cd = Math.max(1.15, this.skill3Cd * 0.5);
             this.skill1Cd = Math.max(0, this.skill1Cd * 0.8);
+            this.grantHealingOrShield(Math.round(this.maxHp * 0.08), true);
+            for (const e of [...this.enemies]) {
+              if (e.maxBreak && e.maxBreak > 0) {
+                this.applyBreakDamage(e, Math.round(e.maxBreak * (e.isBoss ? 0.16 : 0.32)));
+              }
+            }
             this.spawnMultiShockwaves(this.playerX, this.playerY, 125 + br.vfxTier * 20, '#ffd43b', 1 + Math.min(2, br.vfxTier));
-            this.addFloatingText(this.playerX + 10, this.playerY - 38, 'JUST EVADE! CD-50%', '#ffd43b', 1.25);
+            this.addFloatingText(this.playerX + 10, this.playerY - 38, 'JUST EVADE! BREAK+', '#ffd43b', 1.25);
           }
         } else {
           audio.dash();
@@ -1815,6 +1870,7 @@ export class GameEngine {
       const bonusDur = br2 ? br2.p1 * 0.08 : botVar === 0 ? defBotLv * 0.04 : 0;
       this.guardTimer =
         (botVar === 1 ? 1.9 : botVar === 2 ? 4.6 + bonusDur : 3.4 + bonusDur) + exGuard * 0.8;
+      this.guardJustWindow = 0.45;
       this.guardRegenTimer = 0.5;
       const shieldPct = botVar === 0 ? 0.12 + defBotLv * 0.003 : 0.14;
       this.grantHealingOrShield(Math.round(this.maxHp * shieldPct), true);
@@ -1917,8 +1973,8 @@ export class GameEngine {
       this.grantHealingOrShield(Math.round(this.maxHp * 0.18), true);
     }
 
-    // PHANTOM Stacked Parry: success refunds exactly +1 Parry charge without interfering with ongoing recharge CD!
-    // (Stops recharge timer only if charges become full). Skill 1 resets & Skill 2 cuts CD by 50%!
+    // PHANTOM Stacked Parry: success refunds +1 Parry charge, +8% HP shield, and chunks enemy Break Gauge!
+    this.grantHealingOrShield(Math.round(this.maxHp * 0.08), true);
     this.parryCharges = Math.min(this.parryMaxCharges, this.parryCharges + 1);
     if (this.parryCharges >= this.parryMaxCharges) {
       this.skill3Cd = 0;
@@ -1973,6 +2029,9 @@ export class GameEngine {
           life: 0.26
         });
         this.damageEnemy(e, counterDmg, true, '#ffd43b');
+        if (e.maxBreak && e.maxBreak > 0) {
+          this.applyBreakDamage(e, Math.round(e.maxBreak * (e.isBoss ? 0.22 : 0.42)));
+        }
       }
     }
 
@@ -2573,18 +2632,31 @@ export class GameEngine {
       return;
     }
 
+    // Apply user-chosen Game Speed multiplier to the entire combat simulation!
+    const simRawDt = rawDt * this.gameSpeed;
     const timeScale = this.slowMoTimer > 0 ? 0.32 : 1.0;
     if (this.slowMoTimer > 0) this.slowMoTimer = Math.max(0, this.slowMoTimer - rawDt);
-    const dt = rawDt * timeScale;
+    const dt = simRawDt * timeScale;
 
-    if (this.skill1Cd > 0) this.skill1Cd = Math.max(0, this.skill1Cd - rawDt);
-    if (this.skill2Cd > 0) this.skill2Cd = Math.max(0, this.skill2Cd - rawDt);
+    if (this.depth >= 1000 && !this.save.unlockedFeatures.speedX15) {
+      this.save.unlockedFeatures.speedX15 = true;
+      persistSaveData(this.save);
+      this.showBanner('⚡ 1.5x 倍速モード解放！');
+    }
+    if (this.depth >= 3000 && !this.save.unlockedFeatures.speedX20) {
+      this.save.unlockedFeatures.speedX20 = true;
+      persistSaveData(this.save);
+      this.showBanner('⚡ 2.0x 倍速モード解放！');
+    }
+
+    if (this.skill1Cd > 0) this.skill1Cd = Math.max(0, this.skill1Cd - simRawDt);
+    if (this.skill2Cd > 0) this.skill2Cd = Math.max(0, this.skill2Cd - simRawDt);
     if (this.activeChar === 'phantom') {
       if (this.parryCharges < this.parryMaxCharges) {
         if (this.skill3Cd <= 0) {
           this.skill3Cd = this.getSkill3MaxCd();
         } else {
-          this.skill3Cd = Math.max(0, this.skill3Cd - rawDt);
+          this.skill3Cd = Math.max(0, this.skill3Cd - simRawDt);
           if (this.skill3Cd <= 0) {
             this.parryCharges = Math.min(this.parryMaxCharges, this.parryCharges + 1);
             if (this.parryCharges < this.parryMaxCharges) {
@@ -2596,10 +2668,10 @@ export class GameEngine {
         this.skill3Cd = 0;
       }
     } else if (this.skill3Cd > 0) {
-      this.skill3Cd = Math.max(0, this.skill3Cd - rawDt);
+      this.skill3Cd = Math.max(0, this.skill3Cd - simRawDt);
     }
     if (this.skill2Active > 0) {
-      this.skill2Active = Math.max(0, this.skill2Active - rawDt);
+      this.skill2Active = Math.max(0, this.skill2Active - simRawDt);
       // Titan Overheat Meltdown p2 finale explosion when buff finishes!
       if (
         this.skill2Active <= 0 &&
@@ -2625,13 +2697,13 @@ export class GameEngine {
         this.addFloatingText(this.playerX + 16, this.playerY - 46, 'MELTDOWN FINALE!!', '#ff7b00', 1.35);
       }
     }
-    if (this.evadeTimer > 0) this.evadeTimer = Math.max(0, this.evadeTimer - rawDt);
+    if (this.evadeTimer > 0) this.evadeTimer = Math.max(0, this.evadeTimer - simRawDt);
     if (this.justEvadeGlowTimer > 0) {
-      this.justEvadeGlowTimer = Math.max(0, this.justEvadeGlowTimer - rawDt);
+      this.justEvadeGlowTimer = Math.max(0, this.justEvadeGlowTimer - simRawDt);
     }
 
     if (this.parryTimer > 0) {
-      this.parryTimer = Math.max(0, this.parryTimer - rawDt);
+      this.parryTimer = Math.max(0, this.parryTimer - simRawDt);
       if (this.parryTimer <= 0 && this.parryVariantActive === 2) {
         this.grantHealingOrShield(Math.round(this.maxHp * 0.1), true);
         this.skill3Cd = Math.max(2.6, this.skill3Cd * 0.9);
@@ -2639,10 +2711,13 @@ export class GameEngine {
       }
     }
 
-    if (this.parryCritBuff > 0) this.parryCritBuff = Math.max(0, this.parryCritBuff - rawDt);
-    if (this.flashCritBuff > 0) this.flashCritBuff = Math.max(0, this.flashCritBuff - rawDt);
+    if (this.parryCritBuff > 0) this.parryCritBuff = Math.max(0, this.parryCritBuff - simRawDt);
+    if (this.flashCritBuff > 0) this.flashCritBuff = Math.max(0, this.flashCritBuff - simRawDt);
+    if (this.guardJustWindow > 0) {
+      this.guardJustWindow = Math.max(0, this.guardJustWindow - simRawDt);
+    }
     if (this.guardTimer > 0) {
-      this.guardTimer = Math.max(0, this.guardTimer - rawDt);
+      this.guardTimer = Math.max(0, this.guardTimer - simRawDt);
       if (this.activeChar === 'architect' && this.guardVariantActive === 2) {
         this.guardRegenTimer -= dt;
         if (this.guardRegenTimer <= 0) {
@@ -2654,8 +2729,8 @@ export class GameEngine {
       }
     }
 
-    if (this.overclockBuff > 0) this.overclockBuff = Math.max(0, this.overclockBuff - rawDt);
-    if (this.reflexBuffTimer > 0) this.reflexBuffTimer = Math.max(0, this.reflexBuffTimer - rawDt);
+    if (this.overclockBuff > 0) this.overclockBuff = Math.max(0, this.overclockBuff - simRawDt);
+    if (this.reflexBuffTimer > 0) this.reflexBuffTimer = Math.max(0, this.reflexBuffTimer - simRawDt);
     if (this.hitInvuln > 0) this.hitInvuln = Math.max(0, this.hitInvuln - dt);
     if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - rawDt * 28);
     if (this.screenFlashAlpha > 0) {
@@ -3127,14 +3202,21 @@ export class GameEngine {
 
   private spawnWaveEnemy(homeX: number, isFrontSlot: boolean, initialDelay: number): void {
     const d = this.depth;
+    const sector = Math.floor(d / 1000);
+    const inSectorRatio = (d % 1000) / 1000;
     const routeHpMult = this.activeRoute === 'overclock' ? 1.25 : 1.0;
     const routeDmgMult = this.activeRoute === 'safe' ? 0.88 : 1.0;
 
-    const hpScale = (1 + d / 210 + Math.pow(d / 620, 1.55)) * routeHpMult;
-    const dmgScale = (1 + d / 340 + Math.pow(d / 900, 1.35)) * routeDmgMult;
-    // Layer-based EXP scaling: deeper layers give significantly more EXP so camping shallow layers is inefficient!
+    // Staircase depth scaling: gentler slope inside each 1,000m sector + clear step-up per sector!
+    // Allows players who return & upgrade to comfortably breeze through previously conquered sectors.
+    const sectorHpBase = Math.pow(1.62, sector);
+    const sectorDmgBase = Math.pow(1.38, sector);
+    const hpScale = sectorHpBase * (1 + inSectorRatio * 0.42) * routeHpMult;
+    // Slightly gentler base trading damage (0.82x) so players can genuinely trade blows with HP/Shield/Regen!
+    const dmgScale = sectorDmgBase * (1 + inSectorRatio * 0.28) * 0.82 * routeDmgMult;
+    // Layer-based EXP & generous CREDIT scaling so returning from a wall fuels noticeable meta-upgrades!
     const layerExpScale = 1 + d / 160 + Math.pow(d / 450, 1.5);
-    const layerBitScale = 1 + d / 320;
+    const layerBitScale = 1 + d / 240 + Math.pow(d / 750, 1.35);
 
     const eliteChance = Math.min(
       0.55,
@@ -3255,7 +3337,10 @@ export class GameEngine {
       targetY: this.playerY,
       patternIndex: 0,
       isElite,
-      isBoss: false
+      isBoss: false,
+      maxBreak: isElite ? Math.round(hp * 0.45) : undefined,
+      breakGauge: isElite ? Math.round(hp * 0.45) : undefined,
+      breakTimer: 0
     });
   }
 
@@ -3322,7 +3407,10 @@ export class GameEngine {
       isElite: false,
       isBoss: true,
       isMajorBoss,
-      bossName
+      bossName,
+      maxBreak: Math.round(hp * 0.65),
+      breakGauge: Math.round(hp * 0.65),
+      breakTimer: 0
     });
 
     audio.bossAlert();
@@ -3385,6 +3473,17 @@ export class GameEngine {
         e.enrageTimer > 28 ? 4.0 : e.enrageTimer > 20 ? 2.4 : e.enrageTimer > 12 ? 1.5 : 1.0;
       const enrageSpdMult =
         e.enrageTimer > 28 ? 2.3 : e.enrageTimer > 20 ? 1.85 : e.enrageTimer > 12 ? 1.4 : 1.0;
+
+      if (e.breakTimer && e.breakTimer > 0) {
+        e.breakTimer = Math.max(0, e.breakTimer - dt);
+        if (e.breakTimer <= 0 && e.maxBreak) {
+          e.breakGauge = e.maxBreak;
+        }
+        // First 1.6s of BREAK staggers the enemy so players get a crisp burst window!
+        if (e.breakTimer > 1.9) {
+          continue;
+        }
+      }
 
       if (e.stunTimer > 0) {
         e.stunTimer = Math.max(0, e.stunTimer - dt);
@@ -4854,6 +4953,41 @@ export class GameEngine {
     }
   }
 
+  private applyBreakDamage(enemy: Enemy, amount: number): void {
+    if (!enemy.maxBreak || enemy.maxBreak <= 0) return;
+    if (enemy.breakTimer && enemy.breakTimer > 0) return;
+    if (amount <= 0) return;
+    enemy.breakGauge = Math.max(0, (enemy.breakGauge ?? enemy.maxBreak) - amount);
+    if (enemy.breakGauge <= 0) {
+      enemy.breakTimer = 3.5;
+      if (enemy.attackState === 'telegraph') {
+        enemy.attackState = 'recover';
+        enemy.stateTimer = 0.8;
+      }
+      this.screenShake = Math.max(this.screenShake, 12);
+      this.triggerScreenFlash('#ffe047', 0.18);
+      this.shockwaves.push({
+        x: enemy.x,
+        y: enemy.y,
+        radius: 12,
+        maxRadius: enemy.isBoss ? 180 : 120,
+        color: '#ffe047',
+        lineWidth: 5,
+        fillGlow: true,
+        life: 0.34
+      });
+      this.spawnBurst(enemy.x, enemy.y, '#ffe047', 16);
+      audio.levelUp();
+      this.addFloatingText(
+        enemy.x,
+        enemy.y - enemy.height * 0.72,
+        '★ BREAK! 1.8x DMG ★',
+        '#ffe047',
+        1.35
+      );
+    }
+  }
+
   private damageEnemy(
     enemy: Enemy,
     rawDamage: number,
@@ -4866,6 +5000,19 @@ export class GameEngine {
     if (idx === -1) return;
 
     let damage = rawDamage;
+    // Break Gauge interaction: Armored poise (0.78x) before break, 1.8x burst damage during BREAK!
+    if (enemy.maxBreak && enemy.maxBreak > 0) {
+      if (enemy.breakTimer && enemy.breakTimer > 0) {
+        damage = Math.round(damage * 1.8);
+      } else {
+        damage = Math.round(damage * 0.78);
+        if (!isSecondaryBlast) {
+          // Chip break gauge on direct hits (skills & crits chip noticeably faster!)
+          const breakChip = Math.max(1, Math.round(rawDamage * (isCrit ? 0.24 : 0.14)));
+          this.applyBreakDamage(enemy, breakChip);
+        }
+      }
+    }
     if (enemy.burnTimer && enemy.burnTimer > 0) {
       damage = Math.round(damage * 1.15);
     }
@@ -5211,6 +5358,41 @@ export class GameEngine {
       }
     }
 
+    // TITAN JUST GUARD: Blocking within 0.45s of Guard activation negates ALL damage,
+    // restores +12% HP shield, cuts Skill 1 CD, and unleashes a massive Break Counter!
+    if (this.activeChar === 'architect' && this.guardTimer > 0 && this.guardJustWindow > 0) {
+      this.guardJustWindow = 0;
+      this.hitInvuln = 0.36;
+      this.slowMoTimer = 0.1;
+      this.screenShake = Math.max(this.screenShake, 12);
+      this.triggerScreenFlash('#ffd43b', 0.16);
+      audio.parrySuccess();
+      this.grantHealingOrShield(Math.round(this.maxHp * 0.12), true);
+      this.skill1Cd = Math.max(0, this.skill1Cd - 1.5);
+      this.shockwaves.push({
+        x: this.playerX + 16,
+        y: this.playerY,
+        radius: 14,
+        maxRadius: 230,
+        color: '#ffd43b',
+        lineWidth: 5,
+        fillGlow: true,
+        life: 0.3
+      });
+      const justDmg = Math.round(this.calcAttackDamage() * 4.5 * this.calcSkillPowerMultiplier());
+      for (const e of [...this.enemies]) {
+        if (Math.hypot(e.x - this.playerX, e.y - this.playerY) <= 260) {
+          this.damageEnemy(e, justDmg, true, '#ffd43b');
+          if (e.maxBreak && e.maxBreak > 0) {
+            this.applyBreakDamage(e, Math.round(e.maxBreak * (e.isBoss ? 0.28 : 0.55)));
+          }
+        }
+      }
+      this.addFloatingText(this.playerX + 14, this.playerY - 42, '★ JUST GUARD! BREAK++', '#ffd43b', 1.3);
+      this.emitHud();
+      return;
+    }
+
     if (this.activeChar === 'architect' && this.guardTimer > 0) {
       const exGuard = this.getStack('ex_titan_guard');
 
@@ -5348,10 +5530,13 @@ export class GameEngine {
 
     const finalDepth = Math.floor(this.depth);
     const depthBits = Math.floor(finalDepth * 0.25);
-    const totalEarned = Math.max(
+    const baseEarned = Math.max(
       retreated ? 0 : 5,
       Math.floor((depthBits + this.runBits) * this.calcMiningMultiplier())
     );
+    // SAFE RETREAT BONUS: +25% CREDIT reward for clean tactical withdrawal!
+    const retreatBonusBits = retreated ? Math.round(baseEarned * 0.25) : 0;
+    const totalEarned = baseEarned + retreatBonusBits;
     const isNewBest = finalDepth > this.save.bestDepth;
 
     this.save.bits += totalEarned;
@@ -5368,6 +5553,7 @@ export class GameEngine {
       kills: this.runKills,
       bossKills: this.runBossKills,
       bitsEarned: totalEarned,
+      retreatBonusBits,
       coresEarned: this.runCores,
       isNewBest,
       level: this.level,
@@ -5891,7 +6077,12 @@ export class GameEngine {
         ctx.restore();
       }
 
-      if (e.stunTimer > 0) {
+      if (e.breakTimer && e.breakTimer > 0) {
+        ctx.font = `bold 9px 'Press Start 2P', monospace`;
+        ctx.fillStyle = '#ffe047';
+        ctx.textAlign = 'center';
+        ctx.fillText('BREAK! 1.8x', e.x, e.y - e.height * 0.78);
+      } else if (e.stunTimer > 0) {
         ctx.font = `bold 9px 'Press Start 2P', monospace`;
         ctx.fillStyle = '#00f0ff';
         ctx.textAlign = 'center';
@@ -5911,6 +6102,17 @@ export class GameEngine {
         ctx.fillRect(bx, by, bw, 4);
         ctx.fillStyle = e.isElite ? '#ffd43b' : '#ff2a85';
         ctx.fillRect(bx, by, bw * Math.max(0, e.hp / e.maxHp), 4);
+        // Yellow Break Gauge bar right underneath HP bar for Elites!
+        if (e.maxBreak && e.maxBreak > 0) {
+          const isBroken = Boolean(e.breakTimer && e.breakTimer > 0);
+          ctx.fillStyle = 'rgba(0,0,0,0.8)';
+          ctx.fillRect(bx, by + 5, bw, 3);
+          ctx.fillStyle = isBroken ? '#00f0ff' : '#ffe047';
+          const ratio = isBroken
+            ? Math.max(0, (e.breakTimer ?? 0) / 3.5)
+            : Math.max(0, (e.breakGauge ?? 0) / e.maxBreak);
+          ctx.fillRect(bx, by + 5, bw * ratio, 3);
+        }
       }
     }
 
@@ -6341,6 +6543,7 @@ export class GameEngine {
       skill3Active,
       overclockBuff: this.overclockBuff,
       holdMode: this.holdMode,
+      gameSpeed: this.gameSpeed,
       threatLevel: this.threatLevel,
       pendingLevelUps: this.pendingLevelUps,
       runTreeLevels: { ...this.runTreeLevels },
@@ -6348,7 +6551,14 @@ export class GameEngine {
       nextRandomSkillAtLv: this.nextRandomSkillAtLv,
       activeRouteName: routeDef ? routeDef.tag : 'STANDARD',
       activeBoss: boss
-        ? { name: boss.bossName ?? 'GUARDIAN', hp: Math.max(0, Math.ceil(boss.hp)), maxHp: boss.maxHp }
+        ? {
+            name: boss.bossName ?? 'GUARDIAN',
+            hp: Math.max(0, Math.ceil(boss.hp)),
+            maxHp: boss.maxHp,
+            breakGauge: boss.breakGauge,
+            maxBreak: boss.maxBreak,
+            broken: Boolean(boss.breakTimer && boss.breakTimer > 0)
+          }
         : null,
       protocolStacks: { ...this.protocolStacks },
       pendingChoices: this.pendingChoices,

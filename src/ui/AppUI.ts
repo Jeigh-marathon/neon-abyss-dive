@@ -146,9 +146,11 @@ export class AppUI {
   private bossName?: HTMLElement;
   private bossHpText?: HTMLElement;
   private bossFill?: HTMLElement;
+  private bossBreakFill?: HTMLElement;
   private buffsWrap?: HTMLElement;
   private runTreeBtn?: HTMLButtonElement;
   private levelUpBtn?: HTMLButtonElement;
+  private speedBtn?: HTMLButtonElement;
   private holdBtn?: HTMLButtonElement;
   private skill1Btn?: HTMLButtonElement;
   private skill1Mask?: HTMLElement;
@@ -180,7 +182,7 @@ export class AppUI {
     }
 
     if (hud.mode === 'paused') {
-      const key = `paused_${hud.depth}_${hud.hp}_${save.soundEnabled}_${save.vfxIntensity}`;
+      const key = `paused_${hud.depth}_${hud.hp}_${save.soundEnabled}_${save.vfxIntensity}_${save.unlockedFeatures.speedX15}_${save.unlockedFeatures.speedX20}_${save.unlockedFeatures.speedX30}_${save.cores}_${save.platinum}`;
       if (modeChanged || this.renderedKey !== key) {
         this.renderedMode = 'paused';
         this.renderedKey = key;
@@ -2736,6 +2738,27 @@ export class AppUI {
           </div>
 
           <div class="pause-section">
+            <div class="pause-sec-title">GAME SPEED // 倍速モード解放状況</div>
+            <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 11px;">
+              <span class="kit-chip" style="border-color: var(--lime); color: var(--lime);">1.0x 解放済</span>
+              <span class="kit-chip" style="border-color: ${save.unlockedFeatures.speedX15 ? 'var(--lime)' : 'var(--text-dim)'}; color: ${save.unlockedFeatures.speedX15 ? 'var(--lime)' : 'var(--text-dim)'};">
+                ${save.unlockedFeatures.speedX15 ? '✓ 1.5x 解放済' : '🔒 1.5x (1000m到達で無料)'}
+              </span>
+              ${
+                save.unlockedFeatures.speedX20
+                  ? `<span class="kit-chip" style="border-color: var(--cyan); color: var(--cyan);">✓ 2.0x 解放済</span>`
+                  : `<button class="icon-btn" id="btn-unlock-spd20-core" style="border-color: #ff9f1c; color: #ffd8a8;" ${save.cores >= 40 ? '' : 'disabled'}>2.0x 解放 (★40 / 3000m無料)</button>
+                     <button class="icon-btn" id="btn-unlock-spd20-plat" style="border-color: #7ef9ff; color: #7ef9ff;" ${save.platinum >= 12 ? '' : 'disabled'}>2.0x (❖12)</button>`
+              }
+              ${
+                save.unlockedFeatures.speedX30
+                  ? `<span class="kit-chip" style="border-color: #ff4d1a; color: #ff4d1a;">✓ 3.0x VIP解放済</span>`
+                  : `<button class="icon-btn" id="btn-unlock-spd30-plat" style="border-color: #ff4d1a; color: #ff94c8;" ${save.platinum >= 30 ? '' : 'disabled'}>⚡ 3.0x 超高速解放 (❖30)</button>`
+              }
+            </div>
+          </div>
+
+          <div class="pause-section">
             <div class="pause-sec-title">ACTIVE BUFFS // 獲得中バフ詳細 (${activeProtocols.length}種)</div>
             <div class="pause-buff-list">${protocolsHtml}</div>
           </div>
@@ -2744,7 +2767,7 @@ export class AppUI {
             <button class="cyber-btn primary" id="btn-pause-resume">▶ 戦闘に戻る</button>
             <button class="cyber-btn ghost" id="btn-pause-sound">SFX: ${save.soundEnabled ? 'ON' : 'OFF'}</button>
             <button class="cyber-btn ghost" id="btn-pause-vfx">VFX: ${save.vfxIntensity.toUpperCase()}</button>
-            <button class="cyber-btn" id="btn-pause-retreat" style="border-color: var(--danger); color: var(--danger);">⟲ 途中帰還する</button>
+            <button class="cyber-btn" id="btn-pause-retreat" style="border-color: var(--cyan); color: var(--cyan);">⟲ 途中帰還 (+25% CR)</button>
           </div>
         </div>
       </div>
@@ -2759,8 +2782,17 @@ export class AppUI {
     this.root.querySelector('#btn-pause-vfx')?.addEventListener('click', () => {
       this.engine.cycleVfxIntensity();
     });
+    this.root.querySelector('#btn-unlock-spd20-core')?.addEventListener('click', () => {
+      this.engine.unlockSpeedTier('x20', 'cores');
+    });
+    this.root.querySelector('#btn-unlock-spd20-plat')?.addEventListener('click', () => {
+      this.engine.unlockSpeedTier('x20', 'platinum');
+    });
+    this.root.querySelector('#btn-unlock-spd30-plat')?.addEventListener('click', () => {
+      this.engine.unlockSpeedTier('x30', 'platinum');
+    });
     this.root.querySelector('#btn-pause-retreat')?.addEventListener('click', () => {
-      if (window.confirm('ステージから途中帰還しますか？（ここまで獲得したCREDIT・特殊アイテム・装備は持ち帰れます）')) {
+      if (window.confirm('ステージから安全に途中帰還しますか？（獲得CREDITに +25% ボーナスが付与されます！）')) {
         this.engine.retreatRun();
       }
     });
@@ -2782,7 +2814,7 @@ export class AppUI {
               run.isNewBest
                 ? '★ NEW RECORD DEPTH REACHED! ★'
                 : isRetreat
-                  ? '安全に途中帰還しました。獲得した報酬で強化してさらに深層を目指そう！'
+                  ? `安全に途中帰還しました！${run.retreatBonusBits && run.retreatBonusBits > 0 ? `（★帰還ボーナス +${run.retreatBonusBits} CREDIT 獲得！）` : ''}`
                   : '強敵に敗北…！スキルツリーと共通強化でパワーアップしよう。'
             }
           </div>
@@ -2879,6 +2911,9 @@ export class AppUI {
           <div class="bar-track">
             <div class="bar-fill boss-fill" id="hud-boss-fill" style="width: 100%"></div>
           </div>
+          <div class="bar-track boss-break-track">
+            <div class="bar-fill boss-break-fill" id="hud-boss-break-fill" style="width: 100%"></div>
+          </div>
         </div>
       </div>
 
@@ -2891,6 +2926,9 @@ export class AppUI {
             </button>
             <button class="sub-action-btn" id="btn-runtree-open" style="border-color: var(--cyan); color: var(--cyan);">
               ⚡ TREE (0)
+            </button>
+            <button class="sub-action-btn" id="btn-speed-toggle" style="border-color: var(--gold); color: var(--gold);">
+              ⏩ 1.0x
             </button>
             <button class="sub-action-btn" id="btn-hold-toggle">
               ▶ ADVANCE
@@ -2934,9 +2972,11 @@ export class AppUI {
     this.bossName = this.root.querySelector('#hud-boss-name') as HTMLElement;
     this.bossHpText = this.root.querySelector('#hud-boss-hp') as HTMLElement;
     this.bossFill = this.root.querySelector('#hud-boss-fill') as HTMLElement;
+    this.bossBreakFill = this.root.querySelector('#hud-boss-break-fill') as HTMLElement;
     this.buffsWrap = this.root.querySelector('#hud-buffs') as HTMLElement;
     this.runTreeBtn = this.root.querySelector('#btn-runtree-open') as HTMLButtonElement;
     this.levelUpBtn = this.root.querySelector('#btn-levelup-open') as HTMLButtonElement;
+    this.speedBtn = this.root.querySelector('#btn-speed-toggle') as HTMLButtonElement;
     this.holdBtn = this.root.querySelector('#btn-hold-toggle') as HTMLButtonElement;
 
     this.skill1Btn = this.root.querySelector('#btn-skill-1') as HTMLButtonElement;
@@ -2957,6 +2997,10 @@ export class AppUI {
     this.runTreeBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       this.engine.openRunTree();
+    });
+    this.speedBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.engine.cycleGameSpeed();
     });
     this.holdBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -3030,6 +3074,28 @@ export class AppUI {
       }
     }
 
+    if (this.speedBtn) {
+      const availCount = this.engine.getAvailableSpeeds().length;
+      this.speedBtn.textContent =
+        availCount <= 1 ? '⏩ 1.0x 🔒' : `⏩ ${hud.gameSpeed.toFixed(1)}x`;
+      this.speedBtn.style.borderColor =
+        hud.gameSpeed >= 3
+          ? '#ff4d1a'
+          : hud.gameSpeed >= 2
+            ? '#d46bff'
+            : hud.gameSpeed > 1
+              ? '#ffe047'
+              : 'rgba(255,255,255,0.28)';
+      this.speedBtn.style.color =
+        hud.gameSpeed >= 3
+          ? '#ff4d1a'
+          : hud.gameSpeed >= 2
+            ? '#e8a6ff'
+            : hud.gameSpeed > 1
+              ? '#ffe047'
+              : 'var(--text-dim)';
+    }
+
     if (this.holdBtn) {
       if (hud.holdMode) {
         this.holdBtn.classList.add('hold-active');
@@ -3043,9 +3109,23 @@ export class AppUI {
     if (this.bossWrap && this.bossName && this.bossHpText && this.bossFill) {
       if (hud.activeBoss) {
         this.bossWrap.style.display = 'block';
-        this.bossName.textContent = hud.activeBoss.name;
+        this.bossName.textContent = hud.activeBoss.broken
+          ? `${hud.activeBoss.name} [★ BREAK! 1.8x]`
+          : hud.activeBoss.name;
         this.bossHpText.textContent = `${hud.activeBoss.hp}/${hud.activeBoss.maxHp}`;
         this.bossFill.style.width = `${(hud.activeBoss.hp / Math.max(1, hud.activeBoss.maxHp)) * 100}%`;
+        if (this.bossBreakFill && hud.activeBoss.maxBreak) {
+          const pct = hud.activeBoss.broken
+            ? 100
+            : Math.max(
+                0,
+                Math.min(100, ((hud.activeBoss.breakGauge ?? 0) / hud.activeBoss.maxBreak) * 100)
+              );
+          this.bossBreakFill.style.width = `${pct}%`;
+          this.bossBreakFill.style.background = hud.activeBoss.broken
+            ? 'linear-gradient(90deg, #00f0ff, #ffe047)'
+            : 'linear-gradient(90deg, #ff9f1c, #ffe047)';
+        }
       } else {
         this.bossWrap.style.display = 'none';
       }

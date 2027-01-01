@@ -208,7 +208,10 @@ export function createDefaultSave(): SaveData {
     vfxIntensity: 'full',
     unlockedFeatures: {
       seen1000mCutscene: false,
-      gearSystem: false
+      gearSystem: false,
+      speedX15: false,
+      speedX20: false,
+      speedX30: false
     },
     chests: {
       common: 0,
@@ -324,6 +327,18 @@ export function loadSaveData(): SaveData {
       typeof parsed.unlockedFeatures?.gearSystem === 'boolean'
         ? parsed.unlockedFeatures.gearSystem
         : bestDepthVal >= 2000 || gearInventory.length > 0;
+    const speedX15 =
+      typeof parsed.unlockedFeatures?.speedX15 === 'boolean'
+        ? parsed.unlockedFeatures.speedX15
+        : bestDepthVal >= 1000;
+    const speedX20 =
+      typeof parsed.unlockedFeatures?.speedX20 === 'boolean'
+        ? parsed.unlockedFeatures.speedX20
+        : bestDepthVal >= 3000;
+    const speedX30 =
+      typeof parsed.unlockedFeatures?.speedX30 === 'boolean'
+        ? parsed.unlockedFeatures.speedX30
+        : false;
     const rawChests = parsed.chests as
       | (Partial<Record<'common' | 'uncommon' | 'rare' | 'epic' | 'legendary', number>> & {
           standard?: number;
@@ -367,7 +382,10 @@ export function loadSaveData(): SaveData {
           : 'full',
       unlockedFeatures: {
         seen1000mCutscene: seen1000m,
-        gearSystem: gearUnlocked
+        gearSystem: gearUnlocked,
+        speedX15,
+        speedX20,
+        speedX30
       },
       chests,
       lastAdChestDate,

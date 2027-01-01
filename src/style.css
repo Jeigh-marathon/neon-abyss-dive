@@ -2366,3 +2366,17 @@ body,
   align-items: center;
   gap: 8px;
 }
+
+.boss-break-track {
+  height: 5px;
+  margin-top: 3px;
+  background: rgba(0, 0, 0, 0.72);
+  border: 1px solid rgba(255, 224, 71, 0.35);
+}
+
+.boss-break-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #ff9f1c, #ffe047);
+  box-shadow: 0 0 8px rgba(255, 224, 71, 0.65);
+  transition: width 0.1s linear;
+}
