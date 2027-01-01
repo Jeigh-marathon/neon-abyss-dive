@@ -200,6 +200,7 @@ export class GameEngine {
   private teslaTimer = 0;
   private cryoTimer = 0;
   private tempestTimer = 0;
+  private sanctuaryPulseTimer = 0;
   private bladeStormTickTimer = 0;
   private repairHoTTimer = 0;
   private guardRegenTimer = 0;
@@ -616,8 +617,6 @@ export class GameEngine {
         (this.protocolStacks.epic_plasma_storm ?? 0) + gained;
     } else if (id === 'rt_atk_nova') {
       this.protocolStacks.epic_solar_nova = (this.protocolStacks.epic_solar_nova ?? 0) + gained;
-    } else if (id === 'rt_def_sanctuary') {
-      this.protocolStacks.dios_backup = (this.protocolStacks.dios_backup ?? 0) + gained;
     } else if (id === 'rt_tac_gale') {
       this.protocolStacks.atg_missile = (this.protocolStacks.atg_missile ?? 0) + gained;
     } else if (id === 'rt_tac_zero') {
@@ -1087,6 +1086,7 @@ export class GameEngine {
     this.teslaTimer = 0.5;
     this.cryoTimer = 0.8;
     this.tempestTimer = 1.2;
+    this.sanctuaryPulseTimer = 2.0;
     this.bladeStormTickTimer = 0.15;
     this.repairHoTTimer = 0;
     this.guardRegenTimer = 0;
@@ -2669,16 +2669,31 @@ export class GameEngine {
 
     const def3Lv = this.getNodeLv('def_3');
     const runRegenLv = this.getRunTreeLv('rt_def_regen');
+    const sanctuaryLv = this.getRunTreeLv('rt_def_sanctuary');
     const guardianStacks = this.getStack('boss_guardian_heart');
     if (def3Lv > 0 || runRegenLv > 0 || guardianStacks > 0) {
       this.regenAccum += dt;
       if (this.regenAccum >= 0.5) {
         this.regenAccum = 0;
-        const totalRegenPct =
-          Math.min(0.05, def3Lv * 0.0002) +
-          runRegenLv * 0.00125 * this.getRunTreeApt('def');
-        if (totalRegenPct > 0 && this.hp < this.maxHp) {
-          this.grantHealingOrShield(Math.max(1, Math.round(this.maxHp * totalRegenPct)), false);
+        const pctHeal =
+          def3Lv > 0 ? Math.round(this.maxHp * Math.min(0.05, def3Lv * 0.0002)) : 0;
+        // Flat HP regen (fair across all characters!)
+        const flatHeal =
+          runRegenLv > 0 ? Math.max(1, Math.round(runRegenLv * 1.5 * this.getRunTreeApt('def'))) : 0;
+        const totalHeal = pctHeal + flatHeal;
+        if (totalHeal > 0) {
+          if (this.hp < this.maxHp) {
+            const missing = this.maxHp - this.hp;
+            const toHp = Math.min(missing, totalHeal);
+            this.grantHealingOrShield(toHp, false);
+            const overflow = totalHeal - toHp;
+            if (overflow > 0 && sanctuaryLv > 0) {
+              this.grantHealingOrShield(Math.round(overflow * (1 + sanctuaryLv * 0.3)), true);
+            }
+          } else if (sanctuaryLv > 0) {
+            // LEGENDARY Sanctuary: excess regen at full HP converts directly into Shield!
+            this.grantHealingOrShield(Math.round(totalHeal * (1 + sanctuaryLv * 0.3)), true);
+          }
         }
         if (guardianStacks > 0 && this.shield < this.maxHp * 0.5) {
           this.grantHealingOrShield(
@@ -2686,6 +2701,31 @@ export class GameEngine {
             true
           );
         }
+      }
+    }
+
+    // LEGENDARY DEF (不滅の聖域): Periodic Sanctuary Pulse (heal scaled by regen Lv, shield scaled by barrier Lv)
+    if (sanctuaryLv > 0 && this.enemies.length > 0 && this.mode === 'playing') {
+      this.sanctuaryPulseTimer -= dt;
+      if (this.sanctuaryPulseTimer <= 0) {
+        this.sanctuaryPulseTimer = 3.5;
+        const mult = 1 + sanctuaryLv * 0.3;
+        const defApt = this.getRunTreeApt('def');
+        const barrierLv = this.getRunTreeLv('rt_def_barrier');
+        const pulseHeal = Math.max(5, Math.round(runRegenLv * 3.5 * defApt * mult));
+        const pulseShield = Math.max(8, Math.round(barrierLv * 4.5 * defApt * mult));
+        this.grantHealingOrShield(pulseHeal, false);
+        this.grantHealingOrShield(pulseShield, true);
+        this.shockwaves.push({
+          x: this.playerX,
+          y: this.playerY,
+          radius: 10,
+          maxRadius: 96,
+          color: '#ff7b47',
+          lineWidth: 3,
+          fillGlow: true,
+          life: 0.28
+        });
       }
     }
     if (this.activeChar === 'architect' && this.skill2Active > 0) {
@@ -2903,9 +2943,12 @@ export class GameEngine {
       }
     }
 
-    // === TAC FUSION (氷 × 風 → 虚空崩壊): Unified single VFX & effect! ===
+    // === TAC LEGENDARY (氷 × 風 → 虚空崩壊): Unified single VFX, Ice Lv scales shatter, Wind Lv scales pull slip! ===
     const tacFusion = this.getRunTreeLv('rt_tac_fusion');
     const cryoStacks = this.getStack('epic_cryo_singularity');
+    const frostLv = this.getRunTreeLv('rt_tac_frost');
+    const zeroLv = this.getRunTreeLv('rt_tac_zero');
+    const galeLv = this.getRunTreeLv('rt_tac_gale');
     const tempestLv = this.getRunTreeLv('rt_tac_tempest');
 
     if (tacFusion > 0 && inEncounter && this.mode === 'playing') {
@@ -2913,11 +2956,15 @@ export class GameEngine {
       if (this.cryoTimer <= 0 && this.enemies.length > 0) {
         this.cryoTimer = Math.max(1.4, 2.2 - Math.min(0.6, tacFusion * 0.08));
         const anchor = this.enemies[Math.floor(this.enemies.length / 2)] ?? this.enemies[0];
+        const baseAtk = this.calcAttackDamage();
         const fusionMult = 1 + tacFusion * 0.45;
-        const combinedDmg = Math.round(
-          this.calcAttackDamage() *
-            (1.6 + cryoStacks * 0.5 + tempestLv * 0.45) *
-            fusionMult
+        // Ice trait: Freeze shatter burst depends on Ice node levels (frostLv + zeroLv)
+        const iceShatterDmg = Math.round(
+          baseAtk * (1.2 + frostLv * 0.14 + zeroLv * 0.26) * fusionMult
+        );
+        // Wind trait: Gravity well continuous slip-slash damage depends on Wind node levels (galeLv + tempestLv)
+        const windSlipDmg = Math.round(
+          baseAtk * (0.65 + galeLv * 0.12 + tempestLv * 0.26) * (1 + tacFusion * 0.2)
         );
         // ONE unified Cryo-Void Singularity VFX (replaces separate Ice Blizzard + Wind Tempest!)
         this.triggerScreenFlash('#b86bff', 0.14);
@@ -2928,7 +2975,7 @@ export class GameEngine {
             y: anchor.y,
             life: 1.7,
             tickTimer: 0.18,
-            damage: Math.round(combinedDmg * 0.45),
+            damage: windSlipDmg,
             vfxTier: 3
           });
         }
@@ -2947,7 +2994,7 @@ export class GameEngine {
           if (this.mode !== 'playing') break;
           t.freezeTimer = Math.max(t.freezeTimer ?? 0, 3.2);
           t.slowTimer = Math.max(t.slowTimer, 3.2);
-          this.damageEnemy(t, combinedDmg, false, '#c77dff');
+          this.damageEnemy(t, iceShatterDmg, false, '#c77dff');
         }
       }
     } else {
@@ -4610,13 +4657,21 @@ export class GameEngine {
 
     if (atkFusion > 0) {
       if (!p.homing && Math.random() < 0.12) {
-        const fusionMult = 1 + atkFusion * 0.45;
-        const fusionDmg = Math.round(
-          this.calcAttackDamage() *
-            (2.2 + plasmaStorm * 0.65 + solarNova * 0.55) *
-            fusionMult
+        const baseAtk = this.calcAttackDamage();
+        const boltLv = this.getRunTreeLv('rt_atk_bolt');
+        const zeusLv = this.getRunTreeLv('rt_atk_zeus');
+        const flameLv = this.getRunTreeLv('rt_atk_flame');
+        const novaLv = this.getRunTreeLv('rt_atk_nova');
+
+        // LEGENDARY core scales direct strike; Fire Lv scales radius & Burn DoT; Thunder Lv scales chain count & chain dmg!
+        const directDmg = Math.round(baseAtk * (2.0 + atkFusion * 0.9));
+        const radius = 130 + Math.min(130, flameLv * 6 + novaLv * 8);
+        const burnDps = Math.round(baseAtk * (0.35 + flameLv * 0.14 + novaLv * 0.28));
+        const chainDmg = Math.round(
+          baseAtk * (0.85 + boltLv * 0.12 + zeusLv * 0.25) * (1 + atkFusion * 0.2)
         );
-        const radius = 145 + Math.min(80, atkFusion * 14);
+        const chainCount = 2 + Math.min(8, Math.floor((boltLv + zeusLv) / 3));
+
         // ONE unified Crimson-Gold Plasma Solar Storm VFX (replaces separate Thunder + Nova!)
         this.screenShake = Math.max(this.screenShake, 9);
         this.triggerScreenFlash('#ff7b29', 0.13);
@@ -4644,10 +4699,11 @@ export class GameEngine {
         for (const other of [...this.enemies]) {
           if (Math.hypot(other.x - target.x, other.y - target.y) <= radius) {
             other.burnTimer = Math.max(other.burnTimer ?? 0, 4.0);
-            this.damageEnemy(other, fusionDmg, true, '#ff9f1c');
+            other.burnDps = Math.max(other.burnDps ?? 0, burnDps);
+            this.damageEnemy(other, directDmg, true, '#ff9f1c');
           }
         }
-        this.triggerChainLightning(target, Math.round(fusionDmg * 0.45), 2 + plasmaStorm);
+        this.triggerChainLightning(target, chainDmg, chainCount);
       }
     } else {
       // Separate Thunder EPIC & Fire EPIC when not yet fused

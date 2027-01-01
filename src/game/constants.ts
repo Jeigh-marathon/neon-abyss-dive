@@ -55,24 +55,24 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     rarity: 'common',
     name: '基礎攻撃力',
     requires: [],
-    baseExpCost: 25,
-    linearCost: 9,
-    quadCost: 0.8,
+    baseExpCost: 30,
+    linearCost: 11,
+    quadCost: 1.0,
     perLvLabel: '攻撃力',
     formatTotal: (lv, m) => `基礎攻撃力 +${(lv * 2.5 * m).toFixed(1)}%`,
     formatDelta: (_lv, m) => `+${(2.5 * m).toFixed(1)}%`
   },
-  // Left straight branch: 会心率 → 雷RARE → 雷EPIC
+  // Left straight branch: 会心率 → 雷RARE → 雷EPIC (固有特性: 伝播数 & 伝播ダメージ)
   {
     id: 'rt_atk_crit',
     line: 'atk',
     tier: 2,
     rarity: 'common',
     name: 'クリティカル率',
-    requires: [{ id: 'rt_atk_base', lv: 10 }],
-    baseExpCost: 55,
-    linearCost: 18,
-    quadCost: 1.6,
+    requires: [{ id: 'rt_atk_base', lv: 15 }],
+    baseExpCost: 75,
+    linearCost: 24,
+    quadCost: 2.2,
     perLvLabel: '会心率',
     formatTotal: (lv, m) => `会心率 +${(lv * 0.6 * m).toFixed(2)}%`,
     formatDelta: (_lv, m) => `+${(0.6 * m).toFixed(2)}%`
@@ -82,42 +82,42 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     line: 'atk',
     tier: 3,
     rarity: 'rare',
-    elementTag: '⚡雷',
+    elementTag: '⚡雷 // 伝播',
     name: '【雷・RARE】電撃連鎖',
-    requires: [{ id: 'rt_atk_crit', lv: 15 }],
-    baseExpCost: 220,
-    linearCost: 130,
-    quadCost: 35,
-    perLvLabel: '電撃連鎖',
-    formatTotal: (lv) => `雷属性：電撃連鎖 Lv.${lv}`,
-    formatDelta: () => `電撃連鎖 +1`
+    requires: [{ id: 'rt_atk_crit', lv: 20 }],
+    baseExpCost: 350,
+    linearCost: 190,
+    quadCost: 52,
+    perLvLabel: '伝播ダメ',
+    formatTotal: (lv) => `雷伝播：連鎖 +${lv}体 / 伝播威力 +${lv * 12}%（複合後も継承）`,
+    formatDelta: () => `連鎖+1・伝播+12%`
   },
   {
     id: 'rt_atk_zeus',
     line: 'atk',
     tier: 4,
     rarity: 'epic',
-    elementTag: '⚡雷',
+    elementTag: '⚡雷 // 伝播極',
     name: '【雷・EPIC】ゼウス落雷',
-    requires: [{ id: 'rt_atk_bolt', lv: 10 }],
-    baseExpCost: 750,
-    linearCost: 480,
-    quadCost: 140,
-    perLvLabel: 'ゼウス落雷',
-    formatTotal: (lv) => `雷属性：ゼウス落雷 Lv.${lv}`,
-    formatDelta: () => `ゼウス落雷 +1`
+    requires: [{ id: 'rt_atk_bolt', lv: 15 }],
+    baseExpCost: 1400,
+    linearCost: 850,
+    quadCost: 260,
+    perLvLabel: '雷撃伝播',
+    formatTotal: (lv) => `ゼウス落雷 Lv.${lv}（複合後の伝播ダメ +${lv * 25}%）`,
+    formatDelta: () => `伝播ダメ +25%`
   },
-  // Right straight branch: 会心倍率 → 炎RARE → 炎EPIC
+  // Right straight branch: 会心倍率 → 炎RARE → 炎EPIC (固有特性: 爆発範囲 & 燃焼DoT)
   {
     id: 'rt_atk_cdmg',
     line: 'atk',
     tier: 2,
     rarity: 'uncommon',
     name: 'クリティカル倍率',
-    requires: [{ id: 'rt_atk_base', lv: 10 }],
-    baseExpCost: 55,
-    linearCost: 18,
-    quadCost: 1.6,
+    requires: [{ id: 'rt_atk_base', lv: 15 }],
+    baseExpCost: 75,
+    linearCost: 24,
+    quadCost: 2.2,
     perLvLabel: '会心ダメ',
     formatTotal: (lv, m) => `会心ダメージ +${(lv * 4.0 * m).toFixed(1)}%`,
     formatDelta: (_lv, m) => `+${(4.0 * m).toFixed(1)}%`
@@ -127,30 +127,30 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     line: 'atk',
     tier: 3,
     rarity: 'rare',
-    elementTag: '🔥炎',
+    elementTag: '🔥炎 // 爆炎燃焼',
     name: '【炎・RARE】爆裂弾',
-    requires: [{ id: 'rt_atk_cdmg', lv: 15 }],
-    baseExpCost: 220,
-    linearCost: 130,
-    quadCost: 35,
-    perLvLabel: '爆裂弾',
-    formatTotal: (lv) => `炎属性：爆裂弾 Lv.${lv}`,
-    formatDelta: () => `爆裂弾 +1`
+    requires: [{ id: 'rt_atk_cdmg', lv: 20 }],
+    baseExpCost: 350,
+    linearCost: 190,
+    quadCost: 52,
+    perLvLabel: '爆発燃焼',
+    formatTotal: (lv) => `炎爆裂：範囲+${lv * 6}px / 燃焼DoT +${lv * 14}%（複合後も継承）`,
+    formatDelta: () => `範囲+6・燃焼+14%`
   },
   {
     id: 'rt_atk_nova',
     line: 'atk',
     tier: 4,
     rarity: 'epic',
-    elementTag: '🔥炎',
+    elementTag: '🔥炎 // 燃焼極',
     name: '【炎・EPIC】超新星',
-    requires: [{ id: 'rt_atk_flame', lv: 10 }],
-    baseExpCost: 750,
-    linearCost: 480,
-    quadCost: 140,
-    perLvLabel: '超新星',
-    formatTotal: (lv) => `炎属性：超新星 Lv.${lv}`,
-    formatDelta: () => `超新星 +1`
+    requires: [{ id: 'rt_atk_flame', lv: 15 }],
+    baseExpCost: 1400,
+    linearCost: 850,
+    quadCost: 260,
+    perLvLabel: '超新星炎',
+    formatTotal: (lv) => `超新星 Lv.${lv}（複合後の爆発範囲＆燃焼DoT +${lv * 28}%）`,
+    formatDelta: () => `燃焼＆範囲 +28%`
   },
   // Convergence: LEGENDARY (雷 × 炎)
   {
@@ -161,22 +161,22 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     elementTag: '⚡×🔥LEGENDARY',
     name: '【LEGENDARY】プラズマ太陽嵐',
     requires: [
-      { id: 'rt_atk_zeus', lv: 5 },
-      { id: 'rt_atk_nova', lv: 5 }
+      { id: 'rt_atk_zeus', lv: 10 },
+      { id: 'rt_atk_nova', lv: 10 }
     ],
-    baseExpCost: 2200,
-    linearCost: 1400,
-    quadCost: 450,
+    baseExpCost: 5000,
+    linearCost: 3000,
+    quadCost: 950,
     perLvLabel: 'プラズマ嵐',
     formatTotal: (lv) =>
       lv > 0
-        ? `雷×炎統合エフェクト発動 (Lv.${lv} / 威力+${lv * 45}%・両属性特攻維持)`
-        : `未合流（ゼウス落雷と超新星を1発のプラズマ太陽嵐へ統合）`,
-    formatDelta: () => `統合威力 +45%`
+        ? `雷×炎統合 (Lv.${lv} / 直撃+${lv * 45}%・伝播は雷Lv依存・燃焼範囲は炎Lv依存)`
+        : `未合流（ゼウス落雷＋超新星を統合。雷の伝播と炎の燃焼を両方継承）`,
+    formatDelta: () => `統合直撃 +45%`
   },
 
   // =========================================================
-  // === DEF LINE (再生 × 障壁 → LEGENDARY: 不滅の聖域) ===
+  // === DEF LINE (固定リジェネ × 撃破障壁 → LEGENDARY: 不滅の聖域) ===
   // =========================================================
   {
     id: 'rt_def_hp',
@@ -185,24 +185,24 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     rarity: 'common',
     name: '最大HP',
     requires: [],
-    baseExpCost: 25,
-    linearCost: 9,
-    quadCost: 0.8,
+    baseExpCost: 30,
+    linearCost: 11,
+    quadCost: 1.0,
     perLvLabel: '最大HP',
     formatTotal: (lv, m) => `最大HP +${(lv * 3.0 * m).toFixed(1)}%`,
     formatDelta: (_lv, m) => `+${(3.0 * m).toFixed(1)}%`
   },
-  // Left straight branch: ダメ軽減 → HPリジェネ
+  // Left straight branch: ダメ軽減 → 固定値HPリジェネ
   {
     id: 'rt_def_cut',
     line: 'def',
     tier: 2,
     rarity: 'common',
     name: 'ダメージカット率',
-    requires: [{ id: 'rt_def_hp', lv: 10 }],
-    baseExpCost: 55,
-    linearCost: 18,
-    quadCost: 1.6,
+    requires: [{ id: 'rt_def_hp', lv: 15 }],
+    baseExpCost: 75,
+    linearCost: 24,
+    quadCost: 2.2,
     perLvLabel: '被ダメ軽減',
     formatTotal: (lv, m) => `被ダメ軽減 +${(calcRunTreeDamageCut(lv, m) * 100).toFixed(2)}%`,
     formatDelta: (lv, m) =>
@@ -213,14 +213,15 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     line: 'def',
     tier: 3,
     rarity: 'rare',
+    elementTag: '💚固定再生',
     name: '【RARE】毎秒HPリジェネ',
-    requires: [{ id: 'rt_def_cut', lv: 15 }],
-    baseExpCost: 160,
-    linearCost: 85,
-    quadCost: 22,
-    perLvLabel: '毎秒回復',
-    formatTotal: (lv, m) => `毎秒HP自動回復 +${(lv * 0.25 * m).toFixed(2)}%/s`,
-    formatDelta: (_lv, m) => `+${(0.25 * m).toFixed(2)}%/s`
+    requires: [{ id: 'rt_def_cut', lv: 20 }],
+    baseExpCost: 260,
+    linearCost: 140,
+    quadCost: 36,
+    perLvLabel: '毎秒固定回復',
+    formatTotal: (lv, m) => `毎秒固定HP回復 +${(lv * 3.0 * m).toFixed(1)} HP/s（全キャラ平等）`,
+    formatDelta: (_lv, m) => `+${(3.0 * m).toFixed(1)} HP/s`
   },
   // Right straight branch: シールド効率 → 撃破障壁
   {
@@ -229,10 +230,10 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     tier: 2,
     rarity: 'uncommon',
     name: 'シールド効率',
-    requires: [{ id: 'rt_def_hp', lv: 10 }],
-    baseExpCost: 55,
-    linearCost: 18,
-    quadCost: 1.6,
+    requires: [{ id: 'rt_def_hp', lv: 15 }],
+    baseExpCost: 75,
+    linearCost: 24,
+    quadCost: 2.2,
     perLvLabel: 'シールド効率',
     formatTotal: (lv, m) => `シールド獲得効率 +${(lv * 4.0 * m).toFixed(1)}%`,
     formatDelta: (_lv, m) => `+${(4.0 * m).toFixed(1)}%`
@@ -242,33 +243,37 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     line: 'def',
     tier: 3,
     rarity: 'rare',
+    elementTag: '🛡撃破障壁',
     name: '【RARE】撃破障壁',
-    requires: [{ id: 'rt_def_shd', lv: 15 }],
-    baseExpCost: 160,
-    linearCost: 85,
-    quadCost: 22,
+    requires: [{ id: 'rt_def_shd', lv: 20 }],
+    baseExpCost: 260,
+    linearCost: 140,
+    quadCost: 36,
     perLvLabel: '撃破障壁',
-    formatTotal: (lv, m) => `敵撃破時シールド +${Math.round(lv * 4 * m)}`,
+    formatTotal: (lv, m) => `敵撃破時シールド +${Math.round(lv * 4 * m)}（複合後も継承）`,
     formatDelta: (_lv, m) => `+${Math.round(4 * m)} 障壁`
   },
-  // Convergence: LEGENDARY (不滅の聖域)
+  // Convergence: LEGENDARY (不滅の聖域 - 余剰再生の障壁変換 & 定期聖域パルス ※自動蘇生はランダム限定)
   {
     id: 'rt_def_sanctuary',
     line: 'def',
     tier: 5,
     rarity: 'legendary',
-    elementTag: '🛡LEGENDARY',
+    elementTag: '🛡×💚LEGENDARY',
     name: '【LEGENDARY】不滅の聖域',
     requires: [
-      { id: 'rt_def_regen', lv: 10 },
-      { id: 'rt_def_barrier', lv: 10 }
+      { id: 'rt_def_regen', lv: 15 },
+      { id: 'rt_def_barrier', lv: 15 }
     ],
-    baseExpCost: 1800,
-    linearCost: 1100,
-    quadCost: 360,
-    perLvLabel: '自動蘇生',
-    formatTotal: (lv) => `致死ダメージ無効＆全快蘇生 ×${lv}回`,
-    formatDelta: () => `蘇生回数 +1`
+    baseExpCost: 4000,
+    linearCost: 2400,
+    quadCost: 750,
+    perLvLabel: '聖域展開',
+    formatTotal: (lv) =>
+      lv > 0
+        ? `余剰リジェネを障壁変換＋3.5秒毎に聖域パルス展開 (Lv.${lv} / 回復＆障壁+${lv * 30}%)`
+        : `未合流（余剰リジェネの障壁化＋聖域パルス解放。蘇生はレア枠限定）`,
+    formatDelta: () => `聖域効果 +30%`
   },
 
   // =========================================================
@@ -281,24 +286,24 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     rarity: 'common',
     name: '攻撃速度',
     requires: [],
-    baseExpCost: 25,
-    linearCost: 9,
-    quadCost: 0.8,
+    baseExpCost: 30,
+    linearCost: 11,
+    quadCost: 1.0,
     perLvLabel: '攻撃速度',
     formatTotal: (lv, m) => `攻撃・チャージ速度 +${(lv * 2.0 * m).toFixed(1)}%`,
     formatDelta: (_lv, m) => `+${(2.0 * m).toFixed(1)}%`
   },
-  // Left straight branch: スキル威力 → 氷RARE → 氷EPIC
+  // Left straight branch: スキル威力 → 氷RARE → 氷EPIC (固有特性: 凍結 & 破砕ダメージ)
   {
     id: 'rt_tac_skl',
     line: 'tac',
     tier: 2,
     rarity: 'common',
     name: 'スキル威力',
-    requires: [{ id: 'rt_tac_spd', lv: 10 }],
-    baseExpCost: 55,
-    linearCost: 18,
-    quadCost: 1.6,
+    requires: [{ id: 'rt_tac_spd', lv: 15 }],
+    baseExpCost: 75,
+    linearCost: 24,
+    quadCost: 2.2,
     perLvLabel: 'スキル威力',
     formatTotal: (lv, m) => `全スキル威力 +${(lv * 3.5 * m).toFixed(1)}%`,
     formatDelta: (_lv, m) => `+${(3.5 * m).toFixed(1)}%`
@@ -308,42 +313,42 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     line: 'tac',
     tier: 3,
     rarity: 'rare',
-    elementTag: '❄氷',
+    elementTag: '❄氷 // 凍結破砕',
     name: '【氷・RARE】氷結弾',
-    requires: [{ id: 'rt_tac_skl', lv: 15 }],
-    baseExpCost: 200,
-    linearCost: 110,
-    quadCost: 28,
-    perLvLabel: '氷結弾',
-    formatTotal: (lv) => `氷属性：命中時減速＆氷追撃 +${lv * 14}%`,
-    formatDelta: () => `氷追撃 +14%`
+    requires: [{ id: 'rt_tac_skl', lv: 20 }],
+    baseExpCost: 320,
+    linearCost: 170,
+    quadCost: 45,
+    perLvLabel: '氷結破砕',
+    formatTotal: (lv) => `氷結：命中減速＆凍結破砕ダメ +${lv * 14}%（複合後も継承）`,
+    formatDelta: () => `氷破砕 +14%`
   },
   {
     id: 'rt_tac_zero',
     line: 'tac',
     tier: 4,
     rarity: 'epic',
-    elementTag: '❄氷',
+    elementTag: '❄氷 // 破砕極',
     name: '【氷・EPIC】絶対零度',
-    requires: [{ id: 'rt_tac_frost', lv: 10 }],
-    baseExpCost: 750,
-    linearCost: 480,
-    quadCost: 140,
-    perLvLabel: '絶対零度',
-    formatTotal: (lv) => `氷属性：絶対零度 Lv.${lv}`,
-    formatDelta: () => `絶対零度 +1`
+    requires: [{ id: 'rt_tac_frost', lv: 15 }],
+    baseExpCost: 1400,
+    linearCost: 850,
+    quadCost: 260,
+    perLvLabel: '零度破砕',
+    formatTotal: (lv) => `絶対零度 Lv.${lv}（複合後の凍結破砕ダメ +${lv * 26}%）`,
+    formatDelta: () => `破砕ダメ +26%`
   },
-  // Right straight branch: EXP効率 → 風RARE → 風EPIC
+  // Right straight branch: EXP効率 → 風RARE → 風EPIC (固有特性: 吸引 & 連続スリップ斬撃)
   {
     id: 'rt_tac_eco',
     line: 'tac',
     tier: 2,
     rarity: 'uncommon',
     name: 'EXP獲得効率',
-    requires: [{ id: 'rt_tac_spd', lv: 10 }],
-    baseExpCost: 55,
-    linearCost: 18,
-    quadCost: 1.6,
+    requires: [{ id: 'rt_tac_spd', lv: 15 }],
+    baseExpCost: 75,
+    linearCost: 24,
+    quadCost: 2.2,
     perLvLabel: 'EXP効率',
     formatTotal: (lv, m) => `EXP獲得量 +${(lv * 3.5 * m).toFixed(1)}%`,
     formatDelta: (_lv, m) => `+${(3.5 * m).toFixed(1)}%`
@@ -353,30 +358,30 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     line: 'tac',
     tier: 3,
     rarity: 'rare',
-    elementTag: '🌪風',
+    elementTag: '🌪風 // 連撃吸引',
     name: '【風・RARE】追尾風刃',
-    requires: [{ id: 'rt_tac_eco', lv: 15 }],
-    baseExpCost: 220,
-    linearCost: 130,
-    quadCost: 35,
-    perLvLabel: '追尾風刃',
-    formatTotal: (lv) => `風属性：追尾風刃 Lv.${lv}`,
-    formatDelta: () => `追尾風刃 +1`
+    requires: [{ id: 'rt_tac_eco', lv: 20 }],
+    baseExpCost: 350,
+    linearCost: 190,
+    quadCost: 52,
+    perLvLabel: '風刃連撃',
+    formatTotal: (lv) => `風刃：追尾Lv.${lv} / 吸引スリップ威力 +${lv * 12}%（複合後も継承）`,
+    formatDelta: () => `風刃+1・連撃+12%`
   },
   {
     id: 'rt_tac_tempest',
     line: 'tac',
     tier: 4,
     rarity: 'epic',
-    elementTag: '🌪風',
+    elementTag: '🌪風 // 暴風極',
     name: '【風・EPIC】テンペスト',
-    requires: [{ id: 'rt_tac_gale', lv: 10 }],
-    baseExpCost: 750,
-    linearCost: 480,
-    quadCost: 140,
-    perLvLabel: 'テンペスト',
-    formatTotal: (lv) => `風属性：暴風域テンペスト Lv.${lv}`,
-    formatDelta: () => `暴風威力 +1`
+    requires: [{ id: 'rt_tac_gale', lv: 15 }],
+    baseExpCost: 1400,
+    linearCost: 850,
+    quadCost: 260,
+    perLvLabel: '暴風吸引',
+    formatTotal: (lv) => `テンペスト Lv.${lv}（複合後の吸引スリップダメ +${lv * 26}%）`,
+    formatDelta: () => `吸引スリップ +26%`
   },
   // Convergence: LEGENDARY (氷 × 風 → 虚空)
   {
@@ -387,18 +392,18 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     elementTag: '❄×🌪LEGENDARY',
     name: '【LEGENDARY・虚空】アビス崩壊',
     requires: [
-      { id: 'rt_tac_zero', lv: 5 },
-      { id: 'rt_tac_tempest', lv: 5 }
+      { id: 'rt_tac_zero', lv: 10 },
+      { id: 'rt_tac_tempest', lv: 10 }
     ],
-    baseExpCost: 2200,
-    linearCost: 1400,
-    quadCost: 450,
+    baseExpCost: 5000,
+    linearCost: 3000,
+    quadCost: 950,
     perLvLabel: '虚空崩壊',
     formatTotal: (lv) =>
       lv > 0
-        ? `氷×風統合エフェクト発動 (Lv.${lv} / 威力+${lv * 45}%・両属性特攻維持)`
-        : `未合流（絶対零度とテンペストを1発の虚空ブラックホールへ統合）`,
-    formatDelta: () => `統合威力 +45%`
+        ? `氷×風統合 (Lv.${lv} / 崩壊爆発+${lv * 45}%・破砕は氷Lv依存・吸引連撃は風Lv依存)`
+        : `未合流（絶対零度＋テンペストを統合。氷の破砕と風の吸引連撃を両方継承）`,
+    formatDelta: () => `崩壊爆発 +45%`
   }
 ];
 
