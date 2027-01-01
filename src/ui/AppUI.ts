@@ -2165,7 +2165,7 @@ export class AppUI {
   }
 
   // Unified neon rarity palette matching Equipment (Brown -> Silver -> Gold -> Purple -> Red-Orange)
-  private getRarityStyle(rarity: ProtocolRarity | 'fusion'): { border: string; tagColor: string; glow: string } {
+  private getRarityStyle(rarity: ProtocolRarity | 'legendary'): { border: string; tagColor: string; glow: string } {
     switch (rarity) {
       case 'common':
         return { border: '#a97142', tagColor: '#a97142', glow: 'rgba(169,113,66,0.3)' };
@@ -2175,8 +2175,8 @@ export class AppUI {
         return { border: '#ffe047', tagColor: '#ffe047', glow: 'rgba(255,224,71,0.46)' };
       case 'epic':
         return { border: '#d46bff', tagColor: '#e8a6ff', glow: 'rgba(212,107,255,0.75)' };
-      case 'fusion':
-        return { border: '#ff5ea8', tagColor: '#ff94c8', glow: 'rgba(255,94,168,0.85)' };
+      case 'legendary':
+        return { border: '#ff4d1a', tagColor: '#ff7b47', glow: 'rgba(255,77,26,0.88)' };
       case 'exclusive':
         return { border: '#00f0ff', tagColor: '#7ef9ff', glow: 'rgba(0,240,255,0.48)' };
       case 'boss':
@@ -2400,15 +2400,15 @@ export class AppUI {
       rt_atk_zeus: '#00f0ff',
       rt_atk_flame: '#ff6b1a',
       rt_atk_nova: '#ff6b1a',
-      rt_atk_fusion: '#ff5ea8',
+      rt_atk_fusion: '#ff4d1a',
       rt_def_regen: '#39ff14',
       rt_def_barrier: '#7ef9ff',
-      rt_def_sanctuary: '#ffe047',
+      rt_def_sanctuary: '#ff4d1a',
       rt_tac_frost: '#5ce1ff',
       rt_tac_zero: '#5ce1ff',
       rt_tac_gale: '#4dffb8',
       rt_tac_tempest: '#4dffb8',
-      rt_tac_fusion: '#c77dff'
+      rt_tac_fusion: '#ff4d1a'
     };
 
     const svgPaths: string[] = [];
@@ -2442,7 +2442,7 @@ export class AppUI {
         } else {
           const midY = (parentPos.y + childPos.y) / 2;
           svgPaths.push(
-            `<path d="M ${parentPos.x} ${parentPos.y} C ${parentPos.x} ${midY}, ${childPos.x} ${midY}, ${childPos.x} ${childPos.y}" fill="none" stroke="${strokeCol}" stroke-width="${node.rarity === 'fusion' ? '3.0' : '2.2'}" opacity="${met ? 0.95 : 0.3}" />`
+            `<path d="M ${parentPos.x} ${parentPos.y} C ${parentPos.x} ${midY}, ${childPos.x} ${midY}, ${childPos.x} ${childPos.y}" fill="none" stroke="${strokeCol}" stroke-width="${node.rarity === 'legendary' ? '3.0' : '2.2'}" opacity="${met ? 0.95 : 0.3}" />`
           );
         }
       }
@@ -2467,7 +2467,7 @@ export class AppUI {
           : curLv > 0
             ? 'is-leveled'
             : 'is-avail';
-      const fusionCls = node.rarity === 'fusion' ? 'is-fusion-node' : '';
+      const fusionCls = node.rarity === 'legendary' ? 'is-fusion-node' : '';
 
       return `
         <button

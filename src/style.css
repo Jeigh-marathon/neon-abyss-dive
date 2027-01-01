@@ -2317,7 +2317,7 @@ body,
   width: 64px;
   height: 64px;
   border-width: 3px;
-  background: radial-gradient(circle, rgba(255, 94, 168, 0.24), rgba(6, 12, 26, 0.96) 72%);
+  background: radial-gradient(circle, rgba(255, 77, 26, 0.28), rgba(6, 12, 26, 0.96) 72%);
 }
 
 .runtree-root-node.is-buyable {

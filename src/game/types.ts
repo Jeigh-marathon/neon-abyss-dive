@@ -47,7 +47,7 @@ export interface RunTreeNodeDef {
   id: RunTreeNodeId;
   line: RunTreeLine;
   tier: 1 | 2 | 3 | 4 | 5;
-  rarity: 'common' | 'uncommon' | 'rare' | 'epic' | 'fusion';
+  rarity: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
   elementTag?: string;
   name: string;
   requires: RunTreeReq[];
