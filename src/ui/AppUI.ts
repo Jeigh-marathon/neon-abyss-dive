@@ -123,6 +123,8 @@ export class AppUI {
   private treeScrollLeft: number | null = null;
   private treeScrollTop: number | null = null;
   private needsCenterTree = true;
+  private runTreeScrollLeft: number | null = null;
+  private runTreeScrollTop: number | null = null;
   private globalScrollTop = 0;
   private equipScrollTop = 0;
   private selectedGearSlot: GearSlot | null = null;
@@ -2324,6 +2326,13 @@ export class AppUI {
   }
 
   private renderRunTree(hud: HudSnapshot): void {
+    // Capture current scroll before DOM rebuild so node selection/upgrade NEVER jumps back!
+    const prevScroll = this.root.querySelector('.runtree-canvas-scroll') as HTMLElement | null;
+    if (prevScroll) {
+      this.runTreeScrollLeft = prevScroll.scrollLeft;
+      this.runTreeScrollTop = prevScroll.scrollTop;
+    }
+
     const charDef = getCharacterDef(hud.characterId);
     const remainToRandom = Math.max(0, hud.nextRandomSkillAtLv - hud.runTreeTotalLv);
 
@@ -2582,6 +2591,27 @@ export class AppUI {
         </div>
       </div>
     `;
+
+    // Restore scroll position (or center horizontally on first open) without visual jump!
+    const scrollEl = this.root.querySelector('.runtree-canvas-scroll') as HTMLElement | null;
+    if (scrollEl) {
+      if (this.runTreeScrollLeft === null) {
+        scrollEl.scrollLeft = Math.max(
+          0,
+          Math.round((scrollEl.scrollWidth - scrollEl.clientWidth) / 2)
+        );
+        scrollEl.scrollTop = 0;
+        this.runTreeScrollLeft = scrollEl.scrollLeft;
+        this.runTreeScrollTop = scrollEl.scrollTop;
+      } else {
+        scrollEl.scrollLeft = this.runTreeScrollLeft;
+        scrollEl.scrollTop = this.runTreeScrollTop ?? 0;
+      }
+      scrollEl.addEventListener('scroll', () => {
+        this.runTreeScrollLeft = scrollEl.scrollLeft;
+        this.runTreeScrollTop = scrollEl.scrollTop;
+      });
+    }
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-sel-runtree]').forEach((btn) => {
       btn.addEventListener('click', () => {
