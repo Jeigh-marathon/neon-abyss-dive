@@ -249,7 +249,7 @@ export interface GearPreset {
 }
 
 export type VfxIntensity = 'full' | 'half' | 'low';
-export type ChestKind = 'standard' | 'elite';
+export type ChestRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
 
 export interface UnlockedFeatures {
   gearSystem: boolean; // Unlocked by obtaining the unique "GEAR ANALYZER" key item (e.g. first 1,000m mid-boss defeat)!
@@ -265,7 +265,7 @@ export interface SaveData {
   soundEnabled: boolean;
   vfxIntensity: VfxIntensity;
   unlockedFeatures: UnlockedFeatures;
-  chests: Record<ChestKind, number>;
+  chests: Record<ChestRarity, number>;
   lastAdChestDate: string | null; // 'YYYY-MM-DD' for 1/day free ad gacha!
   selectedChar: CharacterId;
   unlockedChars: CharacterId[];

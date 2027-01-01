@@ -1,10 +1,11 @@
 import {
   type AggregatedGearBonuses,
-  CHEST_COSTS,
+  CHEST_META,
   GEAR_RARITY_STYLES,
   aggregateEquippedGear,
   generateGearItem,
-  rollChestGearDrop,
+  rollDroppedChestRarity,
+  rollGearFromChest,
   rollMilestoneGearDrop
 } from './accessories';
 import { audio } from './audio';
@@ -49,7 +50,7 @@ import {
 import type {
   CharacterId,
   CharacterTreeState,
-  ChestKind,
+  ChestRarity,
   CreditLineKey,
   CreditNodeId,
   Enemy,
@@ -445,15 +446,15 @@ export class GameEngine {
     return this.save.lastAdChestDate !== this.getTodayDateKey();
   }
 
-  public openChest(kind: ChestKind, count = 1): GearItem[] {
-    const avail = this.save.chests[kind] ?? 0;
+  public openChest(rarity: ChestRarity, count = 1): GearItem[] {
+    const avail = this.save.chests[rarity] ?? 0;
     const toOpen = Math.min(avail, Math.max(1, count));
     if (toOpen <= 0) return [];
 
-    this.save.chests[kind] = avail - toOpen;
+    this.save.chests[rarity] = avail - toOpen;
     const results: GearItem[] = [];
     for (let i = 0; i < toOpen; i++) {
-      const item = rollChestGearDrop(kind, this.save.activeEventMode);
+      const item = rollGearFromChest(rarity, this.save.activeEventMode);
       this.save.gearInventory.unshift(item);
       results.push(item);
     }
@@ -464,9 +465,9 @@ export class GameEngine {
     return results;
   }
 
-  public buyAndOpenChest(kind: ChestKind, currency: 'cores' | 'platinum'): GearItem | null {
-    const costDef = CHEST_COSTS[kind];
-    const cost = currency === 'platinum' ? costDef.platinum : costDef.cores;
+  public buyAndOpenChest(rarity: ChestRarity, currency: 'cores' | 'platinum'): GearItem | null {
+    const meta = CHEST_META[rarity];
+    const cost = currency === 'platinum' ? meta.platinum : meta.cores;
     if (currency === 'platinum') {
       if (this.save.platinum < cost) return null;
       this.save.platinum -= cost;
@@ -474,7 +475,7 @@ export class GameEngine {
       if (this.save.cores < cost) return null;
       this.save.cores -= cost;
     }
-    const item = rollChestGearDrop(kind, this.save.activeEventMode);
+    const item = rollGearFromChest(rarity, this.save.activeEventMode);
     this.save.gearInventory.unshift(item);
     this.lastGachaItems = [item];
     persistSaveData(this.save);
@@ -486,9 +487,9 @@ export class GameEngine {
   public claimDailyAdChest(): GearItem | null {
     if (!this.canClaimDailyAdChest()) return null;
     this.save.lastAdChestDate = this.getTodayDateKey();
-    // 20% lucky upgrade to Elite chest on daily free ad gacha!
-    const kind: ChestKind = Math.random() < 0.2 ? 'elite' : 'standard';
-    const item = rollChestGearDrop(kind, this.save.activeEventMode);
+    // Two-stage roll: Stage 1 rolls chest rarity, Stage 2 rolls gear inside!
+    const chestRarity = rollDroppedChestRarity('daily_ad', this.save.activeEventMode);
+    const item = rollGearFromChest(chestRarity, this.save.activeEventMode);
     this.save.gearInventory.unshift(item);
     this.lastGachaItems = [item];
     persistSaveData(this.save);
@@ -628,19 +629,19 @@ export class GameEngine {
     return item;
   }
 
-  private awardChestDrop(kind: ChestKind, count: number, reasonLabel: string): void {
-    this.save.chests[kind] = (this.save.chests[kind] ?? 0) + count;
+  private awardChestDrop(rarity: ChestRarity, count: number, reasonLabel: string): void {
+    this.save.chests[rarity] = (this.save.chests[rarity] ?? 0) + count;
     this.runGearDrops += count;
     persistSaveData(this.save);
-    const label = CHEST_COSTS[kind].label;
+    const meta = CHEST_META[rarity];
     audio.levelUp();
-    this.showBanner(`${reasonLabel} // ${label} ×${count} 獲得!`);
+    this.showBanner(`${reasonLabel} // ${meta.label} ×${count} 獲得!`);
     this.addFloatingText(
       this.playerX,
       this.playerY - 56,
-      `📦 ${label} +${count}!`,
-      kind === 'elite' ? '#7ef9ff' : '#ffe047',
-      1.3
+      `📦 ${meta.label} +${count}!`,
+      meta.color,
+      rarity === 'legendary' || rarity === 'epic' ? 1.4 : 1.25
     );
     this.emitHud();
   }
@@ -650,8 +651,11 @@ export class GameEngine {
     this.save.cores += 5000;
     this.save.platinum += 2000;
     this.save.unlockedFeatures.gearSystem = true;
-    this.save.chests.standard += 5;
-    this.save.chests.elite += 2;
+    this.save.chests.common += 3;
+    this.save.chests.uncommon += 2;
+    this.save.chests.rare += 2;
+    this.save.chests.epic += 1;
+    this.save.chests.legendary += 1;
     persistSaveData(this.save);
     audio.upgradeBuy();
     this.emitHud();
@@ -2650,11 +2654,12 @@ export class GameEngine {
           }
         }
 
-        // Every 2,000m chest drop (once Gear System key item is obtained!)
+        // Every 2,000m chest drop (Stage 1 rolls chest rarity!)
         while (this.depth >= this.nextGearDepth) {
           this.nextGearDepth += 2000;
           if (this.save.unlockedFeatures.gearSystem) {
-            this.awardChestDrop('standard', 1, `${this.nextGearDepth - 2000}m REACHED`);
+            const chestRarity = rollDroppedChestRarity('milestone', this.save.activeEventMode);
+            this.awardChestDrop(chestRarity, 1, `${this.nextGearDepth - 2000}m REACHED`);
           }
         }
 
@@ -4576,9 +4581,10 @@ export class GameEngine {
         this.grantHealingOrShield(Math.max(2, Math.round(this.maxHp * 0.03)), false, true);
       }
 
-      // Normal enemy kill lucky chest drop (0.5% chance once Gear System is unlocked!)
+      // Normal enemy kill lucky chest drop (0.5% chance -> Stage 1 rolls chest rarity!)
       if (this.save.unlockedFeatures.gearSystem && Math.random() < 0.005) {
-        this.awardChestDrop('standard', 1, 'LUCKY CHEST');
+        const chestRarity = rollDroppedChestRarity('normal_kill', this.save.activeEventMode);
+        this.awardChestDrop(chestRarity, 1, 'LUCKY CHEST');
       }
 
       const wisp = this.getStack('wisp_blast');
@@ -4676,8 +4682,10 @@ export class GameEngine {
             this.save.unlockedFeatures.gearSystem = true;
             persistSaveData(this.save);
           }
-          this.awardChestDrop('elite', 1, 'MAJOR BOSS CHEST');
-          this.awardChestDrop('standard', 2, 'MAJOR BOSS BONUS');
+          const majorChest1 = rollDroppedChestRarity('major_boss', this.save.activeEventMode);
+          const majorChest2 = rollDroppedChestRarity('mid_boss', this.save.activeEventMode);
+          this.awardChestDrop(majorChest1, 1, 'MAJOR BOSS CHEST');
+          this.awardChestDrop(majorChest2, 2, 'MAJOR BOSS BONUS');
 
           this.addFloatingText(
             enemy.x,
@@ -4714,18 +4722,20 @@ export class GameEngine {
           // First 1,000m Mid-Boss kill drops the unique key item that unlocks the Gear & Chest system!
           if (!this.save.unlockedFeatures.gearSystem) {
             this.save.unlockedFeatures.gearSystem = true;
-            this.save.chests.standard += 2;
+            this.save.chests.common += 2;
+            this.save.chests.uncommon += 1;
             persistSaveData(this.save);
             this.showBanner('★ 固有アイテム獲得: 量子装備解析キー // 装備＆宝箱ドロップ解放！');
             this.addFloatingText(
               this.playerX,
               this.playerY - 62,
-              '★ 装備システム解放! 宝箱+2',
+              '★ 装備システム解放! 宝箱+3',
               '#ffe047',
               1.35
             );
           } else {
-            this.awardChestDrop('standard', 1, 'MID-BOSS CHEST');
+            const midChest = rollDroppedChestRarity('mid_boss', this.save.activeEventMode);
+            this.awardChestDrop(midChest, 1, 'MID-BOSS CHEST');
           }
 
           this.addFloatingText(

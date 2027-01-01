@@ -1,7 +1,7 @@
 import type {
   AccessoryTraitId,
   AccessoryTraitInstance,
-  ChestKind,
+  ChestRarity,
   CursedEffectId,
   CursedRollValues,
   EventDropMode,
@@ -11,9 +11,65 @@ import type {
   GearStatKey
 } from './types';
 
-export const CHEST_COSTS: Record<ChestKind, { cores: number; platinum: number; label: string }> = {
-  standard: { cores: 80, platinum: 10, label: 'ネオン宝箱' },
-  elite: { cores: 320, platinum: 40, label: '上級プラチナ宝箱' }
+export const CHEST_RARITIES: ChestRarity[] = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
+
+export const CHEST_META: Record<
+  ChestRarity,
+  {
+    label: string;
+    shortLabel: string;
+    color: string;
+    glow: string;
+    cores: number;
+    platinum: number;
+    oddsSummary: string;
+  }
+> = {
+  common: {
+    label: 'ブロンズ宝箱',
+    shortLabel: '銅箱',
+    color: '#a97142',
+    glow: 'rgba(169, 113, 66, 0.4)',
+    cores: 40,
+    platinum: 5,
+    oddsSummary: 'C75% / U22% / R3%'
+  },
+  uncommon: {
+    label: 'シルバー宝箱',
+    shortLabel: '銀箱',
+    color: '#c8d6e5',
+    glow: 'rgba(200, 214, 229, 0.45)',
+    cores: 120,
+    platinum: 15,
+    oddsSummary: 'C20% / U62% / R18%'
+  },
+  rare: {
+    label: 'ゴールド宝箱',
+    shortLabel: '金箱',
+    color: '#ffe047',
+    glow: 'rgba(255, 224, 71, 0.52)',
+    cores: 360,
+    platinum: 45,
+    oddsSummary: 'U18% / R68% / E14%'
+  },
+  epic: {
+    label: 'エピック宝箱',
+    shortLabel: '紫箱',
+    color: '#d46bff',
+    glow: 'rgba(212, 107, 255, 0.6)',
+    cores: 1100,
+    platinum: 130,
+    oddsSummary: 'R28% / E58% / L14%'
+  },
+  legendary: {
+    label: 'レジェンダリ宝箱',
+    shortLabel: '紅蓮箱',
+    color: '#ff4d1a',
+    glow: 'rgba(255, 77, 26, 0.72)',
+    cores: 3200,
+    platinum: 380,
+    oddsSummary: 'E25% / L75% (呪40%)'
+  }
 };
 
 export const NORMAL_GEAR_SLOTS: GearSlot[] = ['head', 'body', 'arms', 'legs', 'accessory'];
@@ -423,51 +479,88 @@ export function generateGearItem(forcedRarity?: GearRarity, forcedSlot?: GearSlo
   };
 }
 
-// Chest gacha roll!
-// Standard chest: Common/Uncommon/Rare (event adds Epic/Legendary/Cursed).
-// Elite chest: Rare+ guaranteed (event greatly boosts Epic/Legendary/Cursed!).
-export function rollChestGearDrop(kind: ChestKind, eventMode: EventDropMode): GearItem {
+export type ChestDropSource = 'normal_kill' | 'milestone' | 'mid_boss' | 'major_boss' | 'daily_ad';
+
+// STAGE 1 PROBABILITY: Roll WHICH rarity of Chest drops based on source & active event!
+export function rollDroppedChestRarity(
+  source: ChestDropSource,
+  eventMode: EventDropMode
+): ChestRarity {
   const r = Math.random();
-  if (kind === 'elite') {
-    if (eventMode === 'cursed_event') {
-      if (r < 0.34) return generateGearItem('cursed');
-      if (r < 0.62) return generateGearItem('legendary');
-      if (r < 0.88) return generateGearItem('epic');
-      return generateGearItem('rare');
-    }
-    if (eventMode === 'special_event') {
-      if (r < 0.24) return generateGearItem('legendary');
-      if (r < 0.66) return generateGearItem('epic');
-      return generateGearItem('rare');
-    }
-    // Normal Elite chest: Rare guaranteed (with a small bonus shot at Epic!)
-    if (r < 0.22) return generateGearItem('epic');
+  const isEvt = eventMode !== 'none';
+
+  if (source === 'major_boss') {
+    if (r < (isEvt ? 0.16 : 0.07)) return 'legendary';
+    if (r < (isEvt ? 0.52 : 0.35)) return 'epic';
+    return 'rare';
+  }
+
+  if (source === 'daily_ad') {
+    if (r < 0.02) return 'legendary';
+    if (r < 0.12) return 'epic';
+    if (r < 0.5) return 'rare';
+    return 'uncommon';
+  }
+
+  if (source === 'mid_boss' || source === 'milestone') {
+    if (isEvt && r < 0.015) return 'legendary';
+    if (r < (isEvt ? 0.07 : 0.02)) return 'epic';
+    if (r < 0.18) return 'rare';
+    if (r < 0.54) return 'uncommon';
+    return 'common';
+  }
+
+  // normal_kill
+  if (isEvt && r < 0.005) return 'legendary';
+  if (isEvt && r < 0.025) return 'epic';
+  if (r < 0.06) return 'rare';
+  if (r < 0.28) return 'uncommon';
+  return 'common';
+}
+
+// STAGE 2 PROBABILITY: Roll WHICH rarity of Gear comes OUT of a specific Chest rarity!
+export function rollGearFromChest(chestRarity: ChestRarity, eventMode: EventDropMode): GearItem {
+  const r = Math.random();
+  const isCursed = eventMode === 'cursed_event';
+  const isSpecial = eventMode === 'special_event';
+
+  if (chestRarity === 'legendary') {
+    if (isCursed && r < 0.4) return generateGearItem('cursed');
+    if (r < 0.75) return generateGearItem('legendary');
+    return generateGearItem('epic');
+  }
+
+  if (chestRarity === 'epic') {
+    if (isCursed && r < 0.22) return generateGearItem('cursed');
+    if (r < 0.14) return generateGearItem('legendary');
+    if (r < 0.72) return generateGearItem('epic');
     return generateGearItem('rare');
   }
 
-  // Standard chest
-  if (eventMode === 'cursed_event') {
-    if (r < 0.14) return generateGearItem('cursed');
-    if (r < 0.26) return generateGearItem('legendary');
-    if (r < 0.46) return generateGearItem('epic');
-    if (r < 0.72) return generateGearItem('rare');
+  if (chestRarity === 'rare') {
+    if (isCursed && r < 0.08) return generateGearItem('cursed');
+    if (isSpecial && r < 0.04) return generateGearItem('legendary');
+    if (r < (isSpecial || isCursed ? 0.22 : 0.14)) return generateGearItem('epic');
+    if (r < 0.82) return generateGearItem('rare');
     return generateGearItem('uncommon');
   }
-  if (eventMode === 'special_event') {
-    if (r < 0.08) return generateGearItem('legendary');
-    if (r < 0.26) return generateGearItem('epic');
-    if (r < 0.56) return generateGearItem('rare');
-    if (r < 0.82) return generateGearItem('uncommon');
+
+  if (chestRarity === 'uncommon') {
+    if ((isSpecial || isCursed) && r < 0.04) return generateGearItem('epic');
+    if (r < 0.18) return generateGearItem('rare');
+    if (r < 0.8) return generateGearItem('uncommon');
     return generateGearItem('common');
   }
-  if (r < 0.12) return generateGearItem('rare');
-  if (r < 0.44) return generateGearItem('uncommon');
+
+  // common (Bronze chest)
+  if (r < 0.03) return generateGearItem('rare');
+  if (r < 0.25) return generateGearItem('uncommon');
   return generateGearItem('common');
 }
 
-// Milestone drop roll (kept for compatibility; routes through standard chest logic)
+// Milestone drop roll (kept for compatibility; routes through Gold chest logic)
 export function rollMilestoneGearDrop(eventMode: EventDropMode): GearItem {
-  return rollChestGearDrop('standard', eventMode);
+  return rollGearFromChest('rare', eventMode);
 }
 
 // Enemy kill normal drop roll:

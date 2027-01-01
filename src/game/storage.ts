@@ -210,8 +210,11 @@ export function createDefaultSave(): SaveData {
       gearSystem: false
     },
     chests: {
-      standard: 0,
-      elite: 0
+      common: 0,
+      uncommon: 0,
+      rare: 0,
+      epic: 0,
+      legendary: 0
     },
     lastAdChestDate: null,
     selectedChar: 'striker',
@@ -306,16 +309,20 @@ export function loadSaveData(): SaveData {
       typeof parsed.unlockedFeatures?.gearSystem === 'boolean'
         ? parsed.unlockedFeatures.gearSystem
         : bestDepthVal >= 1000 || gearInventory.length > 0;
-    const rawChests = parsed.chests;
+    const rawChests = parsed.chests as
+      | (Partial<Record<'common' | 'uncommon' | 'rare' | 'epic' | 'legendary', number>> & {
+          standard?: number;
+          elite?: number;
+        })
+      | undefined;
+    const safeInt = (v: unknown): number =>
+      typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
     const chests = {
-      standard:
-        typeof rawChests?.standard === 'number' && Number.isFinite(rawChests.standard)
-          ? Math.max(0, Math.floor(rawChests.standard))
-          : 0,
-      elite:
-        typeof rawChests?.elite === 'number' && Number.isFinite(rawChests.elite)
-          ? Math.max(0, Math.floor(rawChests.elite))
-          : 0
+      common: safeInt(rawChests?.common) + safeInt(rawChests?.standard),
+      uncommon: safeInt(rawChests?.uncommon),
+      rare: safeInt(rawChests?.rare) + safeInt(rawChests?.elite),
+      epic: safeInt(rawChests?.epic),
+      legendary: safeInt(rawChests?.legendary)
     };
     const lastAdChestDate =
       typeof parsed.lastAdChestDate === 'string' ? parsed.lastAdChestDate : null;
