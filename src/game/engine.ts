@@ -53,6 +53,7 @@ import type {
   ChestRarity,
   CreditLineKey,
   CreditNodeId,
+  CutsceneData,
   Enemy,
   EnemyAttackType,
   EnemyKind,
@@ -165,7 +166,7 @@ export class GameEngine {
   private depth = 0;
   private nextWaveDepth = 22;
   private nextBossDepth = 1000;
-  private nextGearDepth = 2000;
+  private nextGearDepth = 3000;
   private bossCount = 0;
   private holdMode = false;
   private threatLevel = 0;
@@ -245,6 +246,8 @@ export class GameEngine {
   private protocolStacks: Partial<Record<ProtocolId, number>> = {};
   private pendingChoices: ProtocolDef[] = [];
   private pendingRouteAfterProtocol = false;
+  private activeCutscene: CutsceneData | null = null;
+  private postCutsceneMode: GameMode = 'playing';
 
   // Parallax background
   private scrollFar = 0;
@@ -416,6 +419,15 @@ export class GameEngine {
 
   public openGlobalUpgrades(): void {
     this.mode = 'global_upgrades';
+    this.emitHud();
+  }
+
+  public dismissCutscene(): void {
+    if (this.mode !== 'cutscene') return;
+    this.activeCutscene = null;
+    this.mode = this.postCutsceneMode;
+    this.postCutsceneMode = 'playing';
+    audio.upgradeBuy();
     this.emitHud();
   }
 
@@ -934,7 +946,7 @@ export class GameEngine {
     this.depth = 0;
     this.nextWaveDepth = 22;
     this.nextBossDepth = 1000;
-    this.nextGearDepth = 2000;
+    this.nextGearDepth = 3000;
     this.bossCount = 0;
     this.holdMode = false;
     this.threatLevel = 0;
@@ -953,6 +965,8 @@ export class GameEngine {
     this.protocolStacks = {};
     this.pendingChoices = [];
     this.pendingRouteAfterProtocol = false;
+    this.activeCutscene = null;
+    this.postCutsceneMode = 'playing';
 
     this.maxHp = this.calcMaxHp();
     this.hp = this.maxHp;
@@ -2674,10 +2688,10 @@ export class GameEngine {
           }
         }
 
-        // Every 2,000m chest drop (Stage 1 rolls chest rarity!)
+        // Starting from 3,000m (after 2,000m Cipher Breaker unlock), probabilistic encrypted chest drops every 2,000m!
         while (this.depth >= this.nextGearDepth) {
           this.nextGearDepth += 2000;
-          if (this.save.unlockedFeatures.gearSystem) {
+          if (this.save.unlockedFeatures.gearSystem && Math.random() < 0.65) {
             const chestRarity = rollDroppedChestRarity('milestone', this.save.activeEventMode);
             this.awardChestDrop(chestRarity, 1, `${this.nextGearDepth - 2000}m REACHED`);
           }
@@ -3017,9 +3031,16 @@ export class GameEngine {
     this.nextBossDepth += 1000;
     this.holdMode = false;
 
+    // First 1,000m Mid-Boss is tuned as a tense, beatable-by-skill first wall for fresh players!
+    const isFirstBoss = this.bossCount === 1;
     const hpScale = 1 + this.depth / 220 + Math.pow(this.bossCount, 1.55) * 1.1;
     const dmgScale = 1 + this.depth / 380 + (this.bossCount - 1) * 0.45;
-    const hp = Math.round(580 * hpScale * (isMajorBoss ? 1.45 : 1.0));
+    const hp = isFirstBoss
+      ? 2350
+      : Math.round(580 * hpScale * (isMajorBoss ? 1.45 : 1.0));
+    const bossDamage = isFirstBoss
+      ? 52
+      : Math.round(24 * dmgScale * (isMajorBoss ? 1.2 : 1.0));
     const bossExp = Math.round(
       (isMajorBoss ? 220 : 120) * (1 + this.depth / 160 + Math.pow(this.depth / 450, 1.5))
     );
@@ -3046,7 +3067,7 @@ export class GameEngine {
       hp,
       maxHp: hp,
       speed: 170,
-      damage: Math.round(24 * dmgScale * (isMajorBoss ? 1.2 : 1.0)),
+      damage: bossDamage,
       expValue: bossExp,
       bitValue: (isMajorBoss ? 260 : 80) + this.bossCount * (isMajorBoss ? 110 : 50),
       fireCooldown: 1.6,
@@ -4601,8 +4622,8 @@ export class GameEngine {
         this.grantHealingOrShield(Math.max(2, Math.round(this.maxHp * 0.03)), false, true);
       }
 
-      // Normal enemy kill lucky chest drop (0.5% chance -> Stage 1 rolls chest rarity!)
-      if (this.save.unlockedFeatures.gearSystem && Math.random() < 0.005) {
+      // Normal enemy kill lucky chest drop (only in 3,000m+ deep sectors once Gear System is unlocked!)
+      if (this.save.unlockedFeatures.gearSystem && this.depth >= 3000 && Math.random() < 0.005) {
         const chestRarity = rollDroppedChestRarity('normal_kill', this.save.activeEventMode);
         this.awardChestDrop(chestRarity, 1, 'LUCKY CHEST');
       }
@@ -4735,27 +4756,54 @@ export class GameEngine {
             }
           }
         } else {
-          // 1,000m MID-BOSS: standard level-up protocol pool (no overpowered Boss Relic!)
+          // 1,000m / 2,000m / 3,000m+ MID-BOSS progression & cutscenes!
           const coreDrop = 1 + Math.floor(this.bossCount / 5);
           this.awardAbyssCores(coreDrop);
 
-          // First 1,000m Mid-Boss kill drops the unique key item that unlocks the Gear & Chest system!
-          if (!this.save.unlockedFeatures.gearSystem) {
+          let triggeredCutscene: CutsceneData | null = null;
+
+          if (this.bossCount === 1 && !this.save.unlockedFeatures.seen1000mCutscene) {
+            // 1,000m First Boss Clear Cutscene: tease deeper bosses & 2,000m encrypted signal!
+            this.save.unlockedFeatures.seen1000mCutscene = true;
+            persistSaveData(this.save);
+            triggeredCutscene = {
+              id: 'cutscene_1000m',
+              badge: 'SYSTEM TRANSMISSION // DEPTH 1,000m',
+              title: '第1ガーディアン撃破 ―― 深淵は終わらない',
+              bodyLines: [
+                '表層防衛ユニットの撃破を確認。見事な戦闘記録だ。',
+                '……だが、スキャンはさらに深層に無数の守護機体が待ち構えていることを示している。',
+                '深度 2,000m 地点に強力な『未知の暗号化信号』を検知。装備を鍛え、さらに奥を目指せ！'
+              ],
+              highlight: 'NEXT OBJECTIVE // 深度 2,000m のボスを撃破せよ',
+              accent: '#00f0ff',
+              buttonLabel: '▶ 深層へ進軍を続ける'
+            };
+          } else if (this.bossCount >= 2 && !this.save.unlockedFeatures.gearSystem) {
+            // 2,000m First Clear: Drop Unique Artifact "CIPHER BREAKER" unlocking Gear & Chest System!
             this.save.unlockedFeatures.gearSystem = true;
             this.save.chests.common += 2;
             this.save.chests.uncommon += 1;
             persistSaveData(this.save);
-            this.showBanner('★ 固有アイテム獲得: 量子装備解析キー // 装備＆宝箱ドロップ解放！');
-            this.addFloatingText(
-              this.playerX,
-              this.playerY - 62,
-              '★ 装備システム解放! 宝箱+3',
-              '#ffe047',
-              1.35
-            );
-          } else {
-            const midChest = rollDroppedChestRarity('mid_boss', this.save.activeEventMode);
-            this.awardChestDrop(midChest, 1, 'MID-BOSS CHEST');
+            triggeredCutscene = {
+              id: 'cutscene_2000m_artifact',
+              badge: '★ UNIQUE ARTIFACT ACQUIRED // DEPTH 2,000m ★',
+              title: '固有アーティファクト『暗号解読キー』獲得！',
+              bodyLines: [
+                '2,000m ガーディアンの残骸から、古代の解読装置『CIPHER BREAKER』を回収した！',
+                'これは深淵に眠る“暗号化されたボックス（宝箱）”を解読し、内部のサイバー装備を抽出できるアーティファクトだ。',
+                '以降、3,000m以降のボス撃破や深層探索から確率で暗号化ボックスがドロップするようになる！'
+              ],
+              highlight: '★ 装備システム解放！ 初回解析ボーナス: ブロンズ宝箱×2 / シルバー宝箱×1 獲得',
+              accent: '#ffe047',
+              buttonLabel: '▶ 解読キーを起動して続行'
+            };
+          } else if (this.save.unlockedFeatures.gearSystem && this.bossCount >= 3) {
+            // 3,000m+ Mid-Bosses drop encrypted chests probabilistically (55%)!
+            if (Math.random() < 0.55) {
+              const midChest = rollDroppedChestRarity('mid_boss', this.save.activeEventMode);
+              this.awardChestDrop(midChest, 1, 'MID-BOSS BOX');
+            }
           }
 
           this.addFloatingText(
@@ -4767,18 +4815,26 @@ export class GameEngine {
           );
 
           const midChoices = rollProtocolChoices(this.activeChar, this.protocolStacks, this.depth, 3);
+          let nextMode: GameMode = 'route';
           if (midChoices.length > 0) {
             this.pendingChoices = midChoices;
             this.pendingRouteAfterProtocol = true;
-            this.mode = 'levelup';
+            nextMode = 'levelup';
           } else {
-            // All normal protocols maxed: grant bonus CREDIT and proceed safely to route!
             const bonusCr = 150 * this.bossCount;
             this.runBits += bonusCr;
             this.addFloatingText(this.playerX, this.playerY - 40, `ALL MAX! +${bonusCr} CR`, '#ffd43b', 1.15);
             this.pendingChoices = [];
             this.pendingRouteAfterProtocol = false;
-            this.mode = 'route';
+            nextMode = 'route';
+          }
+
+          if (triggeredCutscene) {
+            this.activeCutscene = triggeredCutscene;
+            this.postCutsceneMode = nextMode;
+            this.mode = 'cutscene';
+          } else {
+            this.mode = nextMode;
           }
         }
         this.emitHud();
@@ -4990,6 +5046,8 @@ export class GameEngine {
     this.mode = 'gameover';
     this.pendingChoices = [];
     this.pendingRouteAfterProtocol = false;
+    this.activeCutscene = null;
+    this.postCutsceneMode = 'playing';
     if (retreated) {
       audio.upgradeBuy();
     } else {
@@ -6003,6 +6061,7 @@ export class GameEngine {
       pendingChoices: this.pendingChoices,
       pendingRouteAfterProtocol: this.pendingRouteAfterProtocol,
       pendingRoutes: ROUTE_CHOICES,
+      activeCutscene: this.activeCutscene,
       lastRun: this.lastRun,
       liveStats:
         this.mode === 'paused'

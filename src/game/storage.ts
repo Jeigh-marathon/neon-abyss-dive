@@ -207,6 +207,7 @@ export function createDefaultSave(): SaveData {
     soundEnabled: true,
     vfxIntensity: 'full',
     unlockedFeatures: {
+      seen1000mCutscene: false,
       gearSystem: false
     },
     chests: {
@@ -315,10 +316,14 @@ export function loadSaveData(): SaveData {
 
     const bestDepthVal =
       typeof parsed.bestDepth === 'number' ? Math.max(0, Math.floor(parsed.bestDepth)) : 0;
+    const seen1000m =
+      typeof parsed.unlockedFeatures?.seen1000mCutscene === 'boolean'
+        ? parsed.unlockedFeatures.seen1000mCutscene
+        : bestDepthVal >= 1000;
     const gearUnlocked =
       typeof parsed.unlockedFeatures?.gearSystem === 'boolean'
         ? parsed.unlockedFeatures.gearSystem
-        : bestDepthVal >= 1000 || gearInventory.length > 0;
+        : bestDepthVal >= 2000 || gearInventory.length > 0;
     const rawChests = parsed.chests as
       | (Partial<Record<'common' | 'uncommon' | 'rare' | 'epic' | 'legendary', number>> & {
           standard?: number;
@@ -361,6 +366,7 @@ export function loadSaveData(): SaveData {
           ? parsed.vfxIntensity
           : 'full',
       unlockedFeatures: {
+        seen1000mCutscene: seen1000m,
         gearSystem: gearUnlocked
       },
       chests,

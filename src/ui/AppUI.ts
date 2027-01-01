@@ -256,6 +256,16 @@ export class AppUI {
       return;
     }
 
+    if (hud.mode === 'cutscene') {
+      const key = `cutscene_${hud.activeCutscene?.id ?? 'none'}`;
+      if (modeChanged || this.renderedKey !== key) {
+        this.renderedMode = 'cutscene';
+        this.renderedKey = key;
+        this.renderCutscene(hud);
+      }
+      return;
+    }
+
     if (hud.mode === 'route') {
       const key = `route_${hud.nextBossDepth}`;
       if (modeChanged || this.renderedKey !== key) {
@@ -343,7 +353,7 @@ export class AppUI {
             <button class="cyber-btn" id="btn-open-global">共通強化</button>
             <button class="cyber-btn" id="btn-open-equip" style="border-color: #ffe047; color: #ffe047;" ${save.unlockedFeatures.gearSystem ? '' : 'disabled'}>
               ${(() => {
-                if (!save.unlockedFeatures.gearSystem) return '🔒 装備 (1000m中ボス)';
+                if (!save.unlockedFeatures.gearSystem) return '🔒 装備 (2000mボス)';
                 const chestTotal = CHEST_RARITIES.reduce((s, r) => s + (save.chests[r] ?? 0), 0);
                 return `装備 (${save.gearInventory.length})${chestTotal > 0 ? ` 📦${chestTotal}` : ''}`;
               })()}
@@ -2199,6 +2209,41 @@ export class AppUI {
 
     this.root.querySelector('#btn-dismiss-empty-protocol')?.addEventListener('click', () => {
       this.engine.dismissEmptyProtocol();
+    });
+  }
+
+  private renderCutscene(hud: HudSnapshot): void {
+    const cs = hud.activeCutscene;
+    if (!cs) {
+      this.engine.dismissCutscene();
+      return;
+    }
+    const linesHtml = cs.bodyLines
+      .map((line) => `<p class="cutscene-line">${line}</p>`)
+      .join('');
+
+    this.root.innerHTML = `
+      <div class="overlay-backdrop">
+        <div class="modal-panel cutscene-panel" style="border-color: ${cs.accent}; box-shadow: 0 0 28px ${cs.accent}55;">
+          <div class="cutscene-badge" style="color: ${cs.accent}; border-color: ${cs.accent};">${cs.badge}</div>
+          <div class="cutscene-title" style="color: ${cs.accent};">${cs.title}</div>
+          <div class="cutscene-body">${linesHtml}</div>
+          ${
+            cs.highlight
+              ? `<div class="cutscene-highlight" style="border-color: ${cs.accent}; color: ${cs.accent};">${cs.highlight}</div>`
+              : ''
+          }
+          <div class="btn-row" style="margin-top: 12px;">
+            <button class="cyber-btn primary" id="btn-cutscene-next" style="border-color: ${cs.accent}; color: ${cs.accent};">
+              ${cs.buttonLabel}
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.root.querySelector('#btn-cutscene-next')?.addEventListener('click', () => {
+      this.engine.dismissCutscene();
     });
   }
 

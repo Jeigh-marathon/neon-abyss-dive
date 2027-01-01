@@ -4,11 +4,22 @@ export type GameMode =
   | 'paused'
   | 'levelup'
   | 'boss_reward'
+  | 'cutscene'
   | 'route'
   | 'gameover'
   | 'upgrades'
   | 'global_upgrades'
   | 'equipment';
+
+export interface CutsceneData {
+  id: string;
+  badge: string;
+  title: string;
+  bodyLines: string[];
+  highlight?: string;
+  accent: string;
+  buttonLabel: string;
+}
 
 export type CharacterId = 'striker' | 'phantom' | 'architect';
 
@@ -252,7 +263,8 @@ export type VfxIntensity = 'full' | 'half' | 'low';
 export type ChestRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
 
 export interface UnlockedFeatures {
-  gearSystem: boolean; // Unlocked by obtaining the unique "GEAR ANALYZER" key item (e.g. first 1,000m mid-boss defeat)!
+  seen1000mCutscene: boolean; // First 1,000m boss defeat transmission ("deeper bosses await...")
+  gearSystem: boolean; // Unlocked by obtaining "CIPHER BREAKER" artifact from 2,000m boss!
 }
 
 export interface SaveData {
@@ -548,6 +560,7 @@ export interface HudSnapshot {
   pendingChoices: ProtocolDef[];
   pendingRouteAfterProtocol?: boolean;
   pendingRoutes: RouteChoiceDef[];
+  activeCutscene?: CutsceneData | null;
   lastRun: RunStats | null;
   liveStats?: LiveCombatStats;
 }
