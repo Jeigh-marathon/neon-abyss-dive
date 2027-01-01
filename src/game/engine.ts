@@ -4171,7 +4171,7 @@ export class GameEngine {
       this.triggerChainLightning(target, Math.round(dmg * 0.6), chain);
     }
     const atg = this.getStack('atg_missile');
-    if (atg > 0 && Math.random() < 0.25) {
+    if (atg > 0 && Math.random() < 0.14) {
       this.spawnHomingMissile(
         this.playerX + 10,
         this.playerY - 18,
@@ -4571,7 +4571,7 @@ export class GameEngine {
     }
 
     const atg = this.getStack('atg_missile');
-    if (atg > 0 && !p.homing && Math.random() < 0.22) {
+    if (atg > 0 && !p.homing && Math.random() < 0.14) {
       const mDmg = Math.round(this.calcAttackDamage() * (1.8 + atg * 0.75));
       this.spawnHomingMissile(this.playerX + 10, this.playerY - 18, mDmg, '#39ff14', tier);
     }
@@ -4609,7 +4609,7 @@ export class GameEngine {
     const solarNova = this.getStack('epic_solar_nova');
 
     if (atkFusion > 0) {
-      if (!p.homing && Math.random() < 0.22) {
+      if (!p.homing && Math.random() < 0.12) {
         const fusionMult = 1 + atkFusion * 0.45;
         const fusionDmg = Math.round(
           this.calcAttackDamage() *
@@ -4641,7 +4641,6 @@ export class GameEngine {
           life: 0.28
         });
         this.spawnBurst(target.x, target.y, '#ff6b1a', 14);
-        target.stunTimer = Math.max(target.stunTimer, target.isBoss ? 0.15 : 0.3);
         for (const other of [...this.enemies]) {
           if (Math.hypot(other.x - target.x, other.y - target.y) <= radius) {
             other.burnTimer = Math.max(other.burnTimer ?? 0, 4.0);
@@ -4652,7 +4651,7 @@ export class GameEngine {
       }
     } else {
       // Separate Thunder EPIC & Fire EPIC when not yet fused
-      if (plasmaStorm > 0 && !p.homing && Math.random() < 0.18) {
+      if (plasmaStorm > 0 && !p.homing && Math.random() < 0.1) {
         const boltDmg = Math.round(this.calcAttackDamage() * (1.85 + (plasmaStorm - 1) * 0.8));
         this.screenShake = Math.max(this.screenShake, 9);
         this.triggerScreenFlash('#00f0ff', 0.12);
@@ -4686,18 +4685,17 @@ export class GameEngine {
           life: 0.26
         });
         this.spawnBurst(target.x, target.y, '#00f0ff', 14);
-        target.stunTimer = Math.max(target.stunTimer, target.isBoss ? 0.15 : 0.3);
         this.damageEnemy(target, boltDmg, true, '#00f0ff');
         this.triggerChainLightning(target, Math.round(boltDmg * 0.5), 2 + plasmaStorm);
       }
 
-      if (solarNova > 0 && !p.homing && Math.random() < 0.16) {
+      if (solarNova > 0 && !p.homing && Math.random() < 0.1) {
         this.triggerSolarNova(target.x, target.y, solarNova);
       }
     }
 
     const voidCollapse = this.getStack('epic_void_collapse');
-    if (voidCollapse > 0 && !p.homing && this.gravityWells.length < 3 && Math.random() < 0.13) {
+    if (voidCollapse > 0 && !p.homing && this.gravityWells.length < 3 && Math.random() < 0.09) {
       const wellDmg = Math.round(this.calcAttackDamage() * (0.75 + (voidCollapse - 1) * 0.35));
       this.gravityWells.push({
         x: target.x,

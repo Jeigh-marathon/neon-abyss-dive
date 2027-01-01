@@ -625,7 +625,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     tag: 'UNCOMMON // MISSILE',
     name: 'AtG プラズマミサイル',
     shortName: '追尾ミサイル',
-    description: '攻撃命中時22%の確率で攻撃力250%の追尾ミサイルを発射！',
+    description: '攻撃命中時14%の確率で攻撃力250%の追尾ミサイルを発射！（Lvで威力上昇・確率固定）',
     maxStacks: 6
   },
   {
@@ -719,7 +719,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     tag: '★ EPIC // THUNDER GOD',
     name: 'ゼウス・プラズマストーム',
     shortName: '天雷轟沈',
-    description: '【超稀少・雷】攻撃命中時18%で天空からプラズマ落雷(185%威力)が降り注ぎ、周囲3体へ高圧電撃連鎖！',
+    description: '【超稀少・雷】攻撃命中時10%で天空からプラズマ落雷(185%威力)が降り注ぎ、周囲3体へ高圧電撃連鎖！（スタンなし・確率固定）',
     maxStacks: 3
   },
   {
@@ -728,7 +728,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     tag: '★ EPIC // SOLAR FLARE',
     name: 'ソーラー・スーパーノヴァ',
     shortName: '超新星炎',
-    description: '【超稀少・炎】攻撃命中時16%・撃破時50%で灼熱の超新星爆発(165%威力)！敵を炎上させ被ダメージ+15%！',
+    description: '【超稀少・炎】攻撃命中時10%・撃破時50%で灼熱の超新星爆発(165%威力)！敵を炎上させ被ダメージ+15%！（確率固定）',
     maxStacks: 3
   },
   {
@@ -746,7 +746,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     tag: '★ EPIC // SINGULARITY',
     name: 'ヴォイド・コラプス',
     shortName: '虚空崩壊',
-    description: '【超稀少・虚空】攻撃命中時13%でブラックホールを生成し敵を吸引＆連続虚空ダメージ後、220%威力の次元崩壊爆発！',
+    description: '【超稀少・虚空】攻撃命中時9%でブラックホールを生成し敵を吸引＆連続虚空ダメージ後、220%威力の次元崩壊爆発！（確率固定）',
     maxStacks: 3
   },
 
