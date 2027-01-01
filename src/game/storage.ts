@@ -206,6 +206,14 @@ export function createDefaultSave(): SaveData {
     totalKills: 0,
     soundEnabled: true,
     vfxIntensity: 'full',
+    unlockedFeatures: {
+      gearSystem: false
+    },
+    chests: {
+      standard: 0,
+      elite: 0
+    },
+    lastAdChestDate: null,
     selectedChar: 'striker',
     unlockedChars: ['striker'],
     charTrees: {
@@ -292,11 +300,31 @@ export function loadSaveData(): SaveData {
         ? parsed.activeEventMode
         : 'none';
 
+    const bestDepthVal =
+      typeof parsed.bestDepth === 'number' ? Math.max(0, Math.floor(parsed.bestDepth)) : 0;
+    const gearUnlocked =
+      typeof parsed.unlockedFeatures?.gearSystem === 'boolean'
+        ? parsed.unlockedFeatures.gearSystem
+        : bestDepthVal >= 1000 || gearInventory.length > 0;
+    const rawChests = parsed.chests;
+    const chests = {
+      standard:
+        typeof rawChests?.standard === 'number' && Number.isFinite(rawChests.standard)
+          ? Math.max(0, Math.floor(rawChests.standard))
+          : 0,
+      elite:
+        typeof rawChests?.elite === 'number' && Number.isFinite(rawChests.elite)
+          ? Math.max(0, Math.floor(rawChests.elite))
+          : 0
+    };
+    const lastAdChestDate =
+      typeof parsed.lastAdChestDate === 'string' ? parsed.lastAdChestDate : null;
+
     return {
       bits: typeof parsed.bits === 'number' ? Math.max(0, Math.floor(parsed.bits)) : 0,
       cores: typeof parsed.cores === 'number' ? Math.max(0, Math.floor(parsed.cores)) : 0,
       platinum: typeof parsed.platinum === 'number' ? Math.max(0, Math.floor(parsed.platinum)) : 0,
-      bestDepth: typeof parsed.bestDepth === 'number' ? Math.max(0, Math.floor(parsed.bestDepth)) : 0,
+      bestDepth: bestDepthVal,
       totalRuns: typeof parsed.totalRuns === 'number' ? Math.max(0, Math.floor(parsed.totalRuns)) : 0,
       totalKills: typeof parsed.totalKills === 'number' ? Math.max(0, Math.floor(parsed.totalKills)) : 0,
       soundEnabled: typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true,
@@ -304,6 +332,11 @@ export function loadSaveData(): SaveData {
         parsed.vfxIntensity === 'half' || parsed.vfxIntensity === 'low'
           ? parsed.vfxIntensity
           : 'full',
+      unlockedFeatures: {
+        gearSystem: gearUnlocked
+      },
+      chests,
+      lastAdChestDate,
       selectedChar: selected,
       unlockedChars: unlocked,
       charTrees: {

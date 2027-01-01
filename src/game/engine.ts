@@ -1,10 +1,11 @@
 import {
   type AggregatedGearBonuses,
+  CHEST_COSTS,
   GEAR_RARITY_STYLES,
   aggregateEquippedGear,
   generateGearItem,
-  rollMilestoneGearDrop,
-  rollNormalKillGearDrop
+  rollChestGearDrop,
+  rollMilestoneGearDrop
 } from './accessories';
 import { audio } from './audio';
 import {
@@ -48,6 +49,7 @@ import {
 import type {
   CharacterId,
   CharacterTreeState,
+  ChestKind,
   CreditLineKey,
   CreditNodeId,
   Enemy,
@@ -162,7 +164,7 @@ export class GameEngine {
   private depth = 0;
   private nextWaveDepth = 22;
   private nextBossDepth = 1000;
-  private nextGearDepth = 100000;
+  private nextGearDepth = 2000;
   private bossCount = 0;
   private holdMode = false;
   private threatLevel = 0;
@@ -178,6 +180,7 @@ export class GameEngine {
   private runGearDrops = 0;
   private cursedDrainAccum = 0;
   private lastRun: RunStats | null = null;
+  private lastGachaItems: GearItem[] = [];
 
   // Cooldowns & active skill timers
   private fireTimer = 0;
@@ -416,8 +419,82 @@ export class GameEngine {
   }
 
   public openEquipment(): void {
+    if (!this.save.unlockedFeatures.gearSystem) return;
     this.mode = 'equipment';
     this.emitHud();
+  }
+
+  public getLastGachaItems(): GearItem[] {
+    return this.lastGachaItems;
+  }
+
+  public clearLastGachaItems(): void {
+    this.lastGachaItems = [];
+    this.emitHud();
+  }
+
+  private getTodayDateKey(): string {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  public canClaimDailyAdChest(): boolean {
+    return this.save.lastAdChestDate !== this.getTodayDateKey();
+  }
+
+  public openChest(kind: ChestKind, count = 1): GearItem[] {
+    const avail = this.save.chests[kind] ?? 0;
+    const toOpen = Math.min(avail, Math.max(1, count));
+    if (toOpen <= 0) return [];
+
+    this.save.chests[kind] = avail - toOpen;
+    const results: GearItem[] = [];
+    for (let i = 0; i < toOpen; i++) {
+      const item = rollChestGearDrop(kind, this.save.activeEventMode);
+      this.save.gearInventory.unshift(item);
+      results.push(item);
+    }
+    this.lastGachaItems = results;
+    persistSaveData(this.save);
+    audio.levelUp();
+    this.emitHud();
+    return results;
+  }
+
+  public buyAndOpenChest(kind: ChestKind, currency: 'cores' | 'platinum'): GearItem | null {
+    const costDef = CHEST_COSTS[kind];
+    const cost = currency === 'platinum' ? costDef.platinum : costDef.cores;
+    if (currency === 'platinum') {
+      if (this.save.platinum < cost) return null;
+      this.save.platinum -= cost;
+    } else {
+      if (this.save.cores < cost) return null;
+      this.save.cores -= cost;
+    }
+    const item = rollChestGearDrop(kind, this.save.activeEventMode);
+    this.save.gearInventory.unshift(item);
+    this.lastGachaItems = [item];
+    persistSaveData(this.save);
+    audio.levelUp();
+    this.emitHud();
+    return item;
+  }
+
+  public claimDailyAdChest(): GearItem | null {
+    if (!this.canClaimDailyAdChest()) return null;
+    this.save.lastAdChestDate = this.getTodayDateKey();
+    // 20% lucky upgrade to Elite chest on daily free ad gacha!
+    const kind: ChestKind = Math.random() < 0.2 ? 'elite' : 'standard';
+    const item = rollChestGearDrop(kind, this.save.activeEventMode);
+    this.save.gearInventory.unshift(item);
+    this.lastGachaItems = [item];
+    persistSaveData(this.save);
+    audio.levelUp();
+    this.emitHud();
+    return item;
   }
 
   public openPauseMenu(): void {
@@ -551,14 +628,20 @@ export class GameEngine {
     return item;
   }
 
-  private awardGearDrop(item: GearItem, reasonLabel: string): void {
-    this.save.gearInventory.unshift(item);
-    this.runGearDrops += 1;
+  private awardChestDrop(kind: ChestKind, count: number, reasonLabel: string): void {
+    this.save.chests[kind] = (this.save.chests[kind] ?? 0) + count;
+    this.runGearDrops += count;
     persistSaveData(this.save);
-    const st = GEAR_RARITY_STYLES[item.rarity];
+    const label = CHEST_COSTS[kind].label;
     audio.levelUp();
-    this.showBanner(`${reasonLabel} // [${st.label}] ${item.name}`);
-    this.addFloatingText(this.playerX, this.playerY - 56, `★ ${st.jaLabel}: ${item.name}`, st.color, 1.3);
+    this.showBanner(`${reasonLabel} // ${label} ×${count} 獲得!`);
+    this.addFloatingText(
+      this.playerX,
+      this.playerY - 56,
+      `📦 ${label} +${count}!`,
+      kind === 'elite' ? '#7ef9ff' : '#ffe047',
+      1.3
+    );
     this.emitHud();
   }
 
@@ -566,6 +649,9 @@ export class GameEngine {
     this.save.bits += 500000;
     this.save.cores += 5000;
     this.save.platinum += 2000;
+    this.save.unlockedFeatures.gearSystem = true;
+    this.save.chests.standard += 5;
+    this.save.chests.elite += 2;
     persistSaveData(this.save);
     audio.upgradeBuy();
     this.emitHud();
@@ -824,7 +910,7 @@ export class GameEngine {
     this.depth = 0;
     this.nextWaveDepth = 22;
     this.nextBossDepth = 1000;
-    this.nextGearDepth = 100000;
+    this.nextGearDepth = 2000;
     this.bossCount = 0;
     this.holdMode = false;
     this.threatLevel = 0;
@@ -2564,11 +2650,12 @@ export class GameEngine {
           }
         }
 
-        // 100,000m milestone accessory/gear drop roll!
+        // Every 2,000m chest drop (once Gear System key item is obtained!)
         while (this.depth >= this.nextGearDepth) {
-          this.nextGearDepth += 100000;
-          const dropped = rollMilestoneGearDrop(this.save.activeEventMode);
-          this.awardGearDrop(dropped, '100,000m REACHED');
+          this.nextGearDepth += 2000;
+          if (this.save.unlockedFeatures.gearSystem) {
+            this.awardChestDrop('standard', 1, `${this.nextGearDepth - 2000}m REACHED`);
+          }
         }
 
         const biome = getBiomeForDepth(this.depth);
@@ -4489,10 +4576,9 @@ export class GameEngine {
         this.grantHealingOrShield(Math.max(2, Math.round(this.maxHp * 0.03)), false, true);
       }
 
-      // Normal enemy kill random gear drop (Rare 0.01% normal, Epic+/Cursed only during events!)
-      const killGear = rollNormalKillGearDrop(this.save.activeEventMode);
-      if (killGear) {
-        this.awardGearDrop(killGear, 'LUCKY DROP');
+      // Normal enemy kill lucky chest drop (0.5% chance once Gear System is unlocked!)
+      if (this.save.unlockedFeatures.gearSystem && Math.random() < 0.005) {
+        this.awardChestDrop('standard', 1, 'LUCKY CHEST');
       }
 
       const wisp = this.getStack('wisp_blast');
@@ -4582,10 +4668,16 @@ export class GameEngine {
         this.mortarBombs = [];
 
         if (enemy.isMajorBoss) {
-          // 10,000m MAJOR BOSS: full Boss Relic reward + generous special cores!
+          // 10,000m MAJOR BOSS: full Boss Relic reward + generous special cores + Elite & Standard Chests!
           const majorIdx = Math.max(1, Math.floor(this.bossCount / 10));
           const coreDrop = 6 + majorIdx * 4;
           this.awardAbyssCores(coreDrop);
+          if (!this.save.unlockedFeatures.gearSystem) {
+            this.save.unlockedFeatures.gearSystem = true;
+            persistSaveData(this.save);
+          }
+          this.awardChestDrop('elite', 1, 'MAJOR BOSS CHEST');
+          this.awardChestDrop('standard', 2, 'MAJOR BOSS BONUS');
 
           this.addFloatingText(
             enemy.x,
@@ -4618,6 +4710,23 @@ export class GameEngine {
           // 1,000m MID-BOSS: standard level-up protocol pool (no overpowered Boss Relic!)
           const coreDrop = 1 + Math.floor(this.bossCount / 5);
           this.awardAbyssCores(coreDrop);
+
+          // First 1,000m Mid-Boss kill drops the unique key item that unlocks the Gear & Chest system!
+          if (!this.save.unlockedFeatures.gearSystem) {
+            this.save.unlockedFeatures.gearSystem = true;
+            this.save.chests.standard += 2;
+            persistSaveData(this.save);
+            this.showBanner('★ 固有アイテム獲得: 量子装備解析キー // 装備＆宝箱ドロップ解放！');
+            this.addFloatingText(
+              this.playerX,
+              this.playerY - 62,
+              '★ 装備システム解放! 宝箱+2',
+              '#ffe047',
+              1.35
+            );
+          } else {
+            this.awardChestDrop('standard', 1, 'MID-BOSS CHEST');
+          }
 
           this.addFloatingText(
             enemy.x,

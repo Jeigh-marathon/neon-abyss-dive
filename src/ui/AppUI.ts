@@ -1,5 +1,6 @@
 import {
   ACCESSORY_TRAITS,
+  CHEST_COSTS,
   CURSED_EFFECTS,
   GEAR_RARITY_STYLES,
   GEAR_SLOTS,
@@ -61,6 +62,7 @@ import {
 import type {
   AccessoryTraitId,
   CharacterId,
+  ChestKind,
   CreditLineKey,
   CreditNodeId,
   EventDropMode,
@@ -169,7 +171,7 @@ export class AppUI {
     }
 
     if (hud.mode === 'title') {
-      const key = `title_${save.bits}_${save.cores}_${save.platinum}_${save.bestDepth}_${save.totalRuns}_${save.soundEnabled}_${save.vfxIntensity}_${save.selectedChar}_${JSON.stringify(save.charTrees[save.selectedChar])}`;
+      const key = `title_${save.bits}_${save.cores}_${save.platinum}_${save.bestDepth}_${save.totalRuns}_${save.soundEnabled}_${save.vfxIntensity}_${save.unlockedFeatures.gearSystem}_${save.chests.standard}_${save.chests.elite}_${save.selectedChar}_${JSON.stringify(save.charTrees[save.selectedChar])}`;
       if (modeChanged || this.renderedKey !== key) {
         this.renderedMode = 'title';
         this.renderedKey = key;
@@ -219,7 +221,8 @@ export class AppUI {
         this.viewingChar = save.selectedChar;
       }
       const statFilterKey = [...this.equipStatFilters].sort().join(',');
-      const key = `equip_${this.viewingChar}_${this.selectedGearSlot ?? 'root'}_${this.equipFilterLogic}_${statFilterKey}_${save.bits}_${save.cores}_${save.platinum}_${save.maxGearPresets}_${save.activeEventMode}_${JSON.stringify(save.equippedGearByChar[this.viewingChar])}_${JSON.stringify(save.gearPresets)}_${save.gearInventory.length}_${save.gearInventory[0]?.uid ?? ''}`;
+      const gachaIds = this.engine.getLastGachaItems().map((g) => g.uid).join(',');
+      const key = `equip_${this.viewingChar}_${this.selectedGearSlot ?? 'root'}_${this.equipFilterLogic}_${statFilterKey}_${save.bits}_${save.cores}_${save.platinum}_${save.chests.standard}_${save.chests.elite}_${save.lastAdChestDate ?? ''}_${gachaIds}_${save.maxGearPresets}_${save.activeEventMode}_${JSON.stringify(save.equippedGearByChar[this.viewingChar])}_${JSON.stringify(save.gearPresets)}_${save.gearInventory.length}_${save.gearInventory[0]?.uid ?? ''}`;
       if (modeChanged || this.renderedKey !== key) {
         this.renderedMode = 'equipment';
         this.renderedKey = key;
@@ -333,7 +336,13 @@ export class AppUI {
           <div class="btn-row" style="margin-top: 8px;">
             <button class="cyber-btn magenta" id="btn-open-char-tree">キャラ・スキルツリー</button>
             <button class="cyber-btn" id="btn-open-global">共通強化</button>
-            <button class="cyber-btn" id="btn-open-equip" style="border-color: #ffe047; color: #ffe047;">装備 (${save.gearInventory.length})</button>
+            <button class="cyber-btn" id="btn-open-equip" style="border-color: #ffe047; color: #ffe047;" ${save.unlockedFeatures.gearSystem ? '' : 'disabled'}>
+              ${
+                save.unlockedFeatures.gearSystem
+                  ? `装備 (${save.gearInventory.length})${save.chests.standard + save.chests.elite > 0 ? ` 📦${save.chests.standard + save.chests.elite}` : ''}`
+                  : '🔒 装備 (1000m中ボス)'
+              }
+            </button>
           </div>
           <div class="btn-row" style="margin-top: 8px;">
             <button class="cyber-btn ghost" id="btn-sound-toggle">SOUND: ${save.soundEnabled ? 'ON' : 'OFF'}</button>
@@ -421,7 +430,9 @@ export class AppUI {
           <div class="btn-row" style="margin-top: 12px;">
             <button class="cyber-btn primary" id="btn-gl-dive">DIVE START (${getCharacterDef(save.selectedChar).name})</button>
             <button class="cyber-btn magenta" id="btn-gl-tree">キャラツリー</button>
-            <button class="cyber-btn" id="btn-gl-equip" style="border-color: #ffe047; color: #ffe047;">装備</button>
+            <button class="cyber-btn" id="btn-gl-equip" style="border-color: #ffe047; color: #ffe047;" ${save.unlockedFeatures.gearSystem ? '' : 'disabled'}>
+              ${save.unlockedFeatures.gearSystem ? '装備' : '🔒 装備'}
+            </button>
             <button class="cyber-btn ghost" id="btn-gl-title">TITLE</button>
           </div>
         </div>
@@ -453,6 +464,96 @@ export class AppUI {
   // =========================================================
   // EQUIPMENT / ACCESSORIES SCREEN (2-Step: Slot Overview -> Item Picker!)
   // =========================================================
+  private buildChestGachaPanelHtml(save: SaveData): string {
+    const stdCount = save.chests.standard ?? 0;
+    const eliCount = save.chests.elite ?? 0;
+    const stdCost = CHEST_COSTS.standard;
+    const eliCost = CHEST_COSTS.elite;
+    const canAdFree = this.engine.canClaimDailyAdChest();
+    const lastItems = this.engine.getLastGachaItems();
+
+    const resultHtml =
+      lastItems.length > 0
+        ? `
+          <div class="gacha-result-box">
+            <div class="gear-filter-top">
+              <span style="font-size: 11px; color: #e8a6ff; font-weight: bold;">★ 宝箱開封結果 (${lastItems.length}個獲得！)</span>
+              <button class="icon-btn" id="btn-close-gacha-res">閉じる</button>
+            </div>
+            <div class="gacha-result-grid">
+              ${lastItems
+                .map((item) => {
+                  const st = GEAR_RARITY_STYLES[item.rarity];
+                  const stats = formatGearStatsSummary(item).join(' / ');
+                  const slotJa = GEAR_SLOT_LABELS[item.slot].ja;
+                  return `
+                    <div class="gacha-res-item" style="border-color: ${st.color}; background: ${st.bg};">
+                      <div style="display: flex; justify-content: space-between; font-size: 9px;">
+                        <span style="color: ${st.color}; font-weight: bold;">[${st.jaLabel}]</span>
+                        <span style="color: var(--text-dim);">${slotJa}</span>
+                      </div>
+                      <div style="color: ${st.color}; font-weight: bold;">${item.name}</div>
+                      <div style="color: var(--text-main); font-size: 9px;">${stats}</div>
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
+          </div>
+        `
+        : '';
+
+    return `
+      <div class="chest-gacha-panel">
+        <div class="gear-filter-top">
+          <span style="font-size: 11px; color: #ffe047; font-weight: bold;">
+            📦 宝箱 ＆ 装備ガチャ（2000m毎・中ボス/大ボス撃破でドロップ）
+          </span>
+          <button
+            class="icon-btn"
+            id="btn-daily-ad-chest"
+            style="border-color: ${canAdFree ? 'var(--lime)' : 'rgba(255,255,255,0.2)'}; color: ${canAdFree ? 'var(--lime)' : 'var(--text-dim)'};"
+            ${canAdFree ? '' : 'disabled'}
+          >
+            ${canAdFree ? '▶ 広告で1日1回無料ガチャ' : '無料広告ガチャ: 本日済'}
+          </button>
+        </div>
+        <div class="chest-cards-row">
+          <div class="chest-card" style="border-color: rgba(255, 224, 71, 0.45);">
+            <div class="chest-card-head">
+              <span style="color: #ffe047;">📦 ${stdCost.label}</span>
+              <span style="color: var(--text-main);">所持: ${stdCount}個</span>
+            </div>
+            <div class="chest-btn-row">
+              <button class="icon-btn" data-open-chest="standard" data-chest-count="1" style="border-color: #ffe047; color: #ffe047;" ${stdCount > 0 ? '' : 'disabled'}>1個開封</button>
+              <button class="icon-btn" data-open-chest="standard" data-chest-count="${Math.max(1, stdCount)}" style="border-color: var(--lime); color: var(--lime);" ${stdCount > 1 ? '' : 'disabled'}>全開(${stdCount})</button>
+            </div>
+            <div class="chest-btn-row">
+              <button class="icon-btn" data-buy-chest="standard" data-pay-curr="cores" style="border-color: #ff9f1c; color: #ff9f1c;" ${save.cores >= stdCost.cores ? '' : 'disabled'}>購入 ★${stdCost.cores}</button>
+              <button class="icon-btn" data-buy-chest="standard" data-pay-curr="platinum" style="border-color: #7ef9ff; color: #7ef9ff;" ${save.platinum >= stdCost.platinum ? '' : 'disabled'}>購入 ❖${stdCost.platinum}</button>
+            </div>
+          </div>
+
+          <div class="chest-card" style="border-color: rgba(126, 249, 255, 0.55);">
+            <div class="chest-card-head">
+              <span style="color: #7ef9ff;">✦ ${eliCost.label} (RARE+)</span>
+              <span style="color: var(--text-main);">所持: ${eliCount}個</span>
+            </div>
+            <div class="chest-btn-row">
+              <button class="icon-btn" data-open-chest="elite" data-chest-count="1" style="border-color: #7ef9ff; color: #7ef9ff;" ${eliCount > 0 ? '' : 'disabled'}>1個開封</button>
+              <button class="icon-btn" data-open-chest="elite" data-chest-count="${Math.max(1, eliCount)}" style="border-color: var(--lime); color: var(--lime);" ${eliCount > 1 ? '' : 'disabled'}>全開(${eliCount})</button>
+            </div>
+            <div class="chest-btn-row">
+              <button class="icon-btn" data-buy-chest="elite" data-pay-curr="cores" style="border-color: #ff9f1c; color: #ff9f1c;" ${save.cores >= eliCost.cores ? '' : 'disabled'}>購入 ★${eliCost.cores}</button>
+              <button class="icon-btn" data-buy-chest="elite" data-pay-curr="platinum" style="border-color: #7ef9ff; color: #7ef9ff;" ${save.platinum >= eliCost.platinum ? '' : 'disabled'}>購入 ❖${eliCost.platinum}</button>
+            </div>
+          </div>
+        </div>
+        ${resultHtml}
+      </div>
+    `;
+  }
+
   private renderEquipmentScreen(save: SaveData): void {
     const prevPanel = this.root.querySelector('#equip-modal-panel') as HTMLElement | null;
     if (prevPanel) {
@@ -870,6 +971,8 @@ export class AppUI {
 
           <div class="char-tabs-row compact" style="margin-bottom: 8px;">${charTabsHtml}</div>
 
+          ${this.buildChestGachaPanelHtml(save)}
+
           <div class="gear-presets-panel">
             <div class="gear-filter-top">
               <span style="font-size: 11px; color: #ffe047; font-weight: bold;">
@@ -956,6 +1059,30 @@ export class AppUI {
     });
     this.root.querySelector('#btn-expand-presets-plat')?.addEventListener('click', () => {
       this.engine.expandGearPresets('platinum');
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-open-chest]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const kind = btn.dataset.openChest as ChestKind;
+        const count = Number(btn.dataset.chestCount || '1');
+        this.engine.openChest(kind, count);
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-buy-chest]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const kind = btn.dataset.buyChest as ChestKind;
+        const curr = (btn.dataset.payCurr === 'platinum' ? 'platinum' : 'cores') as 'cores' | 'platinum';
+        this.engine.buyAndOpenChest(kind, curr);
+      });
+    });
+
+    this.root.querySelector('#btn-daily-ad-chest')?.addEventListener('click', () => {
+      this.engine.claimDailyAdChest();
+    });
+
+    this.root.querySelector('#btn-close-gacha-res')?.addEventListener('click', () => {
+      this.engine.clearLastGachaItems();
     });
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-open-gear-slot]').forEach((btn) => {
@@ -1049,7 +1176,9 @@ export class AppUI {
         <div class="tree-shell-footer">
           <button class="cyber-btn primary footer-btn" id="btn-upg-dive">DIVE (${getCharacterDef(save.selectedChar).name})</button>
           <button class="cyber-btn footer-btn" id="btn-upg-global">共通</button>
-          <button class="cyber-btn footer-btn" id="btn-upg-equip" style="border-color: #ffe047; color: #ffe047;">装備</button>
+          <button class="cyber-btn footer-btn" id="btn-upg-equip" style="border-color: #ffe047; color: #ffe047;" ${save.unlockedFeatures.gearSystem ? '' : 'disabled'}>
+            ${save.unlockedFeatures.gearSystem ? '装備' : '🔒装備'}
+          </button>
           <button class="cyber-btn ghost footer-btn" id="btn-upg-back">TITLE</button>
           <button class="icon-btn" id="btn-test-grant" style="border-color: rgba(57,255,20,0.5); color: var(--lime);">+TEST</button>
           <button class="icon-btn" id="btn-reset-save" style="border-color: rgba(255,59,92,0.5); color: var(--danger);">RST</button>
@@ -2284,7 +2413,9 @@ export class AppUI {
           <div class="btn-row" style="margin-top: 8px;">
             <button class="cyber-btn magenta" id="btn-go-upgrades">キャラツリー</button>
             <button class="cyber-btn" id="btn-go-global">共通強化</button>
-            <button class="cyber-btn" id="btn-go-equip" style="border-color: #ffe047; color: #ffe047;">装備</button>
+            <button class="cyber-btn" id="btn-go-equip" style="border-color: #ffe047; color: #ffe047;" ${save.unlockedFeatures.gearSystem ? '' : 'disabled'}>
+              ${save.unlockedFeatures.gearSystem ? '装備' : '🔒 装備'}
+            </button>
           </div>
         </div>
       </div>

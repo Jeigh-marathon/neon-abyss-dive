@@ -1,6 +1,7 @@
 import type {
   AccessoryTraitId,
   AccessoryTraitInstance,
+  ChestKind,
   CursedEffectId,
   CursedRollValues,
   EventDropMode,
@@ -9,6 +10,11 @@ import type {
   GearSlot,
   GearStatKey
 } from './types';
+
+export const CHEST_COSTS: Record<ChestKind, { cores: number; platinum: number; label: string }> = {
+  standard: { cores: 80, platinum: 10, label: 'ネオン宝箱' },
+  elite: { cores: 320, platinum: 40, label: '上級プラチナ宝箱' }
+};
 
 export const NORMAL_GEAR_SLOTS: GearSlot[] = ['head', 'body', 'arms', 'legs', 'accessory'];
 export const GEAR_SLOTS: GearSlot[] = ['head', 'body', 'arms', 'legs', 'accessory', 'special'];
@@ -306,19 +312,19 @@ const STAT_KEYS: GearStatKey[] = [
   'bitPct'
 ];
 
-// Overlapping hack-and-slash ranges!
-// A rare max high-roll on Common (1.5%) slightly beats an Uncommon min low-roll (1.1%);
-// Uncommon max (2.8%) beats Rare min (2.1%); Rare max (4.4%) beats Epic min (3.6%); Epic max (6.8%) beats Legendary min (5.8%)!
+// Overlapping hack-and-slash ranges (rebalanced ~2x impact so every drop feels rewarding!):
+// Common max (3.0%) slightly beats Uncommon min (2.2%); Uncommon max (5.2%) > Rare min (4.2%);
+// Rare max (8.5%) > Epic min (7.2%); Epic max (13.5%) > Legendary min (11.5%)!
 export const RARITY_STAT_CONFIG: Record<
   GearRarity,
   { minLines: number; maxLines: number; minVal: number; maxVal: number }
 > = {
-  common: { minLines: 1, maxLines: 1, minVal: 0.4, maxVal: 1.5 },
-  uncommon: { minLines: 1, maxLines: 2, minVal: 1.1, maxVal: 2.8 },
-  rare: { minLines: 2, maxLines: 2, minVal: 2.1, maxVal: 4.4 },
-  epic: { minLines: 2, maxLines: 3, minVal: 3.6, maxVal: 6.8 },
-  legendary: { minLines: 3, maxLines: 3, minVal: 5.8, maxVal: 10.2 },
-  cursed: { minLines: 3, maxLines: 3, minVal: 8.0, maxVal: 16.5 }
+  common: { minLines: 1, maxLines: 1, minVal: 1.0, maxVal: 3.0 },
+  uncommon: { minLines: 1, maxLines: 2, minVal: 2.2, maxVal: 5.2 },
+  rare: { minLines: 2, maxLines: 2, minVal: 4.2, maxVal: 8.5 },
+  epic: { minLines: 2, maxLines: 3, minVal: 7.2, maxVal: 13.5 },
+  legendary: { minLines: 3, maxLines: 3, minVal: 11.5, maxVal: 20.0 },
+  cursed: { minLines: 3, maxLines: 3, minVal: 16.0, maxVal: 32.0 }
 };
 
 // Skewed hack-and-slash distribution (t^2.6): most drops roll low-to-mid, while top 10% "god rolls" are genuinely rare!
@@ -417,27 +423,51 @@ export function generateGearItem(forcedRarity?: GearRarity, forcedSlot?: GearSlo
   };
 }
 
-// 100,000m milestone drop roll (Epic/Legendary ONLY during special_event; Cursed ONLY during cursed_event!)
-export function rollMilestoneGearDrop(eventMode: EventDropMode): GearItem {
+// Chest gacha roll!
+// Standard chest: Common/Uncommon/Rare (event adds Epic/Legendary/Cursed).
+// Elite chest: Rare+ guaranteed (event greatly boosts Epic/Legendary/Cursed!).
+export function rollChestGearDrop(kind: ChestKind, eventMode: EventDropMode): GearItem {
   const r = Math.random();
+  if (kind === 'elite') {
+    if (eventMode === 'cursed_event') {
+      if (r < 0.34) return generateGearItem('cursed');
+      if (r < 0.62) return generateGearItem('legendary');
+      if (r < 0.88) return generateGearItem('epic');
+      return generateGearItem('rare');
+    }
+    if (eventMode === 'special_event') {
+      if (r < 0.24) return generateGearItem('legendary');
+      if (r < 0.66) return generateGearItem('epic');
+      return generateGearItem('rare');
+    }
+    // Normal Elite chest: Rare guaranteed (with a small bonus shot at Epic!)
+    if (r < 0.22) return generateGearItem('epic');
+    return generateGearItem('rare');
+  }
+
+  // Standard chest
   if (eventMode === 'cursed_event') {
-    if (r < 0.25) return generateGearItem('cursed');
-    if (r < 0.45) return generateGearItem('legendary');
-    if (r < 0.72) return generateGearItem('epic');
-    if (r < 0.9) return generateGearItem('rare');
+    if (r < 0.14) return generateGearItem('cursed');
+    if (r < 0.26) return generateGearItem('legendary');
+    if (r < 0.46) return generateGearItem('epic');
+    if (r < 0.72) return generateGearItem('rare');
     return generateGearItem('uncommon');
   }
   if (eventMode === 'special_event') {
-    if (r < 0.14) return generateGearItem('legendary');
-    if (r < 0.42) return generateGearItem('epic');
-    if (r < 0.72) return generateGearItem('rare');
-    if (r < 0.9) return generateGearItem('uncommon');
+    if (r < 0.08) return generateGearItem('legendary');
+    if (r < 0.26) return generateGearItem('epic');
+    if (r < 0.56) return generateGearItem('rare');
+    if (r < 0.82) return generateGearItem('uncommon');
     return generateGearItem('common');
   }
-  // Normal mode: Common / Uncommon / Rare only (Epic+ never drops outside special events!)
-  if (r < 0.08) return generateGearItem('rare');
-  if (r < 0.36) return generateGearItem('uncommon');
+  if (r < 0.12) return generateGearItem('rare');
+  if (r < 0.44) return generateGearItem('uncommon');
   return generateGearItem('common');
+}
+
+// Milestone drop roll (kept for compatibility; routes through standard chest logic)
+export function rollMilestoneGearDrop(eventMode: EventDropMode): GearItem {
+  return rollChestGearDrop('standard', eventMode);
 }
 
 // Enemy kill normal drop roll:
