@@ -13,32 +13,36 @@ import type {
 } from './types';
 
 // =========================================================
-// IN-RUN EXP POINT SKILL TREE (With Character Role Aptitudes!)
+// IN-RUN EXP POINT SKILL TREE (Unlimited Levels, 1 Stat/Node, All Chars Unlockable!)
 // =========================================================
 export interface CharRunTreeAptitude {
-  mult: number; // Stat scaling multiplier for this line
-  maxTier: 3 | 4 | 5; // Highest tier unlockable on this line (prevents Titan full-ATK or Phantom full-DEF exploits!)
-  maxLvMult: number; // Scales node maxLv on this line
+  mult: number; // Soft stat scaling efficiency for this line (all nodes unlockable by all characters)
   tag: string;
 }
 
 export const CHAR_RUN_TREE_APTITUDES: Record<CharacterId, Record<RunTreeLine, CharRunTreeAptitude>> = {
   striker: {
-    atk: { mult: 1.0, maxTier: 5, maxLvMult: 1.0, tag: '標準 (全解放)' },
-    tac: { mult: 1.15, maxTier: 5, maxLvMult: 1.15, tag: '得意 (+15%)' },
-    def: { mult: 0.8, maxTier: 4, maxLvMult: 0.8, tag: '控えめ (T4迄)' }
+    atk: { mult: 1.0, tag: '標準 (100%)' },
+    tac: { mult: 1.15, tag: '得意 (115%)' },
+    def: { mult: 0.85, tag: '控えめ (85%)' }
   },
   phantom: {
-    atk: { mult: 1.25, maxTier: 5, maxLvMult: 1.2, tag: '超得意 (+25%)' },
-    tac: { mult: 1.0, maxTier: 5, maxLvMult: 1.0, tag: '標準 (全解放)' },
-    def: { mult: 0.6, maxTier: 3, maxLvMult: 0.6, tag: '苦手 (T3迄)' }
+    atk: { mult: 1.2, tag: '得意 (120%)' },
+    tac: { mult: 1.0, tag: '標準 (100%)' },
+    def: { mult: 0.7, tag: '控えめ (70%)' }
   },
   architect: {
-    atk: { mult: 0.6, maxTier: 3, maxLvMult: 0.6, tag: '苦手 (T3迄)' },
-    tac: { mult: 1.0, maxTier: 5, maxLvMult: 1.0, tag: '標準 (全解放)' },
-    def: { mult: 1.3, maxTier: 5, maxLvMult: 1.25, tag: '超得意 (+30%)' }
+    atk: { mult: 0.7, tag: '控えめ (70%)' },
+    tac: { mult: 1.0, tag: '標準 (100%)' },
+    def: { mult: 1.25, tag: '得意 (125%)' }
   }
 };
+
+export function calcRunTreeDamageCut(lv: number, aptMult: number): number {
+  if (lv <= 0) return 0;
+  // Asymptotic curve approaching 45% max so unlimited levels always give a gain safely
+  return 0.45 * (1 - Math.exp(-lv * aptMult * 0.025));
+}
 
 export const RUN_TREE_NODES: RunTreeNodeDef[] = [
   // === ATK LINE ===
@@ -49,12 +53,12 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     rarity: 'common',
     name: '基礎攻撃力',
     reqLinePoints: 0,
-    baseMaxLv: 20,
-    baseExpCost: 22,
-    costGrowth: 1.22,
+    baseExpCost: 8,
+    linearCost: 2.5,
+    quadCost: 0.12,
     perLvLabel: '攻撃力',
-    formatTotal: (lv, m) => `基礎攻撃力 +${(lv * 9 * m).toFixed(1)}%`,
-    formatDelta: (m) => `+${(9 * m).toFixed(1)}%`
+    formatTotal: (lv, m) => `基礎攻撃力 +${(lv * 2.5 * m).toFixed(1)}%`,
+    formatDelta: (_lv, m) => `+${(2.5 * m).toFixed(1)}%`
   },
   {
     id: 'rt_atk_crit',
@@ -62,13 +66,13 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     tier: 2,
     rarity: 'common',
     name: 'クリティカル率',
-    reqLinePoints: 3,
-    baseMaxLv: 12,
-    baseExpCost: 34,
-    costGrowth: 1.26,
+    reqLinePoints: 5,
+    baseExpCost: 14,
+    linearCost: 3.5,
+    quadCost: 0.18,
     perLvLabel: '会心率',
-    formatTotal: (lv, m) => `会心率 +${(lv * 2.5 * m).toFixed(1)}%`,
-    formatDelta: (m) => `+${(2.5 * m).toFixed(1)}%`
+    formatTotal: (lv, m) => `会心率 +${(lv * 0.6 * m).toFixed(2)}%`,
+    formatDelta: (_lv, m) => `+${(0.6 * m).toFixed(2)}%`
   },
   {
     id: 'rt_atk_cdmg',
@@ -76,41 +80,41 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     tier: 3,
     rarity: 'uncommon',
     name: 'クリティカル倍率',
-    reqLinePoints: 7,
-    baseMaxLv: 12,
-    baseExpCost: 52,
-    costGrowth: 1.28,
+    reqLinePoints: 12,
+    baseExpCost: 22,
+    linearCost: 5.0,
+    quadCost: 0.25,
     perLvLabel: '会心ダメ',
-    formatTotal: (lv, m) => `会心ダメージ +${(lv * 14 * m).toFixed(1)}%`,
-    formatDelta: (m) => `+${(14 * m).toFixed(1)}%`
+    formatTotal: (lv, m) => `会心ダメージ +${(lv * 4.0 * m).toFixed(1)}%`,
+    formatDelta: (_lv, m) => `+${(4.0 * m).toFixed(1)}%`
   },
   {
     id: 'rt_atk_rare',
     line: 'atk',
     tier: 4,
     rarity: 'rare',
-    name: '【RARE】爆裂＆電撃連鎖',
-    reqLinePoints: 12,
-    baseMaxLv: 3,
-    baseExpCost: 130,
-    costGrowth: 1.65,
-    perLvLabel: '爆裂+電撃',
-    formatTotal: (lv) => `爆裂弾 Lv.${lv} / 電撃連鎖 +${lv}`,
-    formatDelta: () => `爆裂＆連鎖 +1`
+    name: '【RARE】電撃連鎖',
+    reqLinePoints: 22,
+    baseExpCost: 80,
+    linearCost: 55,
+    quadCost: 14,
+    perLvLabel: '電撃連鎖',
+    formatTotal: (lv) => `電撃連鎖 Lv.${lv}`,
+    formatDelta: () => `電撃連鎖 +1`
   },
   {
     id: 'rt_atk_epic',
     line: 'atk',
     tier: 5,
     rarity: 'epic',
-    name: '【EPIC】天雷＆超新星覚醒',
-    reqLinePoints: 18,
-    baseMaxLv: 2,
-    baseExpCost: 320,
-    costGrowth: 1.9,
-    perLvLabel: '雷+炎EPIC',
-    formatTotal: (lv) => `ゼウス落雷 Lv.${lv} / 超新星 Lv.${lv}`,
-    formatDelta: () => `雷＆炎エピック +1`
+    name: '【EPIC】ゼウス落雷',
+    reqLinePoints: 35,
+    baseExpCost: 180,
+    linearCost: 140,
+    quadCost: 45,
+    perLvLabel: 'ゼウス雷',
+    formatTotal: (lv) => `ゼウス落雷 Lv.${lv}`,
+    formatDelta: () => `ゼウス落雷 +1`
   },
 
   // === DEF LINE ===
@@ -119,14 +123,14 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     line: 'def',
     tier: 1,
     rarity: 'common',
-    name: '最大HP＆即時回復',
+    name: '最大HP',
     reqLinePoints: 0,
-    baseMaxLv: 20,
-    baseExpCost: 22,
-    costGrowth: 1.22,
+    baseExpCost: 8,
+    linearCost: 2.5,
+    quadCost: 0.12,
     perLvLabel: '最大HP',
-    formatTotal: (lv, m) => `最大HP +${(lv * 10 * m).toFixed(1)}%`,
-    formatDelta: (m) => `+${(10 * m).toFixed(1)}% & 回復`
+    formatTotal: (lv, m) => `最大HP +${(lv * 3.0 * m).toFixed(1)}%`,
+    formatDelta: (_lv, m) => `+${(3.0 * m).toFixed(1)}%`
   },
   {
     id: 'rt_def_cut',
@@ -134,27 +138,28 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     tier: 2,
     rarity: 'common',
     name: 'ダメージカット率',
-    reqLinePoints: 3,
-    baseMaxLv: 12,
-    baseExpCost: 34,
-    costGrowth: 1.26,
+    reqLinePoints: 5,
+    baseExpCost: 14,
+    linearCost: 3.5,
+    quadCost: 0.18,
     perLvLabel: '被ダメ軽減',
-    formatTotal: (lv, m) => `被ダメ軽減 +${Math.min(35, lv * 2.2 * m).toFixed(1)}%`,
-    formatDelta: (m) => `+${(2.2 * m).toFixed(1)}%`
+    formatTotal: (lv, m) => `被ダメ軽減 +${(calcRunTreeDamageCut(lv, m) * 100).toFixed(2)}%`,
+    formatDelta: (lv, m) =>
+      `+${((calcRunTreeDamageCut(lv + 1, m) - calcRunTreeDamageCut(lv, m)) * 100).toFixed(2)}%`
   },
   {
     id: 'rt_def_shd',
     line: 'def',
     tier: 3,
     rarity: 'uncommon',
-    name: 'シールド効率＆撃破障壁',
-    reqLinePoints: 7,
-    baseMaxLv: 10,
-    baseExpCost: 52,
-    costGrowth: 1.28,
+    name: 'シールド効率',
+    reqLinePoints: 12,
+    baseExpCost: 22,
+    linearCost: 5.0,
+    quadCost: 0.25,
     perLvLabel: 'シールド効率',
-    formatTotal: (lv, m) => `シールド効率 +${(lv * 12 * m).toFixed(0)}% / 撃破盾 +${Math.round(lv * 4 * m)}`,
-    formatDelta: (m) => `+${(12 * m).toFixed(0)}%`
+    formatTotal: (lv, m) => `シールド獲得効率 +${(lv * 4.0 * m).toFixed(1)}%`,
+    formatDelta: (_lv, m) => `+${(4.0 * m).toFixed(1)}%`
   },
   {
     id: 'rt_def_regen',
@@ -162,24 +167,24 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     tier: 4,
     rarity: 'rare',
     name: '【RARE】毎秒HPリジェネ',
-    reqLinePoints: 12,
-    baseMaxLv: 6,
-    baseExpCost: 130,
-    costGrowth: 1.55,
+    reqLinePoints: 22,
+    baseExpCost: 45,
+    linearCost: 18,
+    quadCost: 2.2,
     perLvLabel: '毎秒回復',
-    formatTotal: (lv, m) => `毎秒HP自動回復 +${(lv * 0.75 * m).toFixed(2)}%/s`,
-    formatDelta: (m) => `+${(0.75 * m).toFixed(2)}%/s`
+    formatTotal: (lv, m) => `毎秒HP自動回復 +${(lv * 0.25 * m).toFixed(2)}%/s`,
+    formatDelta: (_lv, m) => `+${(0.25 * m).toFixed(2)}%/s`
   },
   {
     id: 'rt_def_epic',
     line: 'def',
     tier: 5,
     rarity: 'epic',
-    name: '【EPIC】不屈の自動蘇生核',
-    reqLinePoints: 18,
-    baseMaxLv: 2,
-    baseExpCost: 320,
-    costGrowth: 1.9,
+    name: '【EPIC】不屈の自動蘇生',
+    reqLinePoints: 35,
+    baseExpCost: 180,
+    linearCost: 140,
+    quadCost: 45,
     perLvLabel: '自動蘇生',
     formatTotal: (lv) => `致死ダメージ無効＆全快蘇生 ×${lv}回`,
     formatDelta: () => `蘇生回数 +1`
@@ -193,12 +198,12 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     rarity: 'common',
     name: '攻撃速度',
     reqLinePoints: 0,
-    baseMaxLv: 16,
-    baseExpCost: 22,
-    costGrowth: 1.23,
+    baseExpCost: 8,
+    linearCost: 2.5,
+    quadCost: 0.12,
     perLvLabel: '攻撃速度',
-    formatTotal: (lv, m) => `攻撃・チャージ速度 +${(lv * 6.5 * m).toFixed(1)}%`,
-    formatDelta: (m) => `+${(6.5 * m).toFixed(1)}%`
+    formatTotal: (lv, m) => `攻撃・チャージ速度 +${(lv * 2.0 * m).toFixed(1)}%`,
+    formatDelta: (_lv, m) => `+${(2.0 * m).toFixed(1)}%`
   },
   {
     id: 'rt_tac_skl',
@@ -206,55 +211,55 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     tier: 2,
     rarity: 'common',
     name: 'スキル威力',
-    reqLinePoints: 3,
-    baseMaxLv: 14,
-    baseExpCost: 34,
-    costGrowth: 1.26,
+    reqLinePoints: 5,
+    baseExpCost: 14,
+    linearCost: 3.5,
+    quadCost: 0.18,
     perLvLabel: 'スキル威力',
-    formatTotal: (lv, m) => `全スキル威力 +${(lv * 11 * m).toFixed(1)}%`,
-    formatDelta: (m) => `+${(11 * m).toFixed(1)}%`
+    formatTotal: (lv, m) => `全スキル威力 +${(lv * 3.5 * m).toFixed(1)}%`,
+    formatDelta: (_lv, m) => `+${(3.5 * m).toFixed(1)}%`
   },
   {
     id: 'rt_tac_eco',
     line: 'tac',
     tier: 3,
     rarity: 'uncommon',
-    name: 'EXP＆CREDIT効率',
-    reqLinePoints: 7,
-    baseMaxLv: 10,
-    baseExpCost: 48,
-    costGrowth: 1.28,
-    perLvLabel: 'EXP/CR効率',
-    formatTotal: (lv, m) => `EXP＆CREDIT獲得 +${(lv * 10 * m).toFixed(1)}%`,
-    formatDelta: (m) => `+${(10 * m).toFixed(1)}%`
+    name: 'EXP獲得効率',
+    reqLinePoints: 12,
+    baseExpCost: 22,
+    linearCost: 5.0,
+    quadCost: 0.25,
+    perLvLabel: 'EXP効率',
+    formatTotal: (lv, m) => `EXP獲得量 +${(lv * 3.5 * m).toFixed(1)}%`,
+    formatDelta: (_lv, m) => `+${(3.5 * m).toFixed(1)}%`
   },
   {
     id: 'rt_tac_rare',
     line: 'tac',
     tier: 4,
     rarity: 'rare',
-    name: '【RARE】追尾ミサイル＆ドローン',
-    reqLinePoints: 12,
-    baseMaxLv: 3,
-    baseExpCost: 130,
-    costGrowth: 1.65,
-    perLvLabel: 'ミサイル+機',
-    formatTotal: (lv) => `追尾ミサイル Lv.${lv} / 援護ドローン +${lv}`,
-    formatDelta: () => `ミサイル＆機体 +1`
+    name: '【RARE】追尾ミサイル',
+    reqLinePoints: 22,
+    baseExpCost: 80,
+    linearCost: 55,
+    quadCost: 14,
+    perLvLabel: '追尾弾',
+    formatTotal: (lv) => `追尾ミサイル Lv.${lv}`,
+    formatDelta: () => `追尾ミサイル +1`
   },
   {
     id: 'rt_tac_epic',
     line: 'tac',
     tier: 5,
     rarity: 'epic',
-    name: '【EPIC】絶対零度＆虚空崩壊',
-    reqLinePoints: 18,
-    baseMaxLv: 2,
-    baseExpCost: 320,
-    costGrowth: 1.9,
-    perLvLabel: '氷+虚空EPIC',
-    formatTotal: (lv) => `絶対零度 Lv.${lv} / 虚空崩壊 Lv.${lv}`,
-    formatDelta: () => `氷＆虚空エピック +1`
+    name: '【EPIC】絶対零度',
+    reqLinePoints: 35,
+    baseExpCost: 180,
+    linearCost: 140,
+    quadCost: 45,
+    perLvLabel: '絶対零度',
+    formatTotal: (lv) => `絶対零度 Lv.${lv}`,
+    formatDelta: () => `絶対零度 +1`
   }
 ];
 
@@ -262,13 +267,6 @@ export function getRunTreeNodeDef(id: RunTreeNodeId): RunTreeNodeDef {
   const found = RUN_TREE_NODES.find((n) => n.id === id);
   if (!found) throw new Error(`Unknown run tree node: ${id}`);
   return found;
-}
-
-export function getRunTreeNodeMaxLv(def: RunTreeNodeDef, charId: CharacterId): number {
-  const apt = CHAR_RUN_TREE_APTITUDES[charId][def.line];
-  if (def.tier > apt.maxTier) return 0;
-  if (def.tier >= 4) return def.baseMaxLv;
-  return Math.max(2, Math.round(def.baseMaxLv * apt.maxLvMult));
 }
 
 export function getRunTreeLinePoints(
@@ -283,7 +281,29 @@ export function getRunTreeLinePoints(
 }
 
 export function getRunTreeNodeCost(def: RunTreeNodeDef, currentLv: number): number {
-  return Math.floor(def.baseExpCost * Math.pow(def.costGrowth, currentLv));
+  return Math.floor(
+    def.baseExpCost + currentLv * def.linearCost + currentLv * currentLv * def.quadCost
+  );
+}
+
+export function calcRunTreeNodeBulk(
+  def: RunTreeNodeDef,
+  currentLv: number,
+  availableExp: number,
+  maxBuy: number
+): { levelsToBuy: number; totalCost: number } {
+  let lv = currentLv;
+  let totalCost = 0;
+  let bought = 0;
+  const cap = Math.max(1, Math.min(maxBuy, 999));
+  while (bought < cap) {
+    const c = getRunTreeNodeCost(def, lv);
+    if (totalCost + c > availableExp) break;
+    totalCost += c;
+    lv += 1;
+    bought += 1;
+  }
+  return { levelsToBuy: bought, totalCost };
 }
 
 export const UPGRADE_DEFS: UpgradeDef[] = [

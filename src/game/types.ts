@@ -38,12 +38,12 @@ export interface RunTreeNodeDef {
   rarity: 'common' | 'uncommon' | 'rare' | 'epic';
   name: string;
   reqLinePoints: number;
-  baseMaxLv: number;
   baseExpCost: number;
-  costGrowth: number;
+  linearCost: number;
+  quadCost: number;
   perLvLabel: string;
   formatTotal: (lv: number, aptMult: number) => string;
-  formatDelta: (aptMult: number) => string;
+  formatDelta: (lv: number, aptMult: number) => string;
 }
 
 export interface CutsceneData {

@@ -34,12 +34,13 @@ import {
   CHAR_RUN_TREE_APTITUDES,
   ROUTE_CHOICES,
   RUN_TREE_NODES,
+  calcRunTreeDamageCut,
+  calcRunTreeNodeBulk,
   calcUpgradeBulk,
   getBiomeForDepth,
   getRunTreeLinePoints,
   getRunTreeNodeCost,
   getRunTreeNodeDef,
-  getRunTreeNodeMaxLv,
   getUpgradeDef,
   rollBossRelicChoices,
   rollProtocolChoices
@@ -256,7 +257,7 @@ export class GameEngine {
   private pendingRouteAfterProtocol = false;
   private runTreeLevels: Partial<Record<RunTreeNodeId, number>> = {};
   private runTreeTotalLv = 0;
-  private nextRandomSkillAtLv = 5;
+  private nextRandomSkillAtLv = 10;
   private activeCutscene: CutsceneData | null = null;
   private postCutsceneMode: GameMode = 'playing';
 
@@ -576,9 +577,7 @@ export class GameEngine {
   private calcNextCheapestRunTreeCost(): number {
     let best = Infinity;
     for (const def of RUN_TREE_NODES) {
-      const maxLv = getRunTreeNodeMaxLv(def, this.activeChar);
       const curLv = this.getRunTreeLv(def.id);
-      if (maxLv <= 0 || curLv >= maxLv) continue;
       const linePts = getRunTreeLinePoints(this.runTreeLevels, def.line);
       if (linePts < def.reqLinePoints) continue;
       const c = getRunTreeNodeCost(def, curLv);
@@ -587,49 +586,45 @@ export class GameEngine {
     return Number.isFinite(best) ? best : 999999;
   }
 
-  public upgradeRunTreeNode(id: RunTreeNodeId): boolean {
+  public upgradeRunTreeNode(id: RunTreeNodeId, count = 1): boolean {
     if (this.mode !== 'run_tree' && this.mode !== 'playing') return false;
     const def = getRunTreeNodeDef(id);
-    const maxLv = getRunTreeNodeMaxLv(def, this.activeChar);
     const curLv = this.getRunTreeLv(id);
-    if (maxLv <= 0 || curLv >= maxLv) return false;
     const linePts = getRunTreeLinePoints(this.runTreeLevels, def.line);
     if (linePts < def.reqLinePoints) return false;
 
-    const cost = getRunTreeNodeCost(def, curLv);
-    if (this.exp < cost) return false;
+    const bulk = calcRunTreeNodeBulk(def, curLv, this.exp, count);
+    if (bulk.levelsToBuy <= 0) return false;
 
-    this.exp -= cost;
-    this.runTreeLevels[id] = curLv + 1;
-    this.runTreeTotalLv += 1;
+    const gained = bulk.levelsToBuy;
+    this.exp -= bulk.totalCost;
+    this.runTreeLevels[id] = curLv + gained;
+    this.runTreeTotalLv += gained;
     this.level = 1 + this.runTreeTotalLv;
 
-    // Immediate effects for HP & Rare/Epic unlock nodes
+    // Immediate effects for HP & Rare/Epic single-attribute unlock nodes
     if (id === 'rt_def_hp') {
       const prevMax = this.maxHp;
       this.maxHp = this.calcMaxHp();
       const diff = Math.max(0, this.maxHp - prevMax);
-      this.grantHealingOrShield(diff + Math.round(this.maxHp * 0.15), false);
+      if (diff > 0) this.hp = Math.min(this.maxHp, this.hp + diff);
     } else if (id === 'rt_atk_rare') {
-      this.protocolStacks.behemoth = (this.protocolStacks.behemoth ?? 0) + 1;
-      this.protocolStacks.chain = (this.protocolStacks.chain ?? 0) + 1;
+      this.protocolStacks.chain = (this.protocolStacks.chain ?? 0) + gained;
     } else if (id === 'rt_atk_epic') {
-      this.protocolStacks.epic_plasma_storm = (this.protocolStacks.epic_plasma_storm ?? 0) + 1;
-      this.protocolStacks.epic_solar_nova = (this.protocolStacks.epic_solar_nova ?? 0) + 1;
+      this.protocolStacks.epic_plasma_storm =
+        (this.protocolStacks.epic_plasma_storm ?? 0) + gained;
     } else if (id === 'rt_def_epic') {
-      this.protocolStacks.dios_backup = (this.protocolStacks.dios_backup ?? 0) + 1;
+      this.protocolStacks.dios_backup = (this.protocolStacks.dios_backup ?? 0) + gained;
     } else if (id === 'rt_tac_rare') {
-      this.protocolStacks.atg_missile = (this.protocolStacks.atg_missile ?? 0) + 1;
-      this.protocolStacks.drone = (this.protocolStacks.drone ?? 0) + 1;
+      this.protocolStacks.atg_missile = (this.protocolStacks.atg_missile ?? 0) + gained;
     } else if (id === 'rt_tac_epic') {
       this.protocolStacks.epic_cryo_singularity =
-        (this.protocolStacks.epic_cryo_singularity ?? 0) + 1;
-      this.protocolStacks.epic_void_collapse = (this.protocolStacks.epic_void_collapse ?? 0) + 1;
+        (this.protocolStacks.epic_cryo_singularity ?? 0) + gained;
     }
 
-    // Every 5 total in-run tree levels grants a Random Protocol Skill Roll (keeps roguelite hype alive!)
+    // Every 10 total in-run tree levels grants a Random Protocol Skill Roll
     while (this.runTreeTotalLv >= this.nextRandomSkillAtLv) {
-      this.nextRandomSkillAtLv += 5;
+      this.nextRandomSkillAtLv += 10;
       this.pendingLevelUps += 1;
       audio.levelUp();
       this.addFloatingText(
@@ -1072,7 +1067,7 @@ export class GameEngine {
     this.pendingRouteAfterProtocol = false;
     this.runTreeLevels = {};
     this.runTreeTotalLv = 0;
-    this.nextRandomSkillAtLv = 5;
+    this.nextRandomSkillAtLv = 10;
     this.activeCutscene = null;
     this.postCutsceneMode = 'playing';
 
@@ -2021,7 +2016,7 @@ export class GameEngine {
       }
     }
     if (asDirectShield) {
-      const shdEff = 1 + this.getRunTreeLv('rt_def_shd') * 0.12 * this.getRunTreeApt('def');
+      const shdEff = 1 + this.getRunTreeLv('rt_def_shd') * 0.04 * this.getRunTreeApt('def');
       this.shield = Math.min(this.calcMaxShield(), this.shield + Math.round(finalAmt * shdEff));
       return;
     }
@@ -2192,7 +2187,7 @@ export class GameEngine {
     const d6 = this.getNodeLv('def_6');
 
     const flatBase = charDef.baseHp + Math.floor(this.save.upgrades.hull * 1.2) + d1 * 10;
-    let mult = 1 + d1 * 0.0055 + this.getRunTreeLv('rt_def_hp') * 0.1 * this.getRunTreeApt('def');
+    let mult = 1 + d1 * 0.0055 + this.getRunTreeLv('rt_def_hp') * 0.03 * this.getRunTreeApt('def');
     if (d6 > 0) mult *= 1 + d6 * 0.02;
     mult *= 1 + this.getStack('repair') * 0.15;
     mult *= 1 + this.getStack('boss_guardian_heart') * 0.35;
@@ -2221,7 +2216,7 @@ export class GameEngine {
     const s4 = this.getNodeLv('skl_4');
 
     const flat = charDef.baseAtk + this.save.upgrades.output * 0.24 + Math.floor(a1 * 0.5);
-    let mult = 1 + a1 * 0.01 + this.getRunTreeLv('rt_atk_base') * 0.09 * this.getRunTreeApt('atk');
+    let mult = 1 + a1 * 0.01 + this.getRunTreeLv('rt_atk_base') * 0.025 * this.getRunTreeApt('atk');
     if (a6 > 0) mult *= 1 + a6 * 0.02;
     if (this.skillRecycleBuffTimer > 0 && s4 > 0) {
       mult *= 1 + s4 * 0.014;
@@ -2314,8 +2309,8 @@ export class GameEngine {
       }
     }
 
-    chance += a2 * 0.0016 + this.getRunTreeLv('rt_atk_crit') * 0.025 * this.getRunTreeApt('atk');
-    mult += a3 * 0.012 + this.getRunTreeLv('rt_atk_cdmg') * 0.14 * this.getRunTreeApt('atk');
+    chance += a2 * 0.0016 + this.getRunTreeLv('rt_atk_crit') * 0.006 * this.getRunTreeApt('atk');
+    mult += a3 * 0.012 + this.getRunTreeLv('rt_atk_cdmg') * 0.04 * this.getRunTreeApt('atk');
 
     chance += this.getStack('crit') * 0.05;
     mult += this.getStack('crit') * 0.15;
@@ -2361,7 +2356,7 @@ export class GameEngine {
       s1 * 0.011 +
       s3 * 0.008 +
       s5 * 0.018 +
-      this.getRunTreeLv('rt_tac_skl') * 0.11 * this.getRunTreeApt('tac');
+      this.getRunTreeLv('rt_tac_skl') * 0.035 * this.getRunTreeApt('tac');
     if (s6 > 0) mult *= 1 + s6 * 0.022;
 
     mult *= 1 + this.getStack('emp_boost') * 0.32;
@@ -2409,7 +2404,7 @@ export class GameEngine {
       this.save.upgrades.clock * 0.0016 +
       s2 * 0.0045 +
       a5 * 0.009 +
-      this.getRunTreeLv('rt_tac_spd') * 0.065 * this.getRunTreeApt('tac') +
+      this.getRunTreeLv('rt_tac_spd') * 0.02 * this.getRunTreeApt('tac') +
       this.getStack('overclock') * 0.18 +
       this.getStack('boss_overload_core') * 0.25;
 
@@ -2452,7 +2447,7 @@ export class GameEngine {
     let red =
       Math.min(0.35, this.save.upgrades.firewall * 0.0007) +
       Math.min(0.35, d2 * 0.0014) +
-      Math.min(0.35, this.getRunTreeLv('rt_def_cut') * 0.022 * this.getRunTreeApt('def')) +
+      calcRunTreeDamageCut(this.getRunTreeLv('rt_def_cut'), this.getRunTreeApt('def')) +
       gear.defPct / 100;
     if (fromEliteOrBoss && d5 > 0) red += Math.min(0.2, d5 * 0.003);
     const greed = gear.cursedEffects.get('abyss_greed');
@@ -2487,11 +2482,7 @@ export class GameEngine {
   private calcMiningMultiplier(): number {
     const d3 = this.getNodeLv('def_3');
 
-    let mult =
-      1 +
-      this.save.upgrades.mining * 0.006 +
-      d3 * 0.0085 +
-      this.getRunTreeLv('rt_tac_eco') * 0.1 * this.getRunTreeApt('tac');
+    let mult = 1 + this.save.upgrades.mining * 0.006 + d3 * 0.0085;
     mult *= 1 + this.getStack('boss_abyss_miner') * 0.55;
     const gear = this.getGearBonuses();
     mult *= 1 + gear.bitPct / 100;
@@ -2681,7 +2672,7 @@ export class GameEngine {
         this.regenAccum = 0;
         const totalRegenPct =
           Math.min(0.05, def3Lv * 0.0002) +
-          runRegenLv * 0.00375 * this.getRunTreeApt('def');
+          runRegenLv * 0.00125 * this.getRunTreeApt('def');
         if (totalRegenPct > 0 && this.hp < this.maxHp) {
           this.grantHealingOrShield(Math.max(1, Math.round(this.maxHp * totalRegenPct)), false);
         }
@@ -4720,17 +4711,14 @@ export class GameEngine {
       this.enemies.splice(idx, 1);
       this.runKills += 1;
       this.runBits += enemy.bitValue;
-      const expMult = 1 + this.getRunTreeLv('rt_tac_eco') * 0.1 * this.getRunTreeApt('tac');
+      const expMult = 1 + this.getRunTreeLv('rt_tac_eco') * 0.035 * this.getRunTreeApt('tac');
       this.exp += Math.round(enemy.expValue * expMult);
       audio.enemyDown();
       this.spawnBurst(enemy.x, enemy.y, enemy.isBoss ? '#ffd43b' : '#ff2a85', enemy.isBoss ? 28 : 12);
 
       const topaz = this.getStack('topaz_barrier');
-      const runShdLv = this.getRunTreeLv('rt_def_shd');
-      const killShield =
-        topaz * 6 + Math.round(runShdLv * 4 * this.getRunTreeApt('def'));
-      if (killShield > 0) {
-        this.grantHealingOrShield(killShield, true);
+      if (topaz > 0) {
+        this.grantHealingOrShield(topaz * 6, true);
       }
 
       const vamp = this.getStack('vampiric');

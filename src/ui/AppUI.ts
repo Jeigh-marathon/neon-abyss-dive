@@ -57,10 +57,10 @@ import {
   PROTOCOL_DEFS,
   RUN_TREE_NODES,
   UPGRADE_DEFS,
+  calcRunTreeNodeBulk,
   calcUpgradeBulk,
   getRunTreeLinePoints,
   getRunTreeNodeCost,
-  getRunTreeNodeMaxLv,
   getUpgradeCost
 } from '../game/constants';
 import type { GameEngine } from '../game/engine';
@@ -2359,8 +2359,8 @@ export class AppUI {
       rt_atk_base: '基礎攻撃',
       rt_atk_crit: '会心率',
       rt_atk_cdmg: '会心倍率',
-      rt_atk_rare: '爆裂雷',
-      rt_atk_epic: '天雷超新星',
+      rt_atk_rare: '電撃連鎖',
+      rt_atk_epic: 'ゼウス雷',
       rt_def_hp: '最大HP',
       rt_def_cut: 'ダメ軽減',
       rt_def_shd: '盾効率',
@@ -2368,9 +2368,9 @@ export class AppUI {
       rt_def_epic: '自動蘇生',
       rt_tac_spd: '攻撃速度',
       rt_tac_skl: 'スキル力',
-      rt_tac_eco: 'EXP/CR',
-      rt_tac_rare: '追尾機',
-      rt_tac_epic: '氷＆虚空'
+      rt_tac_eco: 'EXP効率',
+      rt_tac_rare: '追尾弾',
+      rt_tac_epic: '絶対零度'
     };
 
     const svgPaths: string[] = [];
@@ -2386,29 +2386,25 @@ export class AppUI {
       const t4 = { x: m.cx, y: 244 };
       const t5 = { x: m.cx, y: 310 };
 
-      // Organic root-like cubic bezier curves from CORE -> T1 -> T2/T3 -> T4 -> T5
+      // Organic root-like cubic bezier curves from CORE -> T1 -> T2/T3 -> T4 -> T5 (all unlockable!)
       svgPaths.push(
         `<path d="M ${corePos.x} ${corePos.y + 14} C ${corePos.x} 68, ${t1.x} 62, ${t1.x} ${t1.y}" fill="none" stroke="${m.color}" stroke-width="2.6" opacity="0.82" />`
       );
       svgPaths.push(
-        `<path d="M ${t1.x} ${t1.y} C ${t1.x} 138, ${t2.x} 138, ${t2.x} ${t2.y}" fill="none" stroke="${m.color}" stroke-width="2.2" opacity="${pts >= 3 ? 0.9 : 0.35}" />`
+        `<path d="M ${t1.x} ${t1.y} C ${t1.x} 138, ${t2.x} 138, ${t2.x} ${t2.y}" fill="none" stroke="${m.color}" stroke-width="2.2" opacity="${pts >= 5 ? 0.9 : 0.35}" />`
       );
       svgPaths.push(
-        `<path d="M ${t1.x} ${t1.y} C ${t1.x} 138, ${t3.x} 138, ${t3.x} ${t3.y}" fill="none" stroke="${m.color}" stroke-width="2.2" opacity="${pts >= 7 ? 0.9 : 0.35}" />`
+        `<path d="M ${t1.x} ${t1.y} C ${t1.x} 138, ${t3.x} 138, ${t3.x} ${t3.y}" fill="none" stroke="${m.color}" stroke-width="2.2" opacity="${pts >= 12 ? 0.9 : 0.35}" />`
       );
-      if (apt.maxTier >= 4) {
-        svgPaths.push(
-          `<path d="M ${t2.x} ${t2.y} C ${t2.x} 210, ${t4.x} 210, ${t4.x} ${t4.y}" fill="none" stroke="#ffe047" stroke-width="2.2" opacity="${pts >= 12 ? 0.92 : 0.3}" />`
-        );
-        svgPaths.push(
-          `<path d="M ${t3.x} ${t3.y} C ${t3.x} 210, ${t4.x} 210, ${t4.x} ${t4.y}" fill="none" stroke="#ffe047" stroke-width="2.2" opacity="${pts >= 12 ? 0.92 : 0.3}" />`
-        );
-      }
-      if (apt.maxTier >= 5) {
-        svgPaths.push(
-          `<line x1="${t4.x}" y1="${t4.y}" x2="${t5.x}" y2="${t5.y}" stroke="#d46bff" stroke-width="2.6" opacity="${pts >= 18 ? 0.95 : 0.3}" />`
-        );
-      }
+      svgPaths.push(
+        `<path d="M ${t2.x} ${t2.y} C ${t2.x} 210, ${t4.x} 210, ${t4.x} ${t4.y}" fill="none" stroke="#ffe047" stroke-width="2.2" opacity="${pts >= 22 ? 0.92 : 0.3}" />`
+      );
+      svgPaths.push(
+        `<path d="M ${t3.x} ${t3.y} C ${t3.x} 210, ${t4.x} 210, ${t4.x} ${t4.y}" fill="none" stroke="#ffe047" stroke-width="2.2" opacity="${pts >= 22 ? 0.92 : 0.3}" />`
+      );
+      svgPaths.push(
+        `<line x1="${t4.x}" y1="${t4.y}" x2="${t5.x}" y2="${t5.y}" stroke="#d46bff" stroke-width="2.6" opacity="${pts >= 35 ? 0.95 : 0.3}" />`
+      );
 
       branchCaptionsHtml.push(
         `<div class="runtree-branch-cap" style="left: ${((m.cx / W) * 100).toFixed(1)}%; top: 20%; color: ${m.color};">${m.label} (${pts}Pt) · ${apt.tag}</div>`
@@ -2417,38 +2413,33 @@ export class AppUI {
 
     const nodeBtnsHtml = RUN_TREE_NODES.map((node) => {
       const pos = nodePos[node.id];
-      const maxLv = getRunTreeNodeMaxLv(node, hud.characterId);
       const curLv = hud.runTreeLevels[node.id] ?? 0;
       const linePts = getRunTreeLinePoints(hud.runTreeLevels, node.line);
-      const roleLocked = maxLv <= 0;
-      const reqLocked = !roleLocked && linePts < node.reqLinePoints;
-      const isMax = !roleLocked && curLv >= maxLv;
+      const reqLocked = linePts < node.reqLinePoints;
       const cost = getRunTreeNodeCost(node, curLv);
-      const canBuy = !roleLocked && !reqLocked && !isMax && hud.exp >= cost;
+      const canBuy = !reqLocked && hud.exp >= cost;
       const isSelected = this.selectedRunTreeNode === node.id;
       const rStyle = this.getRarityStyle(node.rarity);
 
       const xPct = ((pos.x / W) * 100).toFixed(2);
       const yPct = ((pos.y / H) * 100).toFixed(2);
-      const stateCls = roleLocked
-        ? 'is-role-locked'
-        : reqLocked
-          ? 'is-locked'
-          : canBuy
-            ? 'is-buyable'
-            : curLv > 0
-              ? 'is-leveled'
-              : 'is-avail';
+      const stateCls = reqLocked
+        ? 'is-locked'
+        : canBuy
+          ? 'is-buyable'
+          : curLv > 0
+            ? 'is-leveled'
+            : 'is-avail';
 
       return `
         <button
           class="runtree-root-node ${stateCls} ${isSelected ? 'is-selected' : ''}"
-          style="left: ${xPct}%; top: ${yPct}%; border-color: ${roleLocked ? 'rgba(255,255,255,0.18)' : rStyle.border}; box-shadow: 0 0 ${isSelected ? '18px' : '10px'} ${roleLocked ? 'transparent' : rStyle.glow};"
+          style="left: ${xPct}%; top: ${yPct}%; border-color: ${rStyle.border}; box-shadow: 0 0 ${isSelected ? '18px' : '10px'} ${rStyle.glow};"
           data-sel-runtree="${node.id}"
           title="${node.name}"
         >
-          <span class="rt-node-name" style="color: ${roleLocked ? 'var(--text-dim)' : rStyle.border};">${shortLabels[node.id]}</span>
-          <span class="rt-node-lv">${roleLocked ? '✕' : reqLocked ? `🔒${node.reqLinePoints}` : `${curLv}/${maxLv}`}</span>
+          <span class="rt-node-name" style="color: ${rStyle.border};">${shortLabels[node.id]}</span>
+          <span class="rt-node-lv">${reqLocked ? `🔒${node.reqLinePoints}` : `Lv.${curLv}`}</span>
         </button>
       `;
     }).join('');
@@ -2458,13 +2449,12 @@ export class AppUI {
       RUN_TREE_NODES.find((n) => n.id === this.selectedRunTreeNode) ?? RUN_TREE_NODES[0];
     const selApt = CHAR_RUN_TREE_APTITUDES[hud.characterId][selNode.line];
     const selLinePts = getRunTreeLinePoints(hud.runTreeLevels, selNode.line);
-    const selMaxLv = getRunTreeNodeMaxLv(selNode, hud.characterId);
     const selCurLv = hud.runTreeLevels[selNode.id] ?? 0;
-    const selCost = getRunTreeNodeCost(selNode, selCurLv);
-    const selRoleLocked = selMaxLv <= 0;
-    const selReqLocked = !selRoleLocked && selLinePts < selNode.reqLinePoints;
-    const selIsMax = !selRoleLocked && selCurLv >= selMaxLv;
-    const selCanBuy = !selRoleLocked && !selReqLocked && !selIsMax && hud.exp >= selCost;
+    const selCost1 = getRunTreeNodeCost(selNode, selCurLv);
+    const selBulk5 = calcRunTreeNodeBulk(selNode, selCurLv, hud.exp, 5);
+    const selBulkMax = calcRunTreeNodeBulk(selNode, selCurLv, hud.exp, 999);
+    const selReqLocked = selLinePts < selNode.reqLinePoints;
+    const selCanBuy1 = !selReqLocked && hud.exp >= selCost1;
     const selStyle = this.getRarityStyle(selNode.rarity);
 
     this.root.innerHTML = `
@@ -2474,7 +2464,7 @@ export class AppUI {
             <div>
               <div class="pixel-num" style="color: var(--cyan); font-size: 12px;">IN-RUN ROOT TREE // ${charDef.name}</div>
               <div style="font-size: 10px; color: var(--text-dim);">
-                総Lv.${hud.runTreeTotalLv} · あと <strong style="color: var(--gold);">${remainToRandom}Lv</strong> でランダムスキル獲得！
+                総Lv.${hud.runTreeTotalLv} · あと <strong style="color: var(--gold);">${remainToRandom}Lv</strong> でランダムスキル獲得！（全ノード上限なし）
               </div>
             </div>
             <div style="display: flex; gap: 6px; align-items: center;">
@@ -2504,33 +2494,45 @@ export class AppUI {
           <div class="runtree-inspector" style="border-color: ${selStyle.border};">
             <div class="runtree-insp-top">
               <div>
-                <span class="choice-tag" style="color: ${lineMeta[selNode.line].color};">${lineMeta[selNode.line].label} · TIER ${selNode.tier} · ${selApt.tag}</span>
+                <span class="choice-tag" style="color: ${lineMeta[selNode.line].color};">${lineMeta[selNode.line].label} · TIER ${selNode.tier} · 適性 ${selApt.tag}</span>
                 <div style="font-size: 13px; font-weight: 800; color: ${selStyle.border};">${selNode.name}</div>
               </div>
-              <span class="upgrade-lv" style="color: ${selStyle.border};">${selRoleLocked ? '🔒 苦手系統' : `LV ${selCurLv} / ${selMaxLv}`}</span>
+              <span class="upgrade-lv" style="color: ${selStyle.border};">LV ${selCurLv} (∞)</span>
             </div>
             <div class="runtree-stat-now">現在合計: ${selNode.formatTotal(selCurLv, selApt.mult)}</div>
             <div class="runtree-stat-next">
               ${
-                selRoleLocked
-                  ? `<span style="color: var(--danger);">🔒 ${charDef.name}はこの系統が苦手なため、この深層ノードは解放できません</span>`
-                  : selReqLocked
-                    ? `<span style="color: #ff9f1c;">🔒 解放条件: ${lineMeta[selNode.line].label}に合計 ${selNode.reqLinePoints}Pt 投資（現在 ${selLinePts}Pt）</span>`
-                    : selIsMax
-                      ? `<span style="color: var(--gold);">★ MAX強化済み</span>`
-                      : `<span style="color: var(--lime);">今回伸び幅: ${selNode.formatDelta(selApt.mult)} ▶ 次Lv合計: ${selNode.formatTotal(selCurLv + 1, selApt.mult)}</span>`
+                selReqLocked
+                  ? `<span style="color: #ff9f1c;">🔒 解放条件: ${lineMeta[selNode.line].label}に合計 ${selNode.reqLinePoints}Pt 投資（現在 ${selLinePts}Pt）</span>`
+                  : `<span style="color: var(--lime);">今回伸び幅: ${selNode.formatDelta(selCurLv, selApt.mult)} ▶ 次Lv合計: ${selNode.formatTotal(selCurLv + 1, selApt.mult)}</span>`
               }
             </div>
-            <div class="btn-row" style="margin-top: 6px;">
+            <div class="btn-row" style="margin-top: 6px; gap: 6px;">
               <button
                 class="upgrade-buy-btn"
-                id="btn-runtree-buy-sel"
-                style="flex: 1; border-color: ${selStyle.border}; color: ${selStyle.border};"
-                ${selCanBuy ? '' : 'disabled'}
+                data-rt-buy-count="1"
+                style="flex: 1.2; border-color: ${selStyle.border}; color: ${selStyle.border};"
+                ${selCanBuy1 ? '' : 'disabled'}
               >
-                ${selRoleLocked ? '解放不可' : selReqLocked ? `要 ${selNode.reqLinePoints}Pt` : selIsMax ? 'MAX' : `強化する (${selCost} EXP)`}
+                ${selReqLocked ? `要 ${selNode.reqLinePoints}Pt` : `+1 (${selCost1} EXP)`}
               </button>
-              <button class="cyber-btn primary" id="btn-runtree-close" style="min-height: 36px; padding: 6px 14px;">▶ 戦闘に戻る</button>
+              <button
+                class="upgrade-buy-btn"
+                data-rt-buy-count="5"
+                style="flex: 1; border-color: ${selStyle.border}; color: ${selStyle.border};"
+                ${selReqLocked || selBulk5.levelsToBuy < 2 ? 'disabled' : ''}
+              >
+                +${selBulk5.levelsToBuy > 1 ? selBulk5.levelsToBuy : 5} (${selBulk5.levelsToBuy > 1 ? selBulk5.totalCost : '-'})
+              </button>
+              <button
+                class="upgrade-buy-btn"
+                data-rt-buy-count="999"
+                style="flex: 1; border-color: var(--lime); color: var(--lime);"
+                ${selReqLocked || selBulkMax.levelsToBuy === 0 ? 'disabled' : ''}
+              >
+                +MAX (+${selBulkMax.levelsToBuy})
+              </button>
+              <button class="cyber-btn primary" id="btn-runtree-close" style="min-height: 36px; padding: 6px 12px;">▶ 戻る</button>
             </div>
           </div>
         </div>
@@ -2545,8 +2547,11 @@ export class AppUI {
         this.renderRunTree(hud);
       });
     });
-    this.root.querySelector('#btn-runtree-buy-sel')?.addEventListener('click', () => {
-      this.engine.upgradeRunTreeNode(selNode.id);
+    this.root.querySelectorAll<HTMLButtonElement>('[data-rt-buy-count]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cnt = Number(btn.dataset.rtBuyCount ?? '1');
+        this.engine.upgradeRunTreeNode(selNode.id, cnt);
+      });
     });
     this.root.querySelector('#btn-rt-open-random')?.addEventListener('click', () => {
       this.engine.closeRunTree();
