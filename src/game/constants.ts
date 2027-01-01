@@ -5,9 +5,286 @@ import type {
   ProtocolId,
   ProtocolRarity,
   RouteChoiceDef,
+  RunTreeLine,
+  RunTreeNodeDef,
+  RunTreeNodeId,
   UpgradeDef,
   UpgradeId
 } from './types';
+
+// =========================================================
+// IN-RUN EXP POINT SKILL TREE (With Character Role Aptitudes!)
+// =========================================================
+export interface CharRunTreeAptitude {
+  mult: number; // Stat scaling multiplier for this line
+  maxTier: 3 | 4 | 5; // Highest tier unlockable on this line (prevents Titan full-ATK or Phantom full-DEF exploits!)
+  maxLvMult: number; // Scales node maxLv on this line
+  tag: string;
+}
+
+export const CHAR_RUN_TREE_APTITUDES: Record<CharacterId, Record<RunTreeLine, CharRunTreeAptitude>> = {
+  striker: {
+    atk: { mult: 1.0, maxTier: 5, maxLvMult: 1.0, tag: '標準 (全解放)' },
+    tac: { mult: 1.15, maxTier: 5, maxLvMult: 1.15, tag: '得意 (+15%)' },
+    def: { mult: 0.8, maxTier: 4, maxLvMult: 0.8, tag: '控えめ (T4迄)' }
+  },
+  phantom: {
+    atk: { mult: 1.25, maxTier: 5, maxLvMult: 1.2, tag: '超得意 (+25%)' },
+    tac: { mult: 1.0, maxTier: 5, maxLvMult: 1.0, tag: '標準 (全解放)' },
+    def: { mult: 0.6, maxTier: 3, maxLvMult: 0.6, tag: '苦手 (T3迄)' }
+  },
+  architect: {
+    atk: { mult: 0.6, maxTier: 3, maxLvMult: 0.6, tag: '苦手 (T3迄)' },
+    tac: { mult: 1.0, maxTier: 5, maxLvMult: 1.0, tag: '標準 (全解放)' },
+    def: { mult: 1.3, maxTier: 5, maxLvMult: 1.25, tag: '超得意 (+30%)' }
+  }
+};
+
+export const RUN_TREE_NODES: RunTreeNodeDef[] = [
+  // === ATK LINE ===
+  {
+    id: 'rt_atk_base',
+    line: 'atk',
+    tier: 1,
+    rarity: 'common',
+    name: '基礎攻撃力',
+    reqLinePoints: 0,
+    baseMaxLv: 20,
+    baseExpCost: 22,
+    costGrowth: 1.22,
+    perLvLabel: '攻撃力',
+    formatTotal: (lv, m) => `基礎攻撃力 +${(lv * 9 * m).toFixed(1)}%`,
+    formatDelta: (m) => `+${(9 * m).toFixed(1)}%`
+  },
+  {
+    id: 'rt_atk_crit',
+    line: 'atk',
+    tier: 2,
+    rarity: 'common',
+    name: 'クリティカル率',
+    reqLinePoints: 3,
+    baseMaxLv: 12,
+    baseExpCost: 34,
+    costGrowth: 1.26,
+    perLvLabel: '会心率',
+    formatTotal: (lv, m) => `会心率 +${(lv * 2.5 * m).toFixed(1)}%`,
+    formatDelta: (m) => `+${(2.5 * m).toFixed(1)}%`
+  },
+  {
+    id: 'rt_atk_cdmg',
+    line: 'atk',
+    tier: 3,
+    rarity: 'uncommon',
+    name: 'クリティカル倍率',
+    reqLinePoints: 7,
+    baseMaxLv: 12,
+    baseExpCost: 52,
+    costGrowth: 1.28,
+    perLvLabel: '会心ダメ',
+    formatTotal: (lv, m) => `会心ダメージ +${(lv * 14 * m).toFixed(1)}%`,
+    formatDelta: (m) => `+${(14 * m).toFixed(1)}%`
+  },
+  {
+    id: 'rt_atk_rare',
+    line: 'atk',
+    tier: 4,
+    rarity: 'rare',
+    name: '【RARE】爆裂＆電撃連鎖',
+    reqLinePoints: 12,
+    baseMaxLv: 3,
+    baseExpCost: 130,
+    costGrowth: 1.65,
+    perLvLabel: '爆裂+電撃',
+    formatTotal: (lv) => `爆裂弾 Lv.${lv} / 電撃連鎖 +${lv}`,
+    formatDelta: () => `爆裂＆連鎖 +1`
+  },
+  {
+    id: 'rt_atk_epic',
+    line: 'atk',
+    tier: 5,
+    rarity: 'epic',
+    name: '【EPIC】天雷＆超新星覚醒',
+    reqLinePoints: 18,
+    baseMaxLv: 2,
+    baseExpCost: 320,
+    costGrowth: 1.9,
+    perLvLabel: '雷+炎EPIC',
+    formatTotal: (lv) => `ゼウス落雷 Lv.${lv} / 超新星 Lv.${lv}`,
+    formatDelta: () => `雷＆炎エピック +1`
+  },
+
+  // === DEF LINE ===
+  {
+    id: 'rt_def_hp',
+    line: 'def',
+    tier: 1,
+    rarity: 'common',
+    name: '最大HP＆即時回復',
+    reqLinePoints: 0,
+    baseMaxLv: 20,
+    baseExpCost: 22,
+    costGrowth: 1.22,
+    perLvLabel: '最大HP',
+    formatTotal: (lv, m) => `最大HP +${(lv * 10 * m).toFixed(1)}%`,
+    formatDelta: (m) => `+${(10 * m).toFixed(1)}% & 回復`
+  },
+  {
+    id: 'rt_def_cut',
+    line: 'def',
+    tier: 2,
+    rarity: 'common',
+    name: 'ダメージカット率',
+    reqLinePoints: 3,
+    baseMaxLv: 12,
+    baseExpCost: 34,
+    costGrowth: 1.26,
+    perLvLabel: '被ダメ軽減',
+    formatTotal: (lv, m) => `被ダメ軽減 +${Math.min(35, lv * 2.2 * m).toFixed(1)}%`,
+    formatDelta: (m) => `+${(2.2 * m).toFixed(1)}%`
+  },
+  {
+    id: 'rt_def_shd',
+    line: 'def',
+    tier: 3,
+    rarity: 'uncommon',
+    name: 'シールド効率＆撃破障壁',
+    reqLinePoints: 7,
+    baseMaxLv: 10,
+    baseExpCost: 52,
+    costGrowth: 1.28,
+    perLvLabel: 'シールド効率',
+    formatTotal: (lv, m) => `シールド効率 +${(lv * 12 * m).toFixed(0)}% / 撃破盾 +${Math.round(lv * 4 * m)}`,
+    formatDelta: (m) => `+${(12 * m).toFixed(0)}%`
+  },
+  {
+    id: 'rt_def_regen',
+    line: 'def',
+    tier: 4,
+    rarity: 'rare',
+    name: '【RARE】毎秒HPリジェネ',
+    reqLinePoints: 12,
+    baseMaxLv: 6,
+    baseExpCost: 130,
+    costGrowth: 1.55,
+    perLvLabel: '毎秒回復',
+    formatTotal: (lv, m) => `毎秒HP自動回復 +${(lv * 0.75 * m).toFixed(2)}%/s`,
+    formatDelta: (m) => `+${(0.75 * m).toFixed(2)}%/s`
+  },
+  {
+    id: 'rt_def_epic',
+    line: 'def',
+    tier: 5,
+    rarity: 'epic',
+    name: '【EPIC】不屈の自動蘇生核',
+    reqLinePoints: 18,
+    baseMaxLv: 2,
+    baseExpCost: 320,
+    costGrowth: 1.9,
+    perLvLabel: '自動蘇生',
+    formatTotal: (lv) => `致死ダメージ無効＆全快蘇生 ×${lv}回`,
+    formatDelta: () => `蘇生回数 +1`
+  },
+
+  // === TAC LINE ===
+  {
+    id: 'rt_tac_spd',
+    line: 'tac',
+    tier: 1,
+    rarity: 'common',
+    name: '攻撃速度',
+    reqLinePoints: 0,
+    baseMaxLv: 16,
+    baseExpCost: 22,
+    costGrowth: 1.23,
+    perLvLabel: '攻撃速度',
+    formatTotal: (lv, m) => `攻撃・チャージ速度 +${(lv * 6.5 * m).toFixed(1)}%`,
+    formatDelta: (m) => `+${(6.5 * m).toFixed(1)}%`
+  },
+  {
+    id: 'rt_tac_skl',
+    line: 'tac',
+    tier: 2,
+    rarity: 'common',
+    name: 'スキル威力',
+    reqLinePoints: 3,
+    baseMaxLv: 14,
+    baseExpCost: 34,
+    costGrowth: 1.26,
+    perLvLabel: 'スキル威力',
+    formatTotal: (lv, m) => `全スキル威力 +${(lv * 11 * m).toFixed(1)}%`,
+    formatDelta: (m) => `+${(11 * m).toFixed(1)}%`
+  },
+  {
+    id: 'rt_tac_eco',
+    line: 'tac',
+    tier: 3,
+    rarity: 'uncommon',
+    name: 'EXP＆CREDIT効率',
+    reqLinePoints: 7,
+    baseMaxLv: 10,
+    baseExpCost: 48,
+    costGrowth: 1.28,
+    perLvLabel: 'EXP/CR効率',
+    formatTotal: (lv, m) => `EXP＆CREDIT獲得 +${(lv * 10 * m).toFixed(1)}%`,
+    formatDelta: (m) => `+${(10 * m).toFixed(1)}%`
+  },
+  {
+    id: 'rt_tac_rare',
+    line: 'tac',
+    tier: 4,
+    rarity: 'rare',
+    name: '【RARE】追尾ミサイル＆ドローン',
+    reqLinePoints: 12,
+    baseMaxLv: 3,
+    baseExpCost: 130,
+    costGrowth: 1.65,
+    perLvLabel: 'ミサイル+機',
+    formatTotal: (lv) => `追尾ミサイル Lv.${lv} / 援護ドローン +${lv}`,
+    formatDelta: () => `ミサイル＆機体 +1`
+  },
+  {
+    id: 'rt_tac_epic',
+    line: 'tac',
+    tier: 5,
+    rarity: 'epic',
+    name: '【EPIC】絶対零度＆虚空崩壊',
+    reqLinePoints: 18,
+    baseMaxLv: 2,
+    baseExpCost: 320,
+    costGrowth: 1.9,
+    perLvLabel: '氷+虚空EPIC',
+    formatTotal: (lv) => `絶対零度 Lv.${lv} / 虚空崩壊 Lv.${lv}`,
+    formatDelta: () => `氷＆虚空エピック +1`
+  }
+];
+
+export function getRunTreeNodeDef(id: RunTreeNodeId): RunTreeNodeDef {
+  const found = RUN_TREE_NODES.find((n) => n.id === id);
+  if (!found) throw new Error(`Unknown run tree node: ${id}`);
+  return found;
+}
+
+export function getRunTreeNodeMaxLv(def: RunTreeNodeDef, charId: CharacterId): number {
+  const apt = CHAR_RUN_TREE_APTITUDES[charId][def.line];
+  if (def.tier > apt.maxTier) return 0;
+  if (def.tier >= 4) return def.baseMaxLv;
+  return Math.max(2, Math.round(def.baseMaxLv * apt.maxLvMult));
+}
+
+export function getRunTreeLinePoints(
+  levels: Partial<Record<RunTreeNodeId, number>>,
+  line: RunTreeLine
+): number {
+  let sum = 0;
+  for (const n of RUN_TREE_NODES) {
+    if (n.line === line) sum += levels[n.id] ?? 0;
+  }
+  return sum;
+}
+
+export function getRunTreeNodeCost(def: RunTreeNodeDef, currentLv: number): number {
+  return Math.floor(def.baseExpCost * Math.pow(def.costGrowth, currentLv));
+}
 
 export const UPGRADE_DEFS: UpgradeDef[] = [
   {
@@ -269,14 +546,14 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     maxStacks: 2
   },
 
-  // === EPIC (ULTRA-RARE ELEMENTAL JACKPOTS) ===
+  // === EPIC (ULTRA-RARE ELEMENTAL JACKPOTS - Rebalanced so they feel hype without breaking the game!) ===
   {
     id: 'epic_plasma_storm',
     rarity: 'epic',
     tag: '★ EPIC // THUNDER GOD',
     name: 'ゼウス・プラズマストーム',
     shortName: '天雷轟沈',
-    description: '【超稀少・雷】攻撃命中時28%で天空から極太プラズマ落雷(320%威力)が降り注ぎ、周囲5体へ高圧電撃連鎖＆スタン！',
+    description: '【超稀少・雷】攻撃命中時18%で天空からプラズマ落雷(185%威力)が降り注ぎ、周囲3体へ高圧電撃連鎖！',
     maxStacks: 3
   },
   {
@@ -285,7 +562,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     tag: '★ EPIC // SOLAR FLARE',
     name: 'ソーラー・スーパーノヴァ',
     shortName: '超新星炎',
-    description: '【超稀少・炎】攻撃命中時24%・撃破時100%で灼熱の超新星大爆発(280%威力)！敵を炎上させ被ダメージ+20%！',
+    description: '【超稀少・炎】攻撃命中時16%・撃破時50%で灼熱の超新星爆発(165%威力)！敵を炎上させ被ダメージ+15%！',
     maxStacks: 3
   },
   {
@@ -294,7 +571,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     tag: '★ EPIC // ABSOLUTE ZERO',
     name: 'アブソリュート・ゼロ',
     shortName: '絶対零度',
-    description: '【超稀少・氷】1.8秒毎に絶対零度ブリザード(240%威力)で敵を凍結減速＆会心被ダメ+45%！凍結撃破で氷塊連鎖爆発！',
+    description: '【超稀少・氷】2.4秒毎に絶対零度ブリザード(145%威力)で敵を凍結減速＆会心被ダメ+25%！凍結撃破で氷塊爆発！',
     maxStacks: 3
   },
   {
@@ -303,7 +580,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     tag: '★ EPIC // SINGULARITY',
     name: 'ヴォイド・コラプス',
     shortName: '虚空崩壊',
-    description: '【超稀少・虚空】攻撃命中時20%でブラックホールを生成し敵を吸引＆連続虚空ダメージ後、380%威力の次元崩壊爆発！',
+    description: '【超稀少・虚空】攻撃命中時13%でブラックホールを生成し敵を吸引＆連続虚空ダメージ後、220%威力の次元崩壊爆発！',
     maxStacks: 3
   },
 
@@ -414,46 +691,55 @@ export function rollProtocolChoices(
   depth: number,
   count = 3
 ): ProtocolDef[] {
-  const candidates = PROTOCOL_DEFS.filter((p) => {
-    if (p.rarity === 'boss') return false;
-    if (p.characterId && p.characterId !== charId) return false;
-    return (stacks[p.id] ?? 0) < p.maxStacks;
-  });
-
+  // Two-stage rarity-first roll so maxing out Common/Uncommon NEVER forces Epic to become 100% guaranteed!
   const depthBonus = Math.min(0.14, depth / 18000);
-  const getWeight = (rarity: ProtocolRarity): number => {
-    switch (rarity) {
-      case 'common':
-        return 58;
-      case 'uncommon':
-        return 28 + depthBonus * 45;
-      case 'exclusive':
-        return 14;
-      case 'rare':
-        return 7 + depthBonus * 55;
-      case 'epic':
-        // Ultra-rare jackpot roll (~0.8% - 1.8% chance) for hype runs!
-        return 0.9 + depthBonus * 8;
-      case 'boss':
-        return 0;
-    }
-  };
+  const rarityWeights: Array<{ rarity: ProtocolRarity; weight: number }> = [
+    { rarity: 'common', weight: 56 },
+    { rarity: 'uncommon', weight: 27 + depthBonus * 45 },
+    { rarity: 'exclusive', weight: 12 },
+    { rarity: 'rare', weight: 6 + depthBonus * 45 },
+    { rarity: 'epic', weight: 0.9 + depthBonus * 6 } // Always stays ultra-rare (~0.9% - 1.7%)!
+  ];
 
-  const pool = [...candidates];
+  const pickedIds = new Set<ProtocolId>();
   const picked: ProtocolDef[] = [];
 
-  while (picked.length < count && pool.length > 0) {
-    const totalWeight = pool.reduce((sum, item) => sum + getWeight(item.rarity), 0);
-    let r = Math.random() * totalWeight;
-    let chosenIdx = 0;
-    for (let i = 0; i < pool.length; i++) {
-      r -= getWeight(pool[i].rarity);
+  const getAvailInRarity = (r: ProtocolRarity): ProtocolDef[] =>
+    PROTOCOL_DEFS.filter(
+      (p) =>
+        p.rarity === r &&
+        !pickedIds.has(p.id) &&
+        (!p.characterId || p.characterId === charId) &&
+        (stacks[p.id] ?? 0) < p.maxStacks
+    );
+
+  // Fallback ladder never upgrades into Epic!
+  const fallbackOrder: ProtocolRarity[] = ['common', 'uncommon', 'exclusive', 'rare'];
+
+  for (let slot = 0; slot < count; slot++) {
+    const totalW = rarityWeights.reduce((s, w) => s + w.weight, 0);
+    let r = Math.random() * totalW;
+    let rolledRarity: ProtocolRarity = 'common';
+    for (const rw of rarityWeights) {
+      r -= rw.weight;
       if (r <= 0) {
-        chosenIdx = i;
+        rolledRarity = rw.rarity;
         break;
       }
     }
-    picked.push(pool.splice(chosenIdx, 1)[0]);
+
+    let bucket = getAvailInRarity(rolledRarity);
+    if (bucket.length === 0) {
+      for (const fb of fallbackOrder) {
+        bucket = getAvailInRarity(fb);
+        if (bucket.length > 0) break;
+      }
+    }
+    if (bucket.length === 0) break;
+
+    const chosen = bucket[Math.floor(Math.random() * bucket.length)];
+    pickedIds.add(chosen.id);
+    picked.push(chosen);
   }
 
   return picked;

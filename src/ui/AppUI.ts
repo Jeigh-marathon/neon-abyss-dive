@@ -52,7 +52,17 @@ import {
   isCreditNodeUnlocked,
   isSpecialUpgradeAvailable
 } from '../game/characters';
-import { PROTOCOL_DEFS, UPGRADE_DEFS, calcUpgradeBulk, getUpgradeCost } from '../game/constants';
+import {
+  CHAR_RUN_TREE_APTITUDES,
+  PROTOCOL_DEFS,
+  RUN_TREE_NODES,
+  UPGRADE_DEFS,
+  calcUpgradeBulk,
+  getRunTreeLinePoints,
+  getRunTreeNodeCost,
+  getRunTreeNodeMaxLv,
+  getUpgradeCost
+} from '../game/constants';
 import type { GameEngine } from '../game/engine';
 import { getCharacterSprites, getSpriteDataUrl } from '../game/sprites';
 import {
@@ -76,6 +86,8 @@ import type {
   ProtocolId,
   ProtocolRarity,
   RouteId,
+  RunTreeLine,
+  RunTreeNodeId,
   SaveData,
   SlotKey,
   SpecialUpgradeNodeId,
@@ -130,6 +142,7 @@ export class AppUI {
   private bossHpText?: HTMLElement;
   private bossFill?: HTMLElement;
   private buffsWrap?: HTMLElement;
+  private runTreeBtn?: HTMLButtonElement;
   private levelUpBtn?: HTMLButtonElement;
   private holdBtn?: HTMLButtonElement;
   private skill1Btn?: HTMLButtonElement;
@@ -167,6 +180,16 @@ export class AppUI {
         this.renderedMode = 'paused';
         this.renderedKey = key;
         this.renderPauseMenu(hud, save);
+      }
+      return;
+    }
+
+    if (hud.mode === 'run_tree') {
+      const key = `runtree_${hud.exp}_${hud.runTreeTotalLv}_${hud.pendingLevelUps}_${JSON.stringify(hud.runTreeLevels)}`;
+      if (modeChanged || this.renderedKey !== key) {
+        this.renderedMode = 'run_tree';
+        this.renderedKey = key;
+        this.renderRunTree(hud);
       }
       return;
     }
@@ -1649,7 +1672,10 @@ export class AppUI {
             </div>
             <span class="upgrade-lv" style="color: var(--cyan);">LV ${lv} / ${DEFAULT_SLOT_MAX_LEVEL}</span>
           </div>
-          <div class="insp-track-stat" style="color: #9af9ff;">${getDefaultSlotStatText(slot, lv)}</div>
+          <div class="insp-track-stat" style="color: #9af9ff;">
+            現在合計: ${getDefaultSlotStatText(slot, lv)}
+            ${!isMax ? `<span style="color: var(--lime); margin-left: 6px;">▶ 次Lv: ${getDefaultSlotStatText(slot, lv + 1)}</span>` : ''}
+          </div>
           <div class="insp-track-graph">${this.buildStatGraphHtml(save, slot, 0)}</div>
           <div class="insp-track-desc">${desc}</div>
           <div class="insp-track-action">
@@ -1746,7 +1772,10 @@ export class AppUI {
             </div>
             <span class="upgrade-lv" style="color: ${tierColor};">${lvBadgeText}</span>
           </div>
-          <div class="insp-track-stat" style="color: var(--text-main);">${def.statText(effLv)}</div>
+          <div class="insp-track-stat" style="color: var(--text-main);">
+            現在合計: ${def.statText(effLv)}
+            ${!isMax ? `<span style="color: var(--lime); margin-left: 6px;">▶ 次Lv: ${def.statText(effLv + 1)}</span>` : ''}
+          </div>
           <div class="insp-track-graph">
             <div class="step-bonus-line fixed-step-box">★ 効果 / 解放: ${def.stepBonusDesc}</div>
           </div>
@@ -1833,7 +1862,11 @@ export class AppUI {
             </span>
           </div>
           <div class="insp-track-stat" style="color: #fff3bf;">
-            ${unlocked ? vDef.levelStatText(vLv) : '未解放: 開放時点でビルドが劇的に変化＆直接Lv強化が解禁！'}
+            ${
+              unlocked
+                ? `現在合計: ${vDef.levelStatText(vLv)}${!isMax ? ` ▶ 次Lv: ${vDef.levelStatText(vLv + 1)}` : ''}`
+                : '未解放: 開放時点でビルドが劇的に変化＆直接Lv強化が解禁！'
+            }
           </div>
           <div class="insp-track-graph">${this.buildStatGraphHtml(save, vDef.slot, vDef.variantNum)}</div>
           <div class="insp-track-desc">${vDef.description}</div>
@@ -1925,7 +1958,10 @@ export class AppUI {
           </div>
           <span class="upgrade-lv" style="color: #ff9f1c;">LV ${lv} / ${uDef.maxLevel}</span>
         </div>
-        <div class="insp-track-stat" style="color: #ffd8a8;">${uDef.statText(lv)}</div>
+        <div class="insp-track-stat" style="color: #ffd8a8;">
+          現在合計: ${uDef.statText(lv)}
+          ${!isMax ? `<span style="color: var(--lime); margin-left: 6px;">▶ 次Lv: ${uDef.statText(lv + 1)}</span>` : ''}
+        </div>
         <div class="insp-track-graph">${this.buildStatGraphHtml(save, uDef.slot, uDef.variantNum)}</div>
         <div class="insp-track-desc">${uDef.description} ✨ ${uDef.vfxNote}</div>
         <div class="insp-track-action">
@@ -2282,6 +2318,120 @@ export class AppUI {
     });
   }
 
+  private renderRunTree(hud: HudSnapshot): void {
+    const charDef = getCharacterDef(hud.characterId);
+    const lines: Array<{ key: RunTreeLine; title: string; color: string }> = [
+      { key: 'atk', title: '攻撃 (ATK)', color: '#ff5e62' },
+      { key: 'def', title: '防御 (DEF)', color: '#39ff14' },
+      { key: 'tac', title: '戦術 (TAC)', color: '#00f0ff' }
+    ];
+    const remainToRandom = Math.max(0, hud.nextRandomSkillAtLv - hud.runTreeTotalLv);
+
+    const colsHtml = lines
+      .map((ln) => {
+        const apt = CHAR_RUN_TREE_APTITUDES[hud.characterId][ln.key];
+        const linePts = getRunTreeLinePoints(hud.runTreeLevels, ln.key);
+        const nodes = RUN_TREE_NODES.filter((n) => n.line === ln.key);
+
+        const nodesHtml = nodes
+          .map((node) => {
+            const maxLv = getRunTreeNodeMaxLv(node, hud.characterId);
+            const curLv = hud.runTreeLevels[node.id] ?? 0;
+            const cost = getRunTreeNodeCost(node, curLv);
+            const roleLocked = maxLv <= 0;
+            const reqLocked = !roleLocked && linePts < node.reqLinePoints;
+            const isMax = !roleLocked && curLv >= maxLv;
+            const canBuy = !roleLocked && !reqLocked && !isMax && hud.exp >= cost;
+            const rStyle = this.getRarityStyle(node.rarity);
+
+            return `
+              <div class="runtree-node-card ${roleLocked || reqLocked ? 'is-locked' : ''}" style="border-color: ${rStyle.border};">
+                <div class="runtree-node-head">
+                  <span style="color: ${rStyle.border}; font-weight: bold;">${node.name}</span>
+                  <span style="color: var(--text-dim); font-size: 9px;">${roleLocked ? '🔒' : `LV ${curLv}/${maxLv}`}</span>
+                </div>
+                <div class="runtree-stat-now">現在合計: ${node.formatTotal(curLv, apt.mult)}</div>
+                <div class="runtree-stat-next">
+                  ${
+                    roleLocked
+                      ? `<span style="color: var(--danger);">🔒 ${charDef.name}は苦手系統のため解放不可</span>`
+                      : reqLocked
+                        ? `<span style="color: #ff9f1c;">🔒 この系統に合計 ${node.reqLinePoints}Pt 投資で解放 (現在 ${linePts}Pt)</span>`
+                        : isMax
+                          ? `<span style="color: var(--gold);">★ MAX強化済み</span>`
+                          : `<span style="color: var(--lime);">今回伸び幅: ${node.formatDelta(apt.mult)} ▶ ${node.formatTotal(curLv + 1, apt.mult)}</span>`
+                  }
+                </div>
+                ${
+                  !roleLocked && !reqLocked
+                    ? `<button
+                        class="upgrade-buy-btn runtree-buy-btn"
+                        data-runtree-buy="${node.id}"
+                        ${canBuy ? '' : 'disabled'}
+                      >
+                        ${isMax ? 'MAX' : `強化 (${cost} EXP)`}
+                      </button>`
+                    : ''
+                }
+              </div>
+            `;
+          })
+          .join('');
+
+        return `
+          <div class="runtree-col">
+            <div class="runtree-col-head" style="border-color: ${ln.color};">
+              <span style="color: ${ln.color}; font-weight: bold;">${ln.title}</span>
+              <span class="kit-chip" style="border-color: ${ln.color}; color: ${ln.color};">${apt.tag} // ${linePts}Pt</span>
+            </div>
+            <div class="runtree-col-nodes">${nodesHtml}</div>
+          </div>
+        `;
+      })
+      .join('');
+
+    this.root.innerHTML = `
+      <div class="overlay-backdrop top-aligned">
+        <div class="modal-panel wide-modal" style="max-height: 92vh; overflow-y: auto;">
+          <div class="upgrade-header">
+            <div>
+              <div class="pixel-num" style="color: var(--cyan); font-size: 13px;">IN-RUN BUILD TREE // ${charDef.name}</div>
+              <div style="font-size: 11px; color: var(--text-dim);">
+                撃破EXPで自由強化（総Lv.${hud.runTreeTotalLv} / あと <strong style="color: var(--gold);">${remainToRandom}Lv</strong> でランダムスキル獲得！）
+              </div>
+            </div>
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <div class="bit-badge" style="color: var(--lime);">EXP ${hud.exp}</div>
+              ${
+                hud.pendingLevelUps > 0
+                  ? `<button class="icon-btn" id="btn-rt-open-random" style="border-color: var(--gold); color: var(--gold);">★ ランダムスキル (+${hud.pendingLevelUps})</button>`
+                  : ''
+              }
+            </div>
+          </div>
+          <div class="runtree-grid">${colsHtml}</div>
+          <div class="btn-row" style="margin-top: 10px;">
+            <button class="cyber-btn primary" id="btn-runtree-close">▶ 戦闘に戻る</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-runtree-buy]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.runtreeBuy as RunTreeNodeId;
+        this.engine.upgradeRunTreeNode(id);
+      });
+    });
+    this.root.querySelector('#btn-rt-open-random')?.addEventListener('click', () => {
+      this.engine.closeRunTree();
+      this.engine.openPendingProtocol();
+    });
+    this.root.querySelector('#btn-runtree-close')?.addEventListener('click', () => {
+      this.engine.closeRunTree();
+    });
+  }
+
   private renderPauseMenu(hud: HudSnapshot, save: SaveData): void {
     const charDef = getCharacterDef(hud.characterId);
     const tree = save.charTrees[hud.characterId];
@@ -2533,7 +2683,10 @@ export class AppUI {
         <div class="action-stack interactive">
           <div class="action-subbar">
             <button class="sub-action-btn levelup-ready" id="btn-levelup-open" style="display: none;">
-              ★ SKILL UP (+1)
+              ★ RANDOM SKILL (+1)
+            </button>
+            <button class="sub-action-btn" id="btn-runtree-open" style="border-color: var(--cyan); color: var(--cyan);">
+              ⚡ TREE (0)
             </button>
             <button class="sub-action-btn" id="btn-hold-toggle">
               ▶ ADVANCE
@@ -2578,6 +2731,7 @@ export class AppUI {
     this.bossHpText = this.root.querySelector('#hud-boss-hp') as HTMLElement;
     this.bossFill = this.root.querySelector('#hud-boss-fill') as HTMLElement;
     this.buffsWrap = this.root.querySelector('#hud-buffs') as HTMLElement;
+    this.runTreeBtn = this.root.querySelector('#btn-runtree-open') as HTMLButtonElement;
     this.levelUpBtn = this.root.querySelector('#btn-levelup-open') as HTMLButtonElement;
     this.holdBtn = this.root.querySelector('#btn-hold-toggle') as HTMLButtonElement;
 
@@ -2595,6 +2749,10 @@ export class AppUI {
     this.levelUpBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       this.engine.openPendingProtocol();
+    });
+    this.runTreeBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.engine.openRunTree();
     });
     this.holdBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -2628,7 +2786,7 @@ export class AppUI {
     }
     if (this.shieldFill) this.shieldFill.style.width = `${shieldPct}%`;
     if (this.expFill) this.expFill.style.width = `${expPct}%`;
-    if (this.expText) this.expText.textContent = `LV ${hud.level}`;
+    if (this.expText) this.expText.textContent = `LV ${hud.level} // EXP ${hud.exp}`;
     if (this.depthVal) {
       this.depthVal.textContent = `${hud.depth}m`;
       this.depthVal.style.color = hud.biomeAccent;
@@ -2653,9 +2811,18 @@ export class AppUI {
     if (this.levelUpBtn) {
       if (hud.pendingLevelUps > 0) {
         this.levelUpBtn.style.display = 'inline-flex';
-        this.levelUpBtn.textContent = `★ SKILL UP (+${hud.pendingLevelUps})`;
+        this.levelUpBtn.textContent = `★ RANDOM (+${hud.pendingLevelUps})`;
       } else {
         this.levelUpBtn.style.display = 'none';
+      }
+    }
+    if (this.runTreeBtn) {
+      const canUpgradeAny = hud.exp >= hud.expToNext;
+      this.runTreeBtn.textContent = canUpgradeAny ? `⚡ TREE! (${hud.exp})` : `⚡ TREE (${hud.exp})`;
+      if (canUpgradeAny) {
+        this.runTreeBtn.classList.add('levelup-ready');
+      } else {
+        this.runTreeBtn.classList.remove('levelup-ready');
       }
     }
 

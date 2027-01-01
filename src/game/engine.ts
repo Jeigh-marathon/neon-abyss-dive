@@ -31,9 +31,15 @@ import {
 } from './characters';
 import {
   BIOMES,
+  CHAR_RUN_TREE_APTITUDES,
   ROUTE_CHOICES,
+  RUN_TREE_NODES,
   calcUpgradeBulk,
   getBiomeForDepth,
+  getRunTreeLinePoints,
+  getRunTreeNodeCost,
+  getRunTreeNodeDef,
+  getRunTreeNodeMaxLv,
   getUpgradeDef,
   rollBossRelicChoices,
   rollProtocolChoices
@@ -72,6 +78,8 @@ import type {
   ProtocolId,
   RouteId,
   RunStats,
+  RunTreeLine,
+  RunTreeNodeId,
   SaveData,
   SlotKey,
   SpecialUpgradeNodeId,
@@ -246,6 +254,9 @@ export class GameEngine {
   private protocolStacks: Partial<Record<ProtocolId, number>> = {};
   private pendingChoices: ProtocolDef[] = [];
   private pendingRouteAfterProtocol = false;
+  private runTreeLevels: Partial<Record<RunTreeNodeId, number>> = {};
+  private runTreeTotalLv = 0;
+  private nextRandomSkillAtLv = 5;
   private activeCutscene: CutsceneData | null = null;
   private postCutsceneMode: GameMode = 'playing';
 
@@ -540,6 +551,100 @@ export class GameEngine {
     if (this.mode !== 'paused') return;
     this.mode = 'playing';
     this.emitHud();
+  }
+
+  public openRunTree(): void {
+    if (this.mode !== 'playing') return;
+    this.mode = 'run_tree';
+    this.emitHud();
+  }
+
+  public closeRunTree(): void {
+    if (this.mode !== 'run_tree') return;
+    this.mode = 'playing';
+    this.emitHud();
+  }
+
+  private getRunTreeLv(id: RunTreeNodeId): number {
+    return this.runTreeLevels[id] ?? 0;
+  }
+
+  private getRunTreeApt(line: RunTreeLine): number {
+    return CHAR_RUN_TREE_APTITUDES[this.activeChar][line].mult;
+  }
+
+  private calcNextCheapestRunTreeCost(): number {
+    let best = Infinity;
+    for (const def of RUN_TREE_NODES) {
+      const maxLv = getRunTreeNodeMaxLv(def, this.activeChar);
+      const curLv = this.getRunTreeLv(def.id);
+      if (maxLv <= 0 || curLv >= maxLv) continue;
+      const linePts = getRunTreeLinePoints(this.runTreeLevels, def.line);
+      if (linePts < def.reqLinePoints) continue;
+      const c = getRunTreeNodeCost(def, curLv);
+      if (c < best) best = c;
+    }
+    return Number.isFinite(best) ? best : 999999;
+  }
+
+  public upgradeRunTreeNode(id: RunTreeNodeId): boolean {
+    if (this.mode !== 'run_tree' && this.mode !== 'playing') return false;
+    const def = getRunTreeNodeDef(id);
+    const maxLv = getRunTreeNodeMaxLv(def, this.activeChar);
+    const curLv = this.getRunTreeLv(id);
+    if (maxLv <= 0 || curLv >= maxLv) return false;
+    const linePts = getRunTreeLinePoints(this.runTreeLevels, def.line);
+    if (linePts < def.reqLinePoints) return false;
+
+    const cost = getRunTreeNodeCost(def, curLv);
+    if (this.exp < cost) return false;
+
+    this.exp -= cost;
+    this.runTreeLevels[id] = curLv + 1;
+    this.runTreeTotalLv += 1;
+    this.level = 1 + this.runTreeTotalLv;
+
+    // Immediate effects for HP & Rare/Epic unlock nodes
+    if (id === 'rt_def_hp') {
+      const prevMax = this.maxHp;
+      this.maxHp = this.calcMaxHp();
+      const diff = Math.max(0, this.maxHp - prevMax);
+      this.grantHealingOrShield(diff + Math.round(this.maxHp * 0.15), false);
+    } else if (id === 'rt_atk_rare') {
+      this.protocolStacks.behemoth = (this.protocolStacks.behemoth ?? 0) + 1;
+      this.protocolStacks.chain = (this.protocolStacks.chain ?? 0) + 1;
+    } else if (id === 'rt_atk_epic') {
+      this.protocolStacks.epic_plasma_storm = (this.protocolStacks.epic_plasma_storm ?? 0) + 1;
+      this.protocolStacks.epic_solar_nova = (this.protocolStacks.epic_solar_nova ?? 0) + 1;
+    } else if (id === 'rt_def_epic') {
+      this.protocolStacks.dios_backup = (this.protocolStacks.dios_backup ?? 0) + 1;
+    } else if (id === 'rt_tac_rare') {
+      this.protocolStacks.atg_missile = (this.protocolStacks.atg_missile ?? 0) + 1;
+      this.protocolStacks.drone = (this.protocolStacks.drone ?? 0) + 1;
+    } else if (id === 'rt_tac_epic') {
+      this.protocolStacks.epic_cryo_singularity =
+        (this.protocolStacks.epic_cryo_singularity ?? 0) + 1;
+      this.protocolStacks.epic_void_collapse = (this.protocolStacks.epic_void_collapse ?? 0) + 1;
+    }
+
+    // Every 5 total in-run tree levels grants a Random Protocol Skill Roll (keeps roguelite hype alive!)
+    while (this.runTreeTotalLv >= this.nextRandomSkillAtLv) {
+      this.nextRandomSkillAtLv += 5;
+      this.pendingLevelUps += 1;
+      audio.levelUp();
+      this.addFloatingText(
+        this.playerX,
+        this.playerY - 46,
+        '★ RANDOM SKILL READY!',
+        '#ffe047',
+        1.2
+      );
+    }
+
+    this.expToNext = this.calcNextCheapestRunTreeCost();
+    audio.upgradeBuy();
+    this.emitHud();
+    return true;
   }
 
   public retreatRun(): void {
@@ -965,6 +1070,9 @@ export class GameEngine {
     this.protocolStacks = {};
     this.pendingChoices = [];
     this.pendingRouteAfterProtocol = false;
+    this.runTreeLevels = {};
+    this.runTreeTotalLv = 0;
+    this.nextRandomSkillAtLv = 5;
     this.activeCutscene = null;
     this.postCutsceneMode = 'playing';
 
@@ -972,7 +1080,7 @@ export class GameEngine {
     this.hp = this.maxHp;
     this.shield = 0;
     this.exp = 0;
-    this.expToNext = 32;
+    this.expToNext = this.calcNextCheapestRunTreeCost();
     this.level = 1;
 
     this.fireMaxInterval = this.calcFireInterval();
@@ -1913,7 +2021,8 @@ export class GameEngine {
       }
     }
     if (asDirectShield) {
-      this.shield = Math.min(this.calcMaxShield(), this.shield + finalAmt);
+      const shdEff = 1 + this.getRunTreeLv('rt_def_shd') * 0.12 * this.getRunTreeApt('def');
+      this.shield = Math.min(this.calcMaxShield(), this.shield + Math.round(finalAmt * shdEff));
       return;
     }
     const missing = this.maxHp - this.hp;
@@ -2083,7 +2192,7 @@ export class GameEngine {
     const d6 = this.getNodeLv('def_6');
 
     const flatBase = charDef.baseHp + Math.floor(this.save.upgrades.hull * 1.2) + d1 * 10;
-    let mult = 1 + d1 * 0.0055;
+    let mult = 1 + d1 * 0.0055 + this.getRunTreeLv('rt_def_hp') * 0.1 * this.getRunTreeApt('def');
     if (d6 > 0) mult *= 1 + d6 * 0.02;
     mult *= 1 + this.getStack('repair') * 0.15;
     mult *= 1 + this.getStack('boss_guardian_heart') * 0.35;
@@ -2112,7 +2221,7 @@ export class GameEngine {
     const s4 = this.getNodeLv('skl_4');
 
     const flat = charDef.baseAtk + this.save.upgrades.output * 0.24 + Math.floor(a1 * 0.5);
-    let mult = 1 + a1 * 0.01;
+    let mult = 1 + a1 * 0.01 + this.getRunTreeLv('rt_atk_base') * 0.09 * this.getRunTreeApt('atk');
     if (a6 > 0) mult *= 1 + a6 * 0.02;
     if (this.skillRecycleBuffTimer > 0 && s4 > 0) {
       mult *= 1 + s4 * 0.014;
@@ -2205,8 +2314,8 @@ export class GameEngine {
       }
     }
 
-    chance += a2 * 0.0016;
-    mult += a3 * 0.012;
+    chance += a2 * 0.0016 + this.getRunTreeLv('rt_atk_crit') * 0.025 * this.getRunTreeApt('atk');
+    mult += a3 * 0.012 + this.getRunTreeLv('rt_atk_cdmg') * 0.14 * this.getRunTreeApt('atk');
 
     chance += this.getStack('crit') * 0.05;
     mult += this.getStack('crit') * 0.15;
@@ -2247,7 +2356,12 @@ export class GameEngine {
     const s5 = this.getNodeLv('skl_5');
     const s6 = this.getNodeLv('skl_6');
 
-    let mult = 1 + s1 * 0.011 + s3 * 0.008 + s5 * 0.018;
+    let mult =
+      1 +
+      s1 * 0.011 +
+      s3 * 0.008 +
+      s5 * 0.018 +
+      this.getRunTreeLv('rt_tac_skl') * 0.11 * this.getRunTreeApt('tac');
     if (s6 > 0) mult *= 1 + s6 * 0.022;
 
     mult *= 1 + this.getStack('emp_boost') * 0.32;
@@ -2295,6 +2409,7 @@ export class GameEngine {
       this.save.upgrades.clock * 0.0016 +
       s2 * 0.0045 +
       a5 * 0.009 +
+      this.getRunTreeLv('rt_tac_spd') * 0.065 * this.getRunTreeApt('tac') +
       this.getStack('overclock') * 0.18 +
       this.getStack('boss_overload_core') * 0.25;
 
@@ -2337,6 +2452,7 @@ export class GameEngine {
     let red =
       Math.min(0.35, this.save.upgrades.firewall * 0.0007) +
       Math.min(0.35, d2 * 0.0014) +
+      Math.min(0.35, this.getRunTreeLv('rt_def_cut') * 0.022 * this.getRunTreeApt('def')) +
       gear.defPct / 100;
     if (fromEliteOrBoss && d5 > 0) red += Math.min(0.2, d5 * 0.003);
     const greed = gear.cursedEffects.get('abyss_greed');
@@ -2371,7 +2487,11 @@ export class GameEngine {
   private calcMiningMultiplier(): number {
     const d3 = this.getNodeLv('def_3');
 
-    let mult = 1 + this.save.upgrades.mining * 0.006 + d3 * 0.0085;
+    let mult =
+      1 +
+      this.save.upgrades.mining * 0.006 +
+      d3 * 0.0085 +
+      this.getRunTreeLv('rt_tac_eco') * 0.1 * this.getRunTreeApt('tac');
     mult *= 1 + this.getStack('boss_abyss_miner') * 0.55;
     const gear = this.getGearBonuses();
     mult *= 1 + gear.bitPct / 100;
@@ -2553,14 +2673,17 @@ export class GameEngine {
     }
 
     const def3Lv = this.getNodeLv('def_3');
+    const runRegenLv = this.getRunTreeLv('rt_def_regen');
     const guardianStacks = this.getStack('boss_guardian_heart');
-    if (def3Lv > 0 || guardianStacks > 0) {
+    if (def3Lv > 0 || runRegenLv > 0 || guardianStacks > 0) {
       this.regenAccum += dt;
       if (this.regenAccum >= 0.5) {
         this.regenAccum = 0;
-        if (def3Lv > 0 && this.hp < this.maxHp) {
-          const regenPct = Math.min(0.05, def3Lv * 0.0002);
-          this.grantHealingOrShield(Math.max(1, Math.round(this.maxHp * regenPct)), false);
+        const totalRegenPct =
+          Math.min(0.05, def3Lv * 0.0002) +
+          runRegenLv * 0.00375 * this.getRunTreeApt('def');
+        if (totalRegenPct > 0 && this.hp < this.maxHp) {
+          this.grantHealingOrShield(Math.max(1, Math.round(this.maxHp * totalRegenPct)), false);
         }
         if (guardianStacks > 0 && this.shield < this.maxHp * 0.5) {
           this.grantHealingOrShield(
@@ -2785,13 +2908,13 @@ export class GameEngine {
       }
     }
 
-    // EPIC: Absolute Zero Cryo Blizzard periodic burst!
+    // EPIC: Absolute Zero Cryo Blizzard periodic burst (rebalanced 2.4s / 145% dmg)!
     const cryoStacks = this.getStack('epic_cryo_singularity');
     if (cryoStacks > 0 && inEncounter && this.mode === 'playing') {
       this.cryoTimer -= dt;
       if (this.cryoTimer <= 0) {
-        this.cryoTimer = Math.max(1.1, 1.8 - (cryoStacks - 1) * 0.25);
-        const cryoDmg = Math.round(this.calcAttackDamage() * (2.4 + (cryoStacks - 1) * 1.1));
+        this.cryoTimer = Math.max(1.5, 2.4 - (cryoStacks - 1) * 0.3);
+        const cryoDmg = Math.round(this.calcAttackDamage() * (1.45 + (cryoStacks - 1) * 0.65));
         this.triggerScreenFlash('#5ce1ff', 0.15);
         this.screenShake = Math.max(this.screenShake, 7);
         for (const t of [...this.enemies]) {
@@ -4406,10 +4529,10 @@ export class GameEngine {
       this.damageEnemy(target, flurryDmg, true, '#ff4d1a', true);
     }
 
-    // === ULTRA-RARE EPIC ELEMENTAL PROCS (DOPAMINE OVERDRIVE!) ===
+    // === ULTRA-RARE EPIC ELEMENTAL PROCS (Flashy VFX preserved, damage/proc tuned!) ===
     const plasmaStorm = this.getStack('epic_plasma_storm');
-    if (plasmaStorm > 0 && !p.homing && Math.random() < 0.28) {
-      const boltDmg = Math.round(this.calcAttackDamage() * (3.2 + (plasmaStorm - 1) * 1.4));
+    if (plasmaStorm > 0 && !p.homing && Math.random() < 0.18) {
+      const boltDmg = Math.round(this.calcAttackDamage() * (1.85 + (plasmaStorm - 1) * 0.8));
       this.screenShake = Math.max(this.screenShake, 9);
       this.triggerScreenFlash('#00f0ff', 0.12);
       this.beamEffects.push({
@@ -4442,24 +4565,24 @@ export class GameEngine {
         life: 0.26
       });
       this.spawnBurst(target.x, target.y, '#00f0ff', 14);
-      target.stunTimer = Math.max(target.stunTimer, target.isBoss ? 0.2 : 0.45);
+      target.stunTimer = Math.max(target.stunTimer, target.isBoss ? 0.15 : 0.3);
       this.damageEnemy(target, boltDmg, true, '#00f0ff');
-      this.triggerChainLightning(target, Math.round(boltDmg * 0.6), 4 + plasmaStorm);
+      this.triggerChainLightning(target, Math.round(boltDmg * 0.5), 2 + plasmaStorm);
     }
 
     const solarNova = this.getStack('epic_solar_nova');
-    if (solarNova > 0 && !p.homing && Math.random() < 0.24) {
+    if (solarNova > 0 && !p.homing && Math.random() < 0.16) {
       this.triggerSolarNova(target.x, target.y, solarNova);
     }
 
     const voidCollapse = this.getStack('epic_void_collapse');
-    if (voidCollapse > 0 && !p.homing && this.gravityWells.length < 3 && Math.random() < 0.2) {
-      const wellDmg = Math.round(this.calcAttackDamage() * (1.25 + (voidCollapse - 1) * 0.6));
+    if (voidCollapse > 0 && !p.homing && this.gravityWells.length < 3 && Math.random() < 0.13) {
+      const wellDmg = Math.round(this.calcAttackDamage() * (0.75 + (voidCollapse - 1) * 0.35));
       this.gravityWells.push({
         x: target.x,
         y: target.y,
-        life: 2.0,
-        tickTimer: 0.12,
+        life: 1.8,
+        tickTimer: 0.15,
         damage: wellDmg,
         vfxTier: 2 + Math.min(1, voidCollapse - 1)
       });
@@ -4478,7 +4601,7 @@ export class GameEngine {
   }
 
   private triggerSolarNova(x: number, y: number, stacks: number): void {
-    const novaDmg = Math.round(this.calcAttackDamage() * (2.8 + (stacks - 1) * 1.25));
+    const novaDmg = Math.round(this.calcAttackDamage() * (1.65 + (stacks - 1) * 0.7));
     const radius = 135 + stacks * 22;
     this.screenShake = Math.max(this.screenShake, 8);
     this.triggerScreenFlash('#ff6b1a', 0.12);
@@ -4569,10 +4692,10 @@ export class GameEngine {
 
     let damage = rawDamage;
     if (enemy.burnTimer && enemy.burnTimer > 0) {
-      damage = Math.round(damage * 1.2);
+      damage = Math.round(damage * 1.15);
     }
     if (isCrit && enemy.freezeTimer && enemy.freezeTimer > 0) {
-      damage = Math.round(damage * 1.45);
+      damage = Math.round(damage * 1.25);
     }
     if (enemy.isBoss || enemy.isElite) {
       const accSlayer = (this.getGearBonuses().accessoryTraits.acc_boss_slayer ?? 0) / 100;
@@ -4597,13 +4720,17 @@ export class GameEngine {
       this.enemies.splice(idx, 1);
       this.runKills += 1;
       this.runBits += enemy.bitValue;
-      this.exp += enemy.expValue;
+      const expMult = 1 + this.getRunTreeLv('rt_tac_eco') * 0.1 * this.getRunTreeApt('tac');
+      this.exp += Math.round(enemy.expValue * expMult);
       audio.enemyDown();
       this.spawnBurst(enemy.x, enemy.y, enemy.isBoss ? '#ffd43b' : '#ff2a85', enemy.isBoss ? 28 : 12);
 
       const topaz = this.getStack('topaz_barrier');
-      if (topaz > 0) {
-        this.grantHealingOrShield(topaz * 6, true);
+      const runShdLv = this.getRunTreeLv('rt_def_shd');
+      const killShield =
+        topaz * 6 + Math.round(runShdLv * 4 * this.getRunTreeApt('def'));
+      if (killShield > 0) {
+        this.grantHealingOrShield(killShield, true);
       }
 
       const vamp = this.getStack('vampiric');
@@ -4658,16 +4785,16 @@ export class GameEngine {
         }
       }
 
-      // EPIC Solar Nova guaranteed detonation on kill!
+      // EPIC Solar Nova 50% detonation on kill!
       const solarNovaKill = this.getStack('epic_solar_nova');
-      if (solarNovaKill > 0 && !isSecondaryBlast) {
+      if (solarNovaKill > 0 && !isSecondaryBlast && Math.random() < 0.5) {
         this.triggerSolarNova(enemy.x, enemy.y, solarNovaKill);
       }
 
       // EPIC Cryo Shatter chain explosion when killing a frozen enemy!
       const cryoKill = this.getStack('epic_cryo_singularity');
       if (cryoKill > 0 && enemy.freezeTimer && enemy.freezeTimer > 0 && !isSecondaryBlast) {
-        const shatterDmg = Math.round(this.calcAttackDamage() * (2.6 + (cryoKill - 1) * 1.1));
+        const shatterDmg = Math.round(this.calcAttackDamage() * (1.5 + (cryoKill - 1) * 0.65));
         this.shockwaves.push({
           x: enemy.x,
           y: enemy.y,
@@ -4703,10 +4830,8 @@ export class GameEngine {
         }
       }
 
-      while (this.exp >= this.expToNext) {
-        this.exp -= this.expToNext;
-        this.grantLevelUp();
-      }
+      // EXP now accumulates as spendable In-Run Tree points (no forced auto-levelup)!
+      this.expToNext = this.calcNextCheapestRunTreeCost();
 
       if (enemy.isBoss) {
         this.runBossKills += 1;
@@ -4848,16 +4973,6 @@ export class GameEngine {
     this.runCores += amount;
     this.save.cores += amount;
     persistSaveData(this.save);
-  }
-
-  private grantLevelUp(): void {
-    this.level += 1;
-    // Steep exponential required EXP curve so staying on shallow layers quickly loses efficiency!
-    this.expToNext = Math.floor(32 * Math.pow(1.32, this.level - 1));
-    this.pendingLevelUps += 1;
-    audio.levelUp();
-    this.addFloatingText(this.playerX, this.playerY - 40, `LV ${this.level}! SKILL READY`, '#39ff14', 1.15);
-    this.emitHud();
   }
 
   private damagePlayer(rawDamage: number, attacker?: Enemy): void {
@@ -6053,6 +6168,9 @@ export class GameEngine {
       holdMode: this.holdMode,
       threatLevel: this.threatLevel,
       pendingLevelUps: this.pendingLevelUps,
+      runTreeLevels: { ...this.runTreeLevels },
+      runTreeTotalLv: this.runTreeTotalLv,
+      nextRandomSkillAtLv: this.nextRandomSkillAtLv,
       activeRouteName: routeDef ? routeDef.tag : 'STANDARD',
       activeBoss: boss
         ? { name: boss.bossName ?? 'GUARDIAN', hp: Math.max(0, Math.ceil(boss.hp)), maxHp: boss.maxHp }

@@ -2,6 +2,7 @@ export type GameMode =
   | 'title'
   | 'playing'
   | 'paused'
+  | 'run_tree'
   | 'levelup'
   | 'boss_reward'
   | 'cutscene'
@@ -10,6 +11,40 @@ export type GameMode =
   | 'upgrades'
   | 'global_upgrades'
   | 'equipment';
+
+export type RunTreeLine = 'atk' | 'def' | 'tac';
+
+export type RunTreeNodeId =
+  | 'rt_atk_base'
+  | 'rt_atk_crit'
+  | 'rt_atk_cdmg'
+  | 'rt_atk_rare'
+  | 'rt_atk_epic'
+  | 'rt_def_hp'
+  | 'rt_def_cut'
+  | 'rt_def_shd'
+  | 'rt_def_regen'
+  | 'rt_def_epic'
+  | 'rt_tac_spd'
+  | 'rt_tac_skl'
+  | 'rt_tac_eco'
+  | 'rt_tac_rare'
+  | 'rt_tac_epic';
+
+export interface RunTreeNodeDef {
+  id: RunTreeNodeId;
+  line: RunTreeLine;
+  tier: 1 | 2 | 3 | 4 | 5;
+  rarity: 'common' | 'uncommon' | 'rare' | 'epic';
+  name: string;
+  reqLinePoints: number;
+  baseMaxLv: number;
+  baseExpCost: number;
+  costGrowth: number;
+  perLvLabel: string;
+  formatTotal: (lv: number, aptMult: number) => string;
+  formatDelta: (aptMult: number) => string;
+}
 
 export interface CutsceneData {
   id: string;
@@ -554,6 +589,9 @@ export interface HudSnapshot {
   holdMode: boolean;
   threatLevel: number;
   pendingLevelUps: number;
+  runTreeLevels: Partial<Record<RunTreeNodeId, number>>;
+  runTreeTotalLv: number;
+  nextRandomSkillAtLv: number;
   activeRouteName: string;
   activeBoss: { name: string; hp: number; maxHp: number } | null;
   protocolStacks: Partial<Record<ProtocolId, number>>;
