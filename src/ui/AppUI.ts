@@ -126,6 +126,7 @@ export class AppUI {
   private selectedGearSlot: GearSlot | null = null;
   private equipStatFilters = new Set<GearStatKey>();
   private equipFilterLogic: 'and' | 'or' = 'and';
+  private selectedRunTreeNode: RunTreeNodeId = 'rt_atk_base';
 
   // Cached playing HUD elements
   private hpFill?: HTMLElement;
@@ -185,7 +186,7 @@ export class AppUI {
     }
 
     if (hud.mode === 'run_tree') {
-      const key = `runtree_${hud.exp}_${hud.runTreeTotalLv}_${hud.pendingLevelUps}_${JSON.stringify(hud.runTreeLevels)}`;
+      const key = `runtree_${this.selectedRunTreeNode}_${hud.exp}_${hud.runTreeTotalLv}_${hud.pendingLevelUps}_${JSON.stringify(hud.runTreeLevels)}`;
       if (modeChanged || this.renderedKey !== key) {
         this.renderedMode = 'run_tree';
         this.renderedKey = key;
@@ -2320,108 +2321,232 @@ export class AppUI {
 
   private renderRunTree(hud: HudSnapshot): void {
     const charDef = getCharacterDef(hud.characterId);
-    const lines: Array<{ key: RunTreeLine; title: string; color: string }> = [
-      { key: 'atk', title: '攻撃 (ATK)', color: '#ff5e62' },
-      { key: 'def', title: '防御 (DEF)', color: '#39ff14' },
-      { key: 'tac', title: '戦術 (TAC)', color: '#00f0ff' }
-    ];
     const remainToRandom = Math.max(0, hud.nextRandomSkillAtLv - hud.runTreeTotalLv);
 
-    const colsHtml = lines
-      .map((ln) => {
-        const apt = CHAR_RUN_TREE_APTITUDES[hud.characterId][ln.key];
-        const linePts = getRunTreeLinePoints(hud.runTreeLevels, ln.key);
-        const nodes = RUN_TREE_NODES.filter((n) => n.line === ln.key);
+    // Visual root-branching SVG coordinates (W=640, H=350):
+    // Top CORE splits like roots into 3 branches (ATK / DEF / TAC),
+    // each Tier 1 trunk forks into Tier 2 & Tier 3 sub-roots, converging into deep Tier 4 (RARE) -> Tier 5 (EPIC)!
+    const W = 640;
+    const H = 350;
+    const corePos = { x: 320, y: 34 };
+    const lineMeta: Record<RunTreeLine, { cx: number; color: string; label: string }> = {
+      atk: { cx: 112, color: '#ff5e62', label: '攻撃 ATK' },
+      def: { cx: 320, color: '#39ff14', label: '防御 DEF' },
+      tac: { cx: 528, color: '#00f0ff', label: '戦術 TAC' }
+    };
 
-        const nodesHtml = nodes
-          .map((node) => {
-            const maxLv = getRunTreeNodeMaxLv(node, hud.characterId);
-            const curLv = hud.runTreeLevels[node.id] ?? 0;
-            const cost = getRunTreeNodeCost(node, curLv);
-            const roleLocked = maxLv <= 0;
-            const reqLocked = !roleLocked && linePts < node.reqLinePoints;
-            const isMax = !roleLocked && curLv >= maxLv;
-            const canBuy = !roleLocked && !reqLocked && !isMax && hud.exp >= cost;
-            const rStyle = this.getRarityStyle(node.rarity);
+    const nodePos: Record<RunTreeNodeId, { x: number; y: number }> = {
+      rt_atk_base: { x: 112, y: 104 },
+      rt_atk_crit: { x: 64, y: 174 },
+      rt_atk_cdmg: { x: 160, y: 174 },
+      rt_atk_rare: { x: 112, y: 244 },
+      rt_atk_epic: { x: 112, y: 310 },
 
-            return `
-              <div class="runtree-node-card ${roleLocked || reqLocked ? 'is-locked' : ''}" style="border-color: ${rStyle.border};">
-                <div class="runtree-node-head">
-                  <span style="color: ${rStyle.border}; font-weight: bold;">${node.name}</span>
-                  <span style="color: var(--text-dim); font-size: 9px;">${roleLocked ? '🔒' : `LV ${curLv}/${maxLv}`}</span>
-                </div>
-                <div class="runtree-stat-now">現在合計: ${node.formatTotal(curLv, apt.mult)}</div>
-                <div class="runtree-stat-next">
-                  ${
-                    roleLocked
-                      ? `<span style="color: var(--danger);">🔒 ${charDef.name}は苦手系統のため解放不可</span>`
-                      : reqLocked
-                        ? `<span style="color: #ff9f1c;">🔒 この系統に合計 ${node.reqLinePoints}Pt 投資で解放 (現在 ${linePts}Pt)</span>`
-                        : isMax
-                          ? `<span style="color: var(--gold);">★ MAX強化済み</span>`
-                          : `<span style="color: var(--lime);">今回伸び幅: ${node.formatDelta(apt.mult)} ▶ ${node.formatTotal(curLv + 1, apt.mult)}</span>`
-                  }
-                </div>
-                ${
-                  !roleLocked && !reqLocked
-                    ? `<button
-                        class="upgrade-buy-btn runtree-buy-btn"
-                        data-runtree-buy="${node.id}"
-                        ${canBuy ? '' : 'disabled'}
-                      >
-                        ${isMax ? 'MAX' : `強化 (${cost} EXP)`}
-                      </button>`
-                    : ''
-                }
-              </div>
-            `;
-          })
-          .join('');
+      rt_def_hp: { x: 320, y: 104 },
+      rt_def_cut: { x: 272, y: 174 },
+      rt_def_shd: { x: 368, y: 174 },
+      rt_def_regen: { x: 320, y: 244 },
+      rt_def_epic: { x: 320, y: 310 },
 
-        return `
-          <div class="runtree-col">
-            <div class="runtree-col-head" style="border-color: ${ln.color};">
-              <span style="color: ${ln.color}; font-weight: bold;">${ln.title}</span>
-              <span class="kit-chip" style="border-color: ${ln.color}; color: ${ln.color};">${apt.tag} // ${linePts}Pt</span>
-            </div>
-            <div class="runtree-col-nodes">${nodesHtml}</div>
-          </div>
-        `;
-      })
-      .join('');
+      rt_tac_spd: { x: 528, y: 104 },
+      rt_tac_skl: { x: 480, y: 174 },
+      rt_tac_eco: { x: 576, y: 174 },
+      rt_tac_rare: { x: 528, y: 244 },
+      rt_tac_epic: { x: 528, y: 310 }
+    };
+
+    const shortLabels: Record<RunTreeNodeId, string> = {
+      rt_atk_base: '基礎攻撃',
+      rt_atk_crit: '会心率',
+      rt_atk_cdmg: '会心倍率',
+      rt_atk_rare: '爆裂雷',
+      rt_atk_epic: '天雷超新星',
+      rt_def_hp: '最大HP',
+      rt_def_cut: 'ダメ軽減',
+      rt_def_shd: '盾効率',
+      rt_def_regen: 'HP再生',
+      rt_def_epic: '自動蘇生',
+      rt_tac_spd: '攻撃速度',
+      rt_tac_skl: 'スキル力',
+      rt_tac_eco: 'EXP/CR',
+      rt_tac_rare: '追尾機',
+      rt_tac_epic: '氷＆虚空'
+    };
+
+    const svgPaths: string[] = [];
+    const branchCaptionsHtml: string[] = [];
+
+    (['atk', 'def', 'tac'] as RunTreeLine[]).forEach((ln) => {
+      const m = lineMeta[ln];
+      const apt = CHAR_RUN_TREE_APTITUDES[hud.characterId][ln];
+      const pts = getRunTreeLinePoints(hud.runTreeLevels, ln);
+      const t1 = { x: m.cx, y: 104 };
+      const t2 = { x: m.cx - 48, y: 174 };
+      const t3 = { x: m.cx + 48, y: 174 };
+      const t4 = { x: m.cx, y: 244 };
+      const t5 = { x: m.cx, y: 310 };
+
+      // Organic root-like cubic bezier curves from CORE -> T1 -> T2/T3 -> T4 -> T5
+      svgPaths.push(
+        `<path d="M ${corePos.x} ${corePos.y + 14} C ${corePos.x} 68, ${t1.x} 62, ${t1.x} ${t1.y}" fill="none" stroke="${m.color}" stroke-width="2.6" opacity="0.82" />`
+      );
+      svgPaths.push(
+        `<path d="M ${t1.x} ${t1.y} C ${t1.x} 138, ${t2.x} 138, ${t2.x} ${t2.y}" fill="none" stroke="${m.color}" stroke-width="2.2" opacity="${pts >= 3 ? 0.9 : 0.35}" />`
+      );
+      svgPaths.push(
+        `<path d="M ${t1.x} ${t1.y} C ${t1.x} 138, ${t3.x} 138, ${t3.x} ${t3.y}" fill="none" stroke="${m.color}" stroke-width="2.2" opacity="${pts >= 7 ? 0.9 : 0.35}" />`
+      );
+      if (apt.maxTier >= 4) {
+        svgPaths.push(
+          `<path d="M ${t2.x} ${t2.y} C ${t2.x} 210, ${t4.x} 210, ${t4.x} ${t4.y}" fill="none" stroke="#ffe047" stroke-width="2.2" opacity="${pts >= 12 ? 0.92 : 0.3}" />`
+        );
+        svgPaths.push(
+          `<path d="M ${t3.x} ${t3.y} C ${t3.x} 210, ${t4.x} 210, ${t4.x} ${t4.y}" fill="none" stroke="#ffe047" stroke-width="2.2" opacity="${pts >= 12 ? 0.92 : 0.3}" />`
+        );
+      }
+      if (apt.maxTier >= 5) {
+        svgPaths.push(
+          `<line x1="${t4.x}" y1="${t4.y}" x2="${t5.x}" y2="${t5.y}" stroke="#d46bff" stroke-width="2.6" opacity="${pts >= 18 ? 0.95 : 0.3}" />`
+        );
+      }
+
+      branchCaptionsHtml.push(
+        `<div class="runtree-branch-cap" style="left: ${((m.cx / W) * 100).toFixed(1)}%; top: 20%; color: ${m.color};">${m.label} (${pts}Pt) · ${apt.tag}</div>`
+      );
+    });
+
+    const nodeBtnsHtml = RUN_TREE_NODES.map((node) => {
+      const pos = nodePos[node.id];
+      const maxLv = getRunTreeNodeMaxLv(node, hud.characterId);
+      const curLv = hud.runTreeLevels[node.id] ?? 0;
+      const linePts = getRunTreeLinePoints(hud.runTreeLevels, node.line);
+      const roleLocked = maxLv <= 0;
+      const reqLocked = !roleLocked && linePts < node.reqLinePoints;
+      const isMax = !roleLocked && curLv >= maxLv;
+      const cost = getRunTreeNodeCost(node, curLv);
+      const canBuy = !roleLocked && !reqLocked && !isMax && hud.exp >= cost;
+      const isSelected = this.selectedRunTreeNode === node.id;
+      const rStyle = this.getRarityStyle(node.rarity);
+
+      const xPct = ((pos.x / W) * 100).toFixed(2);
+      const yPct = ((pos.y / H) * 100).toFixed(2);
+      const stateCls = roleLocked
+        ? 'is-role-locked'
+        : reqLocked
+          ? 'is-locked'
+          : canBuy
+            ? 'is-buyable'
+            : curLv > 0
+              ? 'is-leveled'
+              : 'is-avail';
+
+      return `
+        <button
+          class="runtree-root-node ${stateCls} ${isSelected ? 'is-selected' : ''}"
+          style="left: ${xPct}%; top: ${yPct}%; border-color: ${roleLocked ? 'rgba(255,255,255,0.18)' : rStyle.border}; box-shadow: 0 0 ${isSelected ? '18px' : '10px'} ${roleLocked ? 'transparent' : rStyle.glow};"
+          data-sel-runtree="${node.id}"
+          title="${node.name}"
+        >
+          <span class="rt-node-name" style="color: ${roleLocked ? 'var(--text-dim)' : rStyle.border};">${shortLabels[node.id]}</span>
+          <span class="rt-node-lv">${roleLocked ? '✕' : reqLocked ? `🔒${node.reqLinePoints}` : `${curLv}/${maxLv}`}</span>
+        </button>
+      `;
+    }).join('');
+
+    // Selected node bottom inspector
+    const selNode =
+      RUN_TREE_NODES.find((n) => n.id === this.selectedRunTreeNode) ?? RUN_TREE_NODES[0];
+    const selApt = CHAR_RUN_TREE_APTITUDES[hud.characterId][selNode.line];
+    const selLinePts = getRunTreeLinePoints(hud.runTreeLevels, selNode.line);
+    const selMaxLv = getRunTreeNodeMaxLv(selNode, hud.characterId);
+    const selCurLv = hud.runTreeLevels[selNode.id] ?? 0;
+    const selCost = getRunTreeNodeCost(selNode, selCurLv);
+    const selRoleLocked = selMaxLv <= 0;
+    const selReqLocked = !selRoleLocked && selLinePts < selNode.reqLinePoints;
+    const selIsMax = !selRoleLocked && selCurLv >= selMaxLv;
+    const selCanBuy = !selRoleLocked && !selReqLocked && !selIsMax && hud.exp >= selCost;
+    const selStyle = this.getRarityStyle(selNode.rarity);
 
     this.root.innerHTML = `
       <div class="overlay-backdrop top-aligned">
-        <div class="modal-panel wide-modal" style="max-height: 92vh; overflow-y: auto;">
+        <div class="modal-panel wide-modal runtree-visual-modal">
           <div class="upgrade-header">
             <div>
-              <div class="pixel-num" style="color: var(--cyan); font-size: 13px;">IN-RUN BUILD TREE // ${charDef.name}</div>
-              <div style="font-size: 11px; color: var(--text-dim);">
-                撃破EXPで自由強化（総Lv.${hud.runTreeTotalLv} / あと <strong style="color: var(--gold);">${remainToRandom}Lv</strong> でランダムスキル獲得！）
+              <div class="pixel-num" style="color: var(--cyan); font-size: 12px;">IN-RUN ROOT TREE // ${charDef.name}</div>
+              <div style="font-size: 10px; color: var(--text-dim);">
+                総Lv.${hud.runTreeTotalLv} · あと <strong style="color: var(--gold);">${remainToRandom}Lv</strong> でランダムスキル獲得！
               </div>
             </div>
-            <div style="display: flex; gap: 8px; align-items: center;">
+            <div style="display: flex; gap: 6px; align-items: center;">
               <div class="bit-badge" style="color: var(--lime);">EXP ${hud.exp}</div>
               ${
                 hud.pendingLevelUps > 0
-                  ? `<button class="icon-btn" id="btn-rt-open-random" style="border-color: var(--gold); color: var(--gold);">★ ランダムスキル (+${hud.pendingLevelUps})</button>`
+                  ? `<button class="icon-btn" id="btn-rt-open-random" style="border-color: var(--gold); color: var(--gold);">★ RANDOM (+${hud.pendingLevelUps})</button>`
                   : ''
               }
             </div>
           </div>
-          <div class="runtree-grid">${colsHtml}</div>
-          <div class="btn-row" style="margin-top: 10px;">
-            <button class="cyber-btn primary" id="btn-runtree-close">▶ 戦闘に戻る</button>
+
+          <div class="runtree-canvas-scroll">
+            <div class="runtree-canvas-board">
+              <svg class="tree-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+                ${svgPaths.join('')}
+              </svg>
+              <div class="runtree-core-hub" style="left: 50%; top: ${((corePos.y / H) * 100).toFixed(2)}%;">
+                <span>${charDef.name} CORE</span>
+                <span style="color: var(--lime);">EXP ${hud.exp}</span>
+              </div>
+              ${branchCaptionsHtml.join('')}
+              ${nodeBtnsHtml}
+            </div>
+          </div>
+
+          <div class="runtree-inspector" style="border-color: ${selStyle.border};">
+            <div class="runtree-insp-top">
+              <div>
+                <span class="choice-tag" style="color: ${lineMeta[selNode.line].color};">${lineMeta[selNode.line].label} · TIER ${selNode.tier} · ${selApt.tag}</span>
+                <div style="font-size: 13px; font-weight: 800; color: ${selStyle.border};">${selNode.name}</div>
+              </div>
+              <span class="upgrade-lv" style="color: ${selStyle.border};">${selRoleLocked ? '🔒 苦手系統' : `LV ${selCurLv} / ${selMaxLv}`}</span>
+            </div>
+            <div class="runtree-stat-now">現在合計: ${selNode.formatTotal(selCurLv, selApt.mult)}</div>
+            <div class="runtree-stat-next">
+              ${
+                selRoleLocked
+                  ? `<span style="color: var(--danger);">🔒 ${charDef.name}はこの系統が苦手なため、この深層ノードは解放できません</span>`
+                  : selReqLocked
+                    ? `<span style="color: #ff9f1c;">🔒 解放条件: ${lineMeta[selNode.line].label}に合計 ${selNode.reqLinePoints}Pt 投資（現在 ${selLinePts}Pt）</span>`
+                    : selIsMax
+                      ? `<span style="color: var(--gold);">★ MAX強化済み</span>`
+                      : `<span style="color: var(--lime);">今回伸び幅: ${selNode.formatDelta(selApt.mult)} ▶ 次Lv合計: ${selNode.formatTotal(selCurLv + 1, selApt.mult)}</span>`
+              }
+            </div>
+            <div class="btn-row" style="margin-top: 6px;">
+              <button
+                class="upgrade-buy-btn"
+                id="btn-runtree-buy-sel"
+                style="flex: 1; border-color: ${selStyle.border}; color: ${selStyle.border};"
+                ${selCanBuy ? '' : 'disabled'}
+              >
+                ${selRoleLocked ? '解放不可' : selReqLocked ? `要 ${selNode.reqLinePoints}Pt` : selIsMax ? 'MAX' : `強化する (${selCost} EXP)`}
+              </button>
+              <button class="cyber-btn primary" id="btn-runtree-close" style="min-height: 36px; padding: 6px 14px;">▶ 戦闘に戻る</button>
+            </div>
           </div>
         </div>
       </div>
     `;
 
-    this.root.querySelectorAll<HTMLButtonElement>('[data-runtree-buy]').forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>('[data-sel-runtree]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const id = btn.dataset.runtreeBuy as RunTreeNodeId;
-        this.engine.upgradeRunTreeNode(id);
+        const id = btn.dataset.selRuntree as RunTreeNodeId;
+        this.selectedRunTreeNode = id;
+        this.renderedKey = '';
+        this.renderRunTree(hud);
       });
+    });
+    this.root.querySelector('#btn-runtree-buy-sel')?.addEventListener('click', () => {
+      this.engine.upgradeRunTreeNode(selNode.id);
     });
     this.root.querySelector('#btn-rt-open-random')?.addEventListener('click', () => {
       this.engine.closeRunTree();

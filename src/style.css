@@ -2236,3 +2236,126 @@ body,
   font-size: 10px;
   width: 100%;
 }
+
+/* Root-Branching Visual In-Run Tree */
+.runtree-visual-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 94vh;
+  overflow: hidden;
+}
+
+.runtree-canvas-scroll {
+  overflow: auto;
+  background: radial-gradient(circle at 50% 10%, rgba(0, 240, 255, 0.12), #030712 72%);
+  border: 1px solid rgba(0, 240, 255, 0.28);
+  border-radius: 6px;
+}
+
+.runtree-canvas-board {
+  position: relative;
+  width: 640px;
+  min-width: 640px;
+  height: 350px;
+  margin: 0 auto;
+}
+
+.runtree-core-hub {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 4px 12px;
+  border: 2px solid var(--cyan);
+  border-radius: 16px;
+  background: rgba(4, 12, 28, 0.94);
+  box-shadow: 0 0 16px rgba(0, 240, 255, 0.5);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--cyan);
+  white-space: nowrap;
+  z-index: 3;
+}
+
+.runtree-branch-cap {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-size: 9px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-shadow: 0 1px 4px #000;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.runtree-root-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 2.5px solid;
+  background: rgba(6, 12, 26, 0.94);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  z-index: 3;
+  transition: transform 0.12s ease;
+}
+
+.runtree-root-node.is-selected {
+  transform: translate(-50%, -50%) scale(1.12);
+  background: rgba(16, 26, 52, 0.98);
+}
+
+.runtree-root-node.is-buyable {
+  animation: runNodePulse 1.4s ease-in-out infinite;
+}
+
+@keyframes runNodePulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.32); }
+}
+
+.runtree-root-node.is-locked {
+  opacity: 0.52;
+}
+
+.runtree-root-node.is-role-locked {
+  opacity: 0.25;
+}
+
+.rt-node-name {
+  font-size: 8.5px;
+  font-weight: 800;
+  line-height: 1.05;
+  text-align: center;
+}
+
+.rt-node-lv {
+  font-size: 8px;
+  font-family: 'Press Start 2P', monospace;
+  color: var(--text-main);
+}
+
+.runtree-inspector {
+  background: rgba(6, 12, 26, 0.95);
+  border: 1.5px solid;
+  border-radius: 6px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.runtree-insp-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
