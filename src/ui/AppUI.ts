@@ -224,7 +224,9 @@ export class AppUI {
       }
       const statFilterKey = [...this.equipStatFilters].sort().join(',');
       const gachaIds = this.engine.getLastGachaItems().map((g) => g.uid).join(',');
-      const chestKey = CHEST_RARITIES.map((r) => save.chests[r] ?? 0).join(',');
+      const chestKey = CHEST_RARITIES.map(
+        (r) => `${save.chests[r] ?? 0}:${this.engine.getSpecialChestRemainingToday(r)}`
+      ).join(',');
       const key = `equip_${this.viewingChar}_${this.selectedGearSlot ?? 'root'}_${this.equipFilterLogic}_${statFilterKey}_${save.bits}_${save.cores}_${save.platinum}_${chestKey}_${save.lastAdChestDate ?? ''}_${gachaIds}_${save.maxGearPresets}_${save.activeEventMode}_${JSON.stringify(save.equippedGearByChar[this.viewingChar])}_${JSON.stringify(save.gearPresets)}_${save.gearInventory.length}_${save.gearInventory[0]?.uid ?? ''}`;
       if (modeChanged || this.renderedKey !== key) {
         this.renderedMode = 'equipment';
@@ -474,6 +476,9 @@ export class AppUI {
     const chestCardsHtml = CHEST_RARITIES.map((rarity) => {
       const meta = CHEST_META[rarity];
       const count = save.chests[rarity] ?? 0;
+      const coreRemain = this.engine.getSpecialChestRemainingToday(rarity);
+      const canBuyCore = coreRemain > 0 && save.cores >= meta.cores;
+      const canBuyPlat = save.platinum >= meta.platinum;
       return `
         <div class="chest-card" style="border-color: ${meta.color}; box-shadow: 0 0 10px ${meta.glow};">
           <div class="chest-card-head">
@@ -486,8 +491,10 @@ export class AppUI {
             <button class="icon-btn" data-open-chest="${rarity}" data-chest-count="${Math.max(1, count)}" style="border-color: var(--lime); color: var(--lime);" ${count > 1 ? '' : 'disabled'}>全開</button>
           </div>
           <div class="chest-btn-row">
-            <button class="icon-btn" data-buy-chest="${rarity}" data-pay-curr="cores" style="border-color: #ff9f1c; color: #ff9f1c;" ${save.cores >= meta.cores ? '' : 'disabled'}>★${meta.cores}</button>
-            <button class="icon-btn" data-buy-chest="${rarity}" data-pay-curr="platinum" style="border-color: #7ef9ff; color: #7ef9ff;" ${save.platinum >= meta.platinum ? '' : 'disabled'}>❖${meta.platinum}</button>
+            <button class="icon-btn" data-buy-chest="${rarity}" data-pay-curr="cores" style="border-color: #ff9f1c; color: #ff9f1c;" ${canBuyCore ? '' : 'disabled'}>
+              ${coreRemain > 0 ? `買★${meta.cores} (残${coreRemain})` : '★本日上限'}
+            </button>
+            <button class="icon-btn" data-buy-chest="${rarity}" data-pay-curr="platinum" style="border-color: #7ef9ff; color: #7ef9ff;" ${canBuyPlat ? '' : 'disabled'}>買❖${meta.platinum}</button>
           </div>
         </div>
       `;
@@ -1064,7 +1071,7 @@ export class AppUI {
       btn.addEventListener('click', () => {
         const rarity = btn.dataset.buyChest as ChestRarity;
         const curr = (btn.dataset.payCurr === 'platinum' ? 'platinum' : 'cores') as 'cores' | 'platinum';
-        this.engine.buyAndOpenChest(rarity, curr);
+        this.engine.buyChest(rarity, curr);
       });
     });
 

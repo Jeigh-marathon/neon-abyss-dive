@@ -22,6 +22,7 @@ export const CHEST_META: Record<
     glow: string;
     cores: number;
     platinum: number;
+    dailyCoreBuyLimit: number;
     oddsSummary: string;
   }
 > = {
@@ -32,6 +33,7 @@ export const CHEST_META: Record<
     glow: 'rgba(169, 113, 66, 0.4)',
     cores: 40,
     platinum: 5,
+    dailyCoreBuyLimit: 5,
     oddsSummary: 'C75% / U22% / R3%'
   },
   uncommon: {
@@ -41,6 +43,7 @@ export const CHEST_META: Record<
     glow: 'rgba(200, 214, 229, 0.45)',
     cores: 120,
     platinum: 15,
+    dailyCoreBuyLimit: 3,
     oddsSummary: 'C20% / U62% / R18%'
   },
   rare: {
@@ -50,6 +53,7 @@ export const CHEST_META: Record<
     glow: 'rgba(255, 224, 71, 0.52)',
     cores: 360,
     platinum: 45,
+    dailyCoreBuyLimit: 2,
     oddsSummary: 'U18% / R68% / E14%'
   },
   epic: {
@@ -59,6 +63,7 @@ export const CHEST_META: Record<
     glow: 'rgba(212, 107, 255, 0.6)',
     cores: 1100,
     platinum: 130,
+    dailyCoreBuyLimit: 1,
     oddsSummary: 'R28% / E58% / L14%'
   },
   legendary: {
@@ -68,6 +73,7 @@ export const CHEST_META: Record<
     glow: 'rgba(255, 77, 26, 0.72)',
     cores: 3200,
     platinum: 380,
+    dailyCoreBuyLimit: 1,
     oddsSummary: 'E25% / L75% (呪40%)'
   }
 };

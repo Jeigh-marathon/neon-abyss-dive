@@ -217,6 +217,16 @@ export function createDefaultSave(): SaveData {
       legendary: 0
     },
     lastAdChestDate: null,
+    dailySpecialChestBuys: {
+      date: '',
+      counts: {
+        common: 0,
+        uncommon: 0,
+        rare: 0,
+        epic: 0,
+        legendary: 0
+      }
+    },
     selectedChar: 'striker',
     unlockedChars: ['striker'],
     charTrees: {
@@ -326,6 +336,17 @@ export function loadSaveData(): SaveData {
     };
     const lastAdChestDate =
       typeof parsed.lastAdChestDate === 'string' ? parsed.lastAdChestDate : null;
+    const rawDailyBuys = parsed.dailySpecialChestBuys;
+    const dailySpecialChestBuys = {
+      date: typeof rawDailyBuys?.date === 'string' ? rawDailyBuys.date : '',
+      counts: {
+        common: safeInt(rawDailyBuys?.counts?.common),
+        uncommon: safeInt(rawDailyBuys?.counts?.uncommon),
+        rare: safeInt(rawDailyBuys?.counts?.rare),
+        epic: safeInt(rawDailyBuys?.counts?.epic),
+        legendary: safeInt(rawDailyBuys?.counts?.legendary)
+      }
+    };
 
     return {
       bits: typeof parsed.bits === 'number' ? Math.max(0, Math.floor(parsed.bits)) : 0,
@@ -344,6 +365,7 @@ export function loadSaveData(): SaveData {
       },
       chests,
       lastAdChestDate,
+      dailySpecialChestBuys,
       selectedChar: selected,
       unlockedChars: unlocked,
       charTrees: {

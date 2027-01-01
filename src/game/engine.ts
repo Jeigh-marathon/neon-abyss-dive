@@ -465,23 +465,43 @@ export class GameEngine {
     return results;
   }
 
-  public buyAndOpenChest(rarity: ChestRarity, currency: 'cores' | 'platinum'): GearItem | null {
+  public getSpecialChestRemainingToday(rarity: ChestRarity): number {
+    const today = this.getTodayDateKey();
+    const limit = CHEST_META[rarity].dailyCoreBuyLimit;
+    if (this.save.dailySpecialChestBuys.date !== today) {
+      return limit;
+    }
+    const used = this.save.dailySpecialChestBuys.counts[rarity] ?? 0;
+    return Math.max(0, limit - used);
+  }
+
+  public buyChest(rarity: ChestRarity, currency: 'cores' | 'platinum'): boolean {
     const meta = CHEST_META[rarity];
     const cost = currency === 'platinum' ? meta.platinum : meta.cores;
     if (currency === 'platinum') {
-      if (this.save.platinum < cost) return null;
+      if (this.save.platinum < cost) return false;
       this.save.platinum -= cost;
     } else {
-      if (this.save.cores < cost) return null;
+      const today = this.getTodayDateKey();
+      if (this.save.dailySpecialChestBuys.date !== today) {
+        this.save.dailySpecialChestBuys = {
+          date: today,
+          counts: { common: 0, uncommon: 0, rare: 0, epic: 0, legendary: 0 }
+        };
+      }
+      if (this.getSpecialChestRemainingToday(rarity) <= 0) return false;
+      if (this.save.cores < cost) return false;
       this.save.cores -= cost;
+      this.save.dailySpecialChestBuys.counts[rarity] =
+        (this.save.dailySpecialChestBuys.counts[rarity] ?? 0) + 1;
     }
-    const item = rollGearFromChest(rarity, this.save.activeEventMode);
-    this.save.gearInventory.unshift(item);
-    this.lastGachaItems = [item];
+
+    // Purchase adds to owned chest stock rather than opening immediately!
+    this.save.chests[rarity] = (this.save.chests[rarity] ?? 0) + 1;
     persistSaveData(this.save);
-    audio.levelUp();
+    audio.upgradeBuy();
     this.emitHud();
-    return item;
+    return true;
   }
 
   public claimDailyAdChest(): GearItem | null {

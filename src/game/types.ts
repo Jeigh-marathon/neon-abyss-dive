@@ -267,6 +267,10 @@ export interface SaveData {
   unlockedFeatures: UnlockedFeatures;
   chests: Record<ChestRarity, number>;
   lastAdChestDate: string | null; // 'YYYY-MM-DD' for 1/day free ad gacha!
+  dailySpecialChestBuys: {
+    date: string;
+    counts: Record<ChestRarity, number>;
+  };
   selectedChar: CharacterId;
   unlockedChars: CharacterId[];
   charTrees: Record<CharacterId, CharacterTreeState>;
