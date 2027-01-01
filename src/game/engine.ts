@@ -38,10 +38,10 @@ import {
   calcRunTreeNodeBulk,
   calcUpgradeBulk,
   getBiomeForDepth,
-  getRunTreeLinePoints,
   getRunTreeNodeCost,
   getRunTreeNodeDef,
   getUpgradeDef,
+  isRunTreeNodeUnlocked,
   rollBossRelicChoices,
   rollProtocolChoices
 } from './constants';
@@ -199,6 +199,7 @@ export class GameEngine {
   private droneFireTimer = 0;
   private teslaTimer = 0;
   private cryoTimer = 0;
+  private tempestTimer = 0;
   private bladeStormTickTimer = 0;
   private repairHoTTimer = 0;
   private guardRegenTimer = 0;
@@ -577,9 +578,8 @@ export class GameEngine {
   private calcNextCheapestRunTreeCost(): number {
     let best = Infinity;
     for (const def of RUN_TREE_NODES) {
+      if (!isRunTreeNodeUnlocked(this.runTreeLevels, def)) continue;
       const curLv = this.getRunTreeLv(def.id);
-      const linePts = getRunTreeLinePoints(this.runTreeLevels, def.line);
-      if (linePts < def.reqLinePoints) continue;
       const c = getRunTreeNodeCost(def, curLv);
       if (c < best) best = c;
     }
@@ -590,8 +590,7 @@ export class GameEngine {
     if (this.mode !== 'run_tree' && this.mode !== 'playing') return false;
     const def = getRunTreeNodeDef(id);
     const curLv = this.getRunTreeLv(id);
-    const linePts = getRunTreeLinePoints(this.runTreeLevels, def.line);
-    if (linePts < def.reqLinePoints) return false;
+    if (!isRunTreeNodeUnlocked(this.runTreeLevels, def)) return false;
 
     const bulk = calcRunTreeNodeBulk(def, curLv, this.exp, count);
     if (bulk.levelsToBuy <= 0) return false;
@@ -602,22 +601,26 @@ export class GameEngine {
     this.runTreeTotalLv += gained;
     this.level = 1 + this.runTreeTotalLv;
 
-    // Immediate effects for HP & Rare/Epic single-attribute unlock nodes
+    // Immediate effects for HP & single-attribute elemental/fusion nodes
     if (id === 'rt_def_hp') {
       const prevMax = this.maxHp;
       this.maxHp = this.calcMaxHp();
       const diff = Math.max(0, this.maxHp - prevMax);
       if (diff > 0) this.hp = Math.min(this.maxHp, this.hp + diff);
-    } else if (id === 'rt_atk_rare') {
+    } else if (id === 'rt_atk_bolt') {
       this.protocolStacks.chain = (this.protocolStacks.chain ?? 0) + gained;
-    } else if (id === 'rt_atk_epic') {
+    } else if (id === 'rt_atk_flame') {
+      this.protocolStacks.behemoth = (this.protocolStacks.behemoth ?? 0) + gained;
+    } else if (id === 'rt_atk_zeus') {
       this.protocolStacks.epic_plasma_storm =
         (this.protocolStacks.epic_plasma_storm ?? 0) + gained;
-    } else if (id === 'rt_def_epic') {
+    } else if (id === 'rt_atk_nova') {
+      this.protocolStacks.epic_solar_nova = (this.protocolStacks.epic_solar_nova ?? 0) + gained;
+    } else if (id === 'rt_def_sanctuary') {
       this.protocolStacks.dios_backup = (this.protocolStacks.dios_backup ?? 0) + gained;
-    } else if (id === 'rt_tac_rare') {
+    } else if (id === 'rt_tac_gale') {
       this.protocolStacks.atg_missile = (this.protocolStacks.atg_missile ?? 0) + gained;
-    } else if (id === 'rt_tac_epic') {
+    } else if (id === 'rt_tac_zero') {
       this.protocolStacks.epic_cryo_singularity =
         (this.protocolStacks.epic_cryo_singularity ?? 0) + gained;
     }
@@ -1083,6 +1086,7 @@ export class GameEngine {
     this.droneFireTimer = 0;
     this.teslaTimer = 0.5;
     this.cryoTimer = 0.8;
+    this.tempestTimer = 1.2;
     this.bladeStormTickTimer = 0.15;
     this.repairHoTTimer = 0;
     this.guardRegenTimer = 0;
@@ -2899,44 +2903,114 @@ export class GameEngine {
       }
     }
 
-    // EPIC: Absolute Zero Cryo Blizzard periodic burst (rebalanced 2.4s / 145% dmg)!
+    // === TAC FUSION (氷 × 風 → 虚空崩壊): Unified single VFX & effect! ===
+    const tacFusion = this.getRunTreeLv('rt_tac_fusion');
     const cryoStacks = this.getStack('epic_cryo_singularity');
-    if (cryoStacks > 0 && inEncounter && this.mode === 'playing') {
+    const tempestLv = this.getRunTreeLv('rt_tac_tempest');
+
+    if (tacFusion > 0 && inEncounter && this.mode === 'playing') {
       this.cryoTimer -= dt;
-      if (this.cryoTimer <= 0) {
-        this.cryoTimer = Math.max(1.5, 2.4 - (cryoStacks - 1) * 0.3);
-        const cryoDmg = Math.round(this.calcAttackDamage() * (1.45 + (cryoStacks - 1) * 0.65));
-        this.triggerScreenFlash('#5ce1ff', 0.15);
-        this.screenShake = Math.max(this.screenShake, 7);
+      if (this.cryoTimer <= 0 && this.enemies.length > 0) {
+        this.cryoTimer = Math.max(1.4, 2.2 - Math.min(0.6, tacFusion * 0.08));
+        const anchor = this.enemies[Math.floor(this.enemies.length / 2)] ?? this.enemies[0];
+        const fusionMult = 1 + tacFusion * 0.45;
+        const combinedDmg = Math.round(
+          this.calcAttackDamage() *
+            (1.6 + cryoStacks * 0.5 + tempestLv * 0.45) *
+            fusionMult
+        );
+        // ONE unified Cryo-Void Singularity VFX (replaces separate Ice Blizzard + Wind Tempest!)
+        this.triggerScreenFlash('#b86bff', 0.14);
+        this.screenShake = Math.max(this.screenShake, 8);
+        if (this.gravityWells.length < 2) {
+          this.gravityWells.push({
+            x: anchor.x,
+            y: anchor.y,
+            life: 1.7,
+            tickTimer: 0.18,
+            damage: Math.round(combinedDmg * 0.45),
+            vfxTier: 3
+          });
+        }
+        this.shockwaves.push({
+          x: anchor.x,
+          y: anchor.y,
+          radius: 12,
+          maxRadius: 155,
+          color: '#b86bff',
+          lineWidth: 4.5,
+          fillGlow: true,
+          life: 0.3
+        });
+        this.spawnBurst(anchor.x, anchor.y, '#7ef9ff', 10);
         for (const t of [...this.enemies]) {
           if (this.mode !== 'playing') break;
           t.freezeTimer = Math.max(t.freezeTimer ?? 0, 3.2);
           t.slowTimer = Math.max(t.slowTimer, 3.2);
-          this.shockwaves.push({
-            x: t.x,
-            y: t.y,
-            radius: 8,
-            maxRadius: 85 + cryoStacks * 18,
-            color: '#5ce1ff',
-            lineWidth: 3.5,
-            fillGlow: true,
-            life: 0.28
-          });
-          // Crystalline ice shards star burst
-          for (let k = 0; k < 6; k++) {
-            const ang = (k * Math.PI) / 3 + this.elapsed;
+          this.damageEnemy(t, combinedDmg, false, '#c77dff');
+        }
+      }
+    } else {
+      // Separate Ice EPIC (絶対零度) & Wind EPIC (テンペスト) when not yet fused
+      if (cryoStacks > 0 && inEncounter && this.mode === 'playing') {
+        this.cryoTimer -= dt;
+        if (this.cryoTimer <= 0) {
+          this.cryoTimer = Math.max(1.5, 2.4 - (cryoStacks - 1) * 0.3);
+          const cryoDmg = Math.round(this.calcAttackDamage() * (1.45 + (cryoStacks - 1) * 0.65));
+          this.triggerScreenFlash('#5ce1ff', 0.15);
+          this.screenShake = Math.max(this.screenShake, 7);
+          for (const t of [...this.enemies]) {
+            if (this.mode !== 'playing') break;
+            t.freezeTimer = Math.max(t.freezeTimer ?? 0, 3.2);
+            t.slowTimer = Math.max(t.slowTimer, 3.2);
+            this.shockwaves.push({
+              x: t.x,
+              y: t.y,
+              radius: 8,
+              maxRadius: 85 + cryoStacks * 18,
+              color: '#5ce1ff',
+              lineWidth: 3.5,
+              fillGlow: true,
+              life: 0.28
+            });
+            for (let k = 0; k < 6; k++) {
+              const ang = (k * Math.PI) / 3 + this.elapsed;
+              this.slashLines.push({
+                x1: t.x - Math.cos(ang) * 26,
+                y1: t.y - Math.sin(ang) * 26,
+                x2: t.x + Math.cos(ang) * 26,
+                y2: t.y + Math.sin(ang) * 26,
+                color: '#8cf4ff',
+                width: 3,
+                life: 0.22
+              });
+            }
+            this.spawnBurst(t.x, t.y, '#8cf4ff', 10);
+            this.damageEnemy(t, cryoDmg, false, '#5ce1ff');
+          }
+        }
+      }
+
+      if (tempestLv > 0 && inEncounter && this.mode === 'playing') {
+        this.tempestTimer -= dt;
+        if (this.tempestTimer <= 0 && this.enemies.length > 0) {
+          this.tempestTimer = Math.max(1.3, 2.2 - Math.min(0.6, (tempestLv - 1) * 0.15));
+          const windDmg = Math.round(this.calcAttackDamage() * (1.35 + (tempestLv - 1) * 0.55));
+          this.triggerScreenFlash('#4dffb8', 0.1);
+          for (const t of [...this.enemies]) {
+            if (this.mode !== 'playing') break;
             this.slashLines.push({
-              x1: t.x - Math.cos(ang) * 26,
-              y1: t.y - Math.sin(ang) * 26,
-              x2: t.x + Math.cos(ang) * 26,
-              y2: t.y + Math.sin(ang) * 26,
-              color: '#8cf4ff',
-              width: 3,
+              x1: t.x - 36,
+              y1: t.y + 22,
+              x2: t.x + 36,
+              y2: t.y - 22,
+              color: '#4dffb8',
+              width: 3.5,
               life: 0.22
             });
+            this.spawnBurst(t.x, t.y, '#4dffb8', 6);
+            this.damageEnemy(t, windDmg, false, '#4dffb8');
           }
-          this.spawnBurst(t.x, t.y, '#8cf4ff', 10);
-          this.damageEnemy(t, cryoDmg, false, '#5ce1ff');
         }
       }
     }
@@ -4520,50 +4594,106 @@ export class GameEngine {
       this.damageEnemy(target, flurryDmg, true, '#ff4d1a', true);
     }
 
-    // === ULTRA-RARE EPIC ELEMENTAL PROCS (Flashy VFX preserved, damage/proc tuned!) ===
-    const plasmaStorm = this.getStack('epic_plasma_storm');
-    if (plasmaStorm > 0 && !p.homing && Math.random() < 0.18) {
-      const boltDmg = Math.round(this.calcAttackDamage() * (1.85 + (plasmaStorm - 1) * 0.8));
-      this.screenShake = Math.max(this.screenShake, 9);
-      this.triggerScreenFlash('#00f0ff', 0.12);
-      this.beamEffects.push({
-        x1: target.x,
-        y1: 0,
-        x2: target.x,
-        y2: target.y + 18,
-        width: 14 + plasmaStorm * 4,
-        color: '#00f0ff',
-        vfxTier: 2 + Math.min(1, plasmaStorm - 1),
-        life: 0.24
-      });
-      this.arcs.push({
-        x1: target.x - 16,
-        y1: 0,
-        x2: target.x,
-        y2: target.y,
-        color: '#ffffff',
-        width: 4.5,
-        life: 0.24
-      });
-      this.shockwaves.push({
-        x: target.x,
-        y: target.y,
-        radius: 10,
-        maxRadius: 115 + plasmaStorm * 18,
-        color: '#00f0ff',
-        lineWidth: 4,
-        fillGlow: true,
-        life: 0.26
-      });
-      this.spawnBurst(target.x, target.y, '#00f0ff', 14);
-      target.stunTimer = Math.max(target.stunTimer, target.isBoss ? 0.15 : 0.3);
-      this.damageEnemy(target, boltDmg, true, '#00f0ff');
-      this.triggerChainLightning(target, Math.round(boltDmg * 0.5), 2 + plasmaStorm);
+    // RARE ICE (氷結弾): Slow + Cryo bonus damage
+    const frostLv = this.getRunTreeLv('rt_tac_frost');
+    if (frostLv > 0 && !p.homing) {
+      target.slowTimer = Math.max(target.slowTimer, 2.0);
+      const frostDmg = Math.max(2, Math.round(dmg * frostLv * 0.14));
+      this.spawnBurst(target.x, target.y, '#7ef9ff', 3);
+      this.damageEnemy(target, frostDmg, false, '#7ef9ff', true);
     }
 
+    // === ATK FUSION (雷 × 炎 → プラズマ太陽嵐): Unified single VFX & effect! ===
+    const atkFusion = this.getRunTreeLv('rt_atk_fusion');
+    const plasmaStorm = this.getStack('epic_plasma_storm');
     const solarNova = this.getStack('epic_solar_nova');
-    if (solarNova > 0 && !p.homing && Math.random() < 0.16) {
-      this.triggerSolarNova(target.x, target.y, solarNova);
+
+    if (atkFusion > 0) {
+      if (!p.homing && Math.random() < 0.22) {
+        const fusionMult = 1 + atkFusion * 0.45;
+        const fusionDmg = Math.round(
+          this.calcAttackDamage() *
+            (2.2 + plasmaStorm * 0.65 + solarNova * 0.55) *
+            fusionMult
+        );
+        const radius = 145 + Math.min(80, atkFusion * 14);
+        // ONE unified Crimson-Gold Plasma Solar Storm VFX (replaces separate Thunder + Nova!)
+        this.screenShake = Math.max(this.screenShake, 9);
+        this.triggerScreenFlash('#ff7b29', 0.13);
+        this.beamEffects.push({
+          x1: target.x,
+          y1: 0,
+          x2: target.x,
+          y2: target.y + 18,
+          width: 18,
+          color: '#ff5e2b',
+          vfxTier: 3,
+          life: 0.26
+        });
+        this.shockwaves.push({
+          x: target.x,
+          y: target.y,
+          radius: 12,
+          maxRadius: radius,
+          color: '#ffe047',
+          lineWidth: 5,
+          fillGlow: true,
+          life: 0.28
+        });
+        this.spawnBurst(target.x, target.y, '#ff6b1a', 14);
+        target.stunTimer = Math.max(target.stunTimer, target.isBoss ? 0.15 : 0.3);
+        for (const other of [...this.enemies]) {
+          if (Math.hypot(other.x - target.x, other.y - target.y) <= radius) {
+            other.burnTimer = Math.max(other.burnTimer ?? 0, 4.0);
+            this.damageEnemy(other, fusionDmg, true, '#ff9f1c');
+          }
+        }
+        this.triggerChainLightning(target, Math.round(fusionDmg * 0.45), 2 + plasmaStorm);
+      }
+    } else {
+      // Separate Thunder EPIC & Fire EPIC when not yet fused
+      if (plasmaStorm > 0 && !p.homing && Math.random() < 0.18) {
+        const boltDmg = Math.round(this.calcAttackDamage() * (1.85 + (plasmaStorm - 1) * 0.8));
+        this.screenShake = Math.max(this.screenShake, 9);
+        this.triggerScreenFlash('#00f0ff', 0.12);
+        this.beamEffects.push({
+          x1: target.x,
+          y1: 0,
+          x2: target.x,
+          y2: target.y + 18,
+          width: 14 + plasmaStorm * 4,
+          color: '#00f0ff',
+          vfxTier: 2 + Math.min(1, plasmaStorm - 1),
+          life: 0.24
+        });
+        this.arcs.push({
+          x1: target.x - 16,
+          y1: 0,
+          x2: target.x,
+          y2: target.y,
+          color: '#ffffff',
+          width: 4.5,
+          life: 0.24
+        });
+        this.shockwaves.push({
+          x: target.x,
+          y: target.y,
+          radius: 10,
+          maxRadius: 115 + plasmaStorm * 18,
+          color: '#00f0ff',
+          lineWidth: 4,
+          fillGlow: true,
+          life: 0.26
+        });
+        this.spawnBurst(target.x, target.y, '#00f0ff', 14);
+        target.stunTimer = Math.max(target.stunTimer, target.isBoss ? 0.15 : 0.3);
+        this.damageEnemy(target, boltDmg, true, '#00f0ff');
+        this.triggerChainLightning(target, Math.round(boltDmg * 0.5), 2 + plasmaStorm);
+      }
+
+      if (solarNova > 0 && !p.homing && Math.random() < 0.16) {
+        this.triggerSolarNova(target.x, target.y, solarNova);
+      }
     }
 
     const voidCollapse = this.getStack('epic_void_collapse');
@@ -4717,8 +4847,11 @@ export class GameEngine {
       this.spawnBurst(enemy.x, enemy.y, enemy.isBoss ? '#ffd43b' : '#ff2a85', enemy.isBoss ? 28 : 12);
 
       const topaz = this.getStack('topaz_barrier');
-      if (topaz > 0) {
-        this.grantHealingOrShield(topaz * 6, true);
+      const barrierLv = this.getRunTreeLv('rt_def_barrier');
+      const killShield =
+        topaz * 6 + Math.round(barrierLv * 4 * this.getRunTreeApt('def'));
+      if (killShield > 0) {
+        this.grantHealingOrShield(killShield, true);
       }
 
       const vamp = this.getStack('vampiric');

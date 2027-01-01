@@ -61,7 +61,9 @@ import {
   calcUpgradeBulk,
   getRunTreeLinePoints,
   getRunTreeNodeCost,
-  getUpgradeCost
+  getRunTreeNodeDef,
+  getUpgradeCost,
+  isRunTreeNodeUnlocked
 } from '../game/constants';
 import type { GameEngine } from '../game/engine';
 import { getCharacterSprites, getSpriteDataUrl } from '../game/sprites';
@@ -2163,7 +2165,7 @@ export class AppUI {
   }
 
   // Unified neon rarity palette matching Equipment (Brown -> Silver -> Gold -> Purple -> Red-Orange)
-  private getRarityStyle(rarity: ProtocolRarity): { border: string; tagColor: string; glow: string } {
+  private getRarityStyle(rarity: ProtocolRarity | 'fusion'): { border: string; tagColor: string; glow: string } {
     switch (rarity) {
       case 'common':
         return { border: '#a97142', tagColor: '#a97142', glow: 'rgba(169,113,66,0.3)' };
@@ -2173,6 +2175,8 @@ export class AppUI {
         return { border: '#ffe047', tagColor: '#ffe047', glow: 'rgba(255,224,71,0.46)' };
       case 'epic':
         return { border: '#d46bff', tagColor: '#e8a6ff', glow: 'rgba(212,107,255,0.75)' };
+      case 'fusion':
+        return { border: '#ff5ea8', tagColor: '#ff94c8', glow: 'rgba(255,94,168,0.85)' };
       case 'exclusive':
         return { border: '#00f0ff', tagColor: '#7ef9ff', glow: 'rgba(0,240,255,0.48)' };
       case 'boss':
@@ -2323,54 +2327,88 @@ export class AppUI {
     const charDef = getCharacterDef(hud.characterId);
     const remainToRandom = Math.max(0, hud.nextRandomSkillAtLv - hud.runTreeTotalLv);
 
-    // Visual root-branching SVG coordinates (W=640, H=350):
-    // Top CORE splits like roots into 3 branches (ATK / DEF / TAC),
-    // each Tier 1 trunk forks into Tier 2 & Tier 3 sub-roots, converging into deep Tier 4 (RARE) -> Tier 5 (EPIC)!
-    const W = 640;
-    const H = 350;
-    const corePos = { x: 320, y: 34 };
+    // Visual root-branching SVG coordinates (W=660, H=430):
+    // Top CORE splits into 3 roots (ATK / DEF / TAC),
+    // each Tier 1 trunk splits into 2 straight elemental evolution paths,
+    // then both Epics converge into a single FUSION composite node at Tier 5!
+    const W = 660;
+    const H = 430;
+    const corePos = { x: 330, y: 28 };
     const lineMeta: Record<RunTreeLine, { cx: number; color: string; label: string }> = {
-      atk: { cx: 112, color: '#ff5e62', label: '攻撃 ATK' },
-      def: { cx: 320, color: '#39ff14', label: '防御 DEF' },
-      tac: { cx: 528, color: '#00f0ff', label: '戦術 TAC' }
+      atk: { cx: 114, color: '#ff5e62', label: '攻撃 ATK' },
+      def: { cx: 330, color: '#39ff14', label: '防御 DEF' },
+      tac: { cx: 546, color: '#00f0ff', label: '戦術 TAC' }
     };
 
     const nodePos: Record<RunTreeNodeId, { x: number; y: number }> = {
-      rt_atk_base: { x: 112, y: 104 },
-      rt_atk_crit: { x: 64, y: 174 },
-      rt_atk_cdmg: { x: 160, y: 174 },
-      rt_atk_rare: { x: 112, y: 244 },
-      rt_atk_epic: { x: 112, y: 310 },
+      // ATK: 雷 (left straight) × 炎 (right straight) → プラズマ太陽嵐
+      rt_atk_base: { x: 114, y: 94 },
+      rt_atk_crit: { x: 64, y: 164 },
+      rt_atk_bolt: { x: 64, y: 236 },
+      rt_atk_zeus: { x: 64, y: 308 },
+      rt_atk_cdmg: { x: 164, y: 164 },
+      rt_atk_flame: { x: 164, y: 236 },
+      rt_atk_nova: { x: 164, y: 308 },
+      rt_atk_fusion: { x: 114, y: 386 },
 
-      rt_def_hp: { x: 320, y: 104 },
-      rt_def_cut: { x: 272, y: 174 },
-      rt_def_shd: { x: 368, y: 174 },
-      rt_def_regen: { x: 320, y: 244 },
-      rt_def_epic: { x: 320, y: 310 },
+      // DEF: リジェネ (left) × 撃破障壁 (right) → 不滅の聖域
+      rt_def_hp: { x: 330, y: 94 },
+      rt_def_cut: { x: 280, y: 174 },
+      rt_def_regen: { x: 280, y: 268 },
+      rt_def_shd: { x: 380, y: 174 },
+      rt_def_barrier: { x: 380, y: 268 },
+      rt_def_sanctuary: { x: 330, y: 386 },
 
-      rt_tac_spd: { x: 528, y: 104 },
-      rt_tac_skl: { x: 480, y: 174 },
-      rt_tac_eco: { x: 576, y: 174 },
-      rt_tac_rare: { x: 528, y: 244 },
-      rt_tac_epic: { x: 528, y: 310 }
+      // TAC: 氷 (left straight) × 風 (right straight) → 虚空崩壊
+      rt_tac_spd: { x: 546, y: 94 },
+      rt_tac_skl: { x: 496, y: 164 },
+      rt_tac_frost: { x: 496, y: 236 },
+      rt_tac_zero: { x: 496, y: 308 },
+      rt_tac_eco: { x: 596, y: 164 },
+      rt_tac_gale: { x: 596, y: 236 },
+      rt_tac_tempest: { x: 596, y: 308 },
+      rt_tac_fusion: { x: 546, y: 386 }
     };
 
     const shortLabels: Record<RunTreeNodeId, string> = {
       rt_atk_base: '基礎攻撃',
       rt_atk_crit: '会心率',
+      rt_atk_bolt: '⚡電撃',
+      rt_atk_zeus: '⚡ゼウス',
       rt_atk_cdmg: '会心倍率',
-      rt_atk_rare: '電撃連鎖',
-      rt_atk_epic: 'ゼウス雷',
+      rt_atk_flame: '🔥爆裂',
+      rt_atk_nova: '🔥超新星',
+      rt_atk_fusion: 'プラズマ',
       rt_def_hp: '最大HP',
       rt_def_cut: 'ダメ軽減',
-      rt_def_shd: '盾効率',
       rt_def_regen: 'HP再生',
-      rt_def_epic: '自動蘇生',
+      rt_def_shd: '盾効率',
+      rt_def_barrier: '撃破障壁',
+      rt_def_sanctuary: '🛡聖域',
       rt_tac_spd: '攻撃速度',
       rt_tac_skl: 'スキル力',
+      rt_tac_frost: '❄氷結',
+      rt_tac_zero: '❄零度',
       rt_tac_eco: 'EXP効率',
-      rt_tac_rare: '追尾弾',
-      rt_tac_epic: '絶対零度'
+      rt_tac_gale: '🌪風刃',
+      rt_tac_tempest: '🌪暴風',
+      rt_tac_fusion: '虚空崩壊'
+    };
+
+    const edgeColorMap: Partial<Record<RunTreeNodeId, string>> = {
+      rt_atk_bolt: '#00f0ff',
+      rt_atk_zeus: '#00f0ff',
+      rt_atk_flame: '#ff6b1a',
+      rt_atk_nova: '#ff6b1a',
+      rt_atk_fusion: '#ff5ea8',
+      rt_def_regen: '#39ff14',
+      rt_def_barrier: '#7ef9ff',
+      rt_def_sanctuary: '#ffe047',
+      rt_tac_frost: '#5ce1ff',
+      rt_tac_zero: '#5ce1ff',
+      rt_tac_gale: '#4dffb8',
+      rt_tac_tempest: '#4dffb8',
+      rt_tac_fusion: '#c77dff'
     };
 
     const svgPaths: string[] = [];
@@ -2380,44 +2418,43 @@ export class AppUI {
       const m = lineMeta[ln];
       const apt = CHAR_RUN_TREE_APTITUDES[hud.characterId][ln];
       const pts = getRunTreeLinePoints(hud.runTreeLevels, ln);
-      const t1 = { x: m.cx, y: 104 };
-      const t2 = { x: m.cx - 48, y: 174 };
-      const t3 = { x: m.cx + 48, y: 174 };
-      const t4 = { x: m.cx, y: 244 };
-      const t5 = { x: m.cx, y: 310 };
+      const t1 = { x: m.cx, y: 94 };
 
-      // Organic root-like cubic bezier curves from CORE -> T1 -> T2/T3 -> T4 -> T5 (all unlockable!)
       svgPaths.push(
-        `<path d="M ${corePos.x} ${corePos.y + 14} C ${corePos.x} 68, ${t1.x} 62, ${t1.x} ${t1.y}" fill="none" stroke="${m.color}" stroke-width="2.6" opacity="0.82" />`
+        `<path d="M ${corePos.x} ${corePos.y + 14} C ${corePos.x} 62, ${t1.x} 54, ${t1.x} ${t1.y}" fill="none" stroke="${m.color}" stroke-width="2.6" opacity="0.85" />`
       );
-      svgPaths.push(
-        `<path d="M ${t1.x} ${t1.y} C ${t1.x} 138, ${t2.x} 138, ${t2.x} ${t2.y}" fill="none" stroke="${m.color}" stroke-width="2.2" opacity="${pts >= 5 ? 0.9 : 0.35}" />`
-      );
-      svgPaths.push(
-        `<path d="M ${t1.x} ${t1.y} C ${t1.x} 138, ${t3.x} 138, ${t3.x} ${t3.y}" fill="none" stroke="${m.color}" stroke-width="2.2" opacity="${pts >= 12 ? 0.9 : 0.35}" />`
-      );
-      svgPaths.push(
-        `<path d="M ${t2.x} ${t2.y} C ${t2.x} 210, ${t4.x} 210, ${t4.x} ${t4.y}" fill="none" stroke="#ffe047" stroke-width="2.2" opacity="${pts >= 22 ? 0.92 : 0.3}" />`
-      );
-      svgPaths.push(
-        `<path d="M ${t3.x} ${t3.y} C ${t3.x} 210, ${t4.x} 210, ${t4.x} ${t4.y}" fill="none" stroke="#ffe047" stroke-width="2.2" opacity="${pts >= 22 ? 0.92 : 0.3}" />`
-      );
-      svgPaths.push(
-        `<line x1="${t4.x}" y1="${t4.y}" x2="${t5.x}" y2="${t5.y}" stroke="#d46bff" stroke-width="2.6" opacity="${pts >= 35 ? 0.95 : 0.3}" />`
-      );
-
       branchCaptionsHtml.push(
-        `<div class="runtree-branch-cap" style="left: ${((m.cx / W) * 100).toFixed(1)}%; top: 20%; color: ${m.color};">${m.label} (${pts}Pt) · ${apt.tag}</div>`
+        `<div class="runtree-branch-cap" style="left: ${((m.cx / W) * 100).toFixed(1)}%; top: 15.5%; color: ${m.color};">${m.label} (${pts}Pt) · ${apt.tag}</div>`
       );
     });
+
+    // Draw edges directly from each node's parent prerequisites (straight evolution + curved convergence!)
+    for (const node of RUN_TREE_NODES) {
+      const childPos = nodePos[node.id];
+      const strokeCol = edgeColorMap[node.id] ?? lineMeta[node.line].color;
+      for (const req of node.requires) {
+        const parentPos = nodePos[req.id];
+        const met = (hud.runTreeLevels[req.id] ?? 0) >= req.lv;
+        if (Math.abs(parentPos.x - childPos.x) < 2) {
+          svgPaths.push(
+            `<line x1="${parentPos.x}" y1="${parentPos.y}" x2="${childPos.x}" y2="${childPos.y}" stroke="${strokeCol}" stroke-width="2.6" opacity="${met ? 0.95 : 0.3}" />`
+          );
+        } else {
+          const midY = (parentPos.y + childPos.y) / 2;
+          svgPaths.push(
+            `<path d="M ${parentPos.x} ${parentPos.y} C ${parentPos.x} ${midY}, ${childPos.x} ${midY}, ${childPos.x} ${childPos.y}" fill="none" stroke="${strokeCol}" stroke-width="${node.rarity === 'fusion' ? '3.0' : '2.2'}" opacity="${met ? 0.95 : 0.3}" />`
+          );
+        }
+      }
+    }
 
     const nodeBtnsHtml = RUN_TREE_NODES.map((node) => {
       const pos = nodePos[node.id];
       const curLv = hud.runTreeLevels[node.id] ?? 0;
-      const linePts = getRunTreeLinePoints(hud.runTreeLevels, node.line);
-      const reqLocked = linePts < node.reqLinePoints;
+      const unlocked = isRunTreeNodeUnlocked(hud.runTreeLevels, node);
+      const reqLocked = !unlocked;
       const cost = getRunTreeNodeCost(node, curLv);
-      const canBuy = !reqLocked && hud.exp >= cost;
+      const canBuy = unlocked && hud.exp >= cost;
       const isSelected = this.selectedRunTreeNode === node.id;
       const rStyle = this.getRarityStyle(node.rarity);
 
@@ -2430,16 +2467,17 @@ export class AppUI {
           : curLv > 0
             ? 'is-leveled'
             : 'is-avail';
+      const fusionCls = node.rarity === 'fusion' ? 'is-fusion-node' : '';
 
       return `
         <button
-          class="runtree-root-node ${stateCls} ${isSelected ? 'is-selected' : ''}"
+          class="runtree-root-node ${stateCls} ${fusionCls} ${isSelected ? 'is-selected' : ''}"
           style="left: ${xPct}%; top: ${yPct}%; border-color: ${rStyle.border}; box-shadow: 0 0 ${isSelected ? '18px' : '10px'} ${rStyle.glow};"
           data-sel-runtree="${node.id}"
           title="${node.name}"
         >
           <span class="rt-node-name" style="color: ${rStyle.border};">${shortLabels[node.id]}</span>
-          <span class="rt-node-lv">${reqLocked ? `🔒${node.reqLinePoints}` : `Lv.${curLv}`}</span>
+          <span class="rt-node-lv">${reqLocked ? '🔒' : `Lv.${curLv}`}</span>
         </button>
       `;
     }).join('');
@@ -2448,23 +2486,29 @@ export class AppUI {
     const selNode =
       RUN_TREE_NODES.find((n) => n.id === this.selectedRunTreeNode) ?? RUN_TREE_NODES[0];
     const selApt = CHAR_RUN_TREE_APTITUDES[hud.characterId][selNode.line];
-    const selLinePts = getRunTreeLinePoints(hud.runTreeLevels, selNode.line);
     const selCurLv = hud.runTreeLevels[selNode.id] ?? 0;
     const selCost1 = getRunTreeNodeCost(selNode, selCurLv);
     const selBulk5 = calcRunTreeNodeBulk(selNode, selCurLv, hud.exp, 5);
     const selBulkMax = calcRunTreeNodeBulk(selNode, selCurLv, hud.exp, 999);
-    const selReqLocked = selLinePts < selNode.reqLinePoints;
+    const selReqLocked = !isRunTreeNodeUnlocked(hud.runTreeLevels, selNode);
     const selCanBuy1 = !selReqLocked && hud.exp >= selCost1;
     const selStyle = this.getRarityStyle(selNode.rarity);
+    const selReqText = selNode.requires
+      .map((r) => {
+        const pDef = getRunTreeNodeDef(r.id);
+        const pLv = hud.runTreeLevels[r.id] ?? 0;
+        return `${pDef.name} Lv.${pLv}/${r.lv}`;
+      })
+      .join(' ＋ ');
 
     this.root.innerHTML = `
       <div class="overlay-backdrop top-aligned">
         <div class="modal-panel wide-modal runtree-visual-modal">
           <div class="upgrade-header">
             <div>
-              <div class="pixel-num" style="color: var(--cyan); font-size: 12px;">IN-RUN ROOT TREE // ${charDef.name}</div>
+              <div class="pixel-num" style="color: var(--cyan); font-size: 12px;">IN-RUN ELEMENTAL TREE // ${charDef.name}</div>
               <div style="font-size: 10px; color: var(--text-dim);">
-                総Lv.${hud.runTreeTotalLv} · あと <strong style="color: var(--gold);">${remainToRandom}Lv</strong> でランダムスキル獲得！（全ノード上限なし）
+                総Lv.${hud.runTreeTotalLv} · あと <strong style="color: var(--gold);">${remainToRandom}Lv</strong> でランダムスキル獲得！（4元素進化→複合合流）
               </div>
             </div>
             <div style="display: flex; gap: 6px; align-items: center;">
@@ -2494,7 +2538,7 @@ export class AppUI {
           <div class="runtree-inspector" style="border-color: ${selStyle.border};">
             <div class="runtree-insp-top">
               <div>
-                <span class="choice-tag" style="color: ${lineMeta[selNode.line].color};">${lineMeta[selNode.line].label} · TIER ${selNode.tier} · 適性 ${selApt.tag}</span>
+                <span class="choice-tag" style="color: ${lineMeta[selNode.line].color};">${lineMeta[selNode.line].label} · TIER ${selNode.tier}${selNode.elementTag ? ` · ${selNode.elementTag}` : ''} · 適性 ${selApt.tag}</span>
                 <div style="font-size: 13px; font-weight: 800; color: ${selStyle.border};">${selNode.name}</div>
               </div>
               <span class="upgrade-lv" style="color: ${selStyle.border};">LV ${selCurLv} (∞)</span>
@@ -2503,7 +2547,7 @@ export class AppUI {
             <div class="runtree-stat-next">
               ${
                 selReqLocked
-                  ? `<span style="color: #ff9f1c;">🔒 解放条件: ${lineMeta[selNode.line].label}に合計 ${selNode.reqLinePoints}Pt 投資（現在 ${selLinePts}Pt）</span>`
+                  ? `<span style="color: #ff9f1c;">🔒 解放条件: ${selReqText}</span>`
                   : `<span style="color: var(--lime);">今回伸び幅: ${selNode.formatDelta(selCurLv, selApt.mult)} ▶ 次Lv合計: ${selNode.formatTotal(selCurLv + 1, selApt.mult)}</span>`
               }
             </div>
@@ -2514,7 +2558,7 @@ export class AppUI {
                 style="flex: 1.2; border-color: ${selStyle.border}; color: ${selStyle.border};"
                 ${selCanBuy1 ? '' : 'disabled'}
               >
-                ${selReqLocked ? `要 ${selNode.reqLinePoints}Pt` : `+1 (${selCost1} EXP)`}
+                ${selReqLocked ? '未解放' : `+1 (${selCost1} EXP)`}
               </button>
               <button
                 class="upgrade-buy-btn"

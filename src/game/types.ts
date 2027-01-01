@@ -18,26 +18,39 @@ export type RunTreeNodeId =
   | 'rt_atk_base'
   | 'rt_atk_crit'
   | 'rt_atk_cdmg'
-  | 'rt_atk_rare'
-  | 'rt_atk_epic'
+  | 'rt_atk_bolt'
+  | 'rt_atk_flame'
+  | 'rt_atk_zeus'
+  | 'rt_atk_nova'
+  | 'rt_atk_fusion'
   | 'rt_def_hp'
   | 'rt_def_cut'
   | 'rt_def_shd'
   | 'rt_def_regen'
-  | 'rt_def_epic'
+  | 'rt_def_barrier'
+  | 'rt_def_sanctuary'
   | 'rt_tac_spd'
   | 'rt_tac_skl'
   | 'rt_tac_eco'
-  | 'rt_tac_rare'
-  | 'rt_tac_epic';
+  | 'rt_tac_frost'
+  | 'rt_tac_gale'
+  | 'rt_tac_zero'
+  | 'rt_tac_tempest'
+  | 'rt_tac_fusion';
+
+export interface RunTreeReq {
+  id: RunTreeNodeId;
+  lv: number;
+}
 
 export interface RunTreeNodeDef {
   id: RunTreeNodeId;
   line: RunTreeLine;
   tier: 1 | 2 | 3 | 4 | 5;
-  rarity: 'common' | 'uncommon' | 'rare' | 'epic';
+  rarity: 'common' | 'uncommon' | 'rare' | 'epic' | 'fusion';
+  elementTag?: string;
   name: string;
-  reqLinePoints: number;
+  requires: RunTreeReq[];
   baseExpCost: number;
   linearCost: number;
   quadCost: number;
