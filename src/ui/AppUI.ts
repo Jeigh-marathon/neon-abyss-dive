@@ -54,6 +54,7 @@ import {
 } from '../game/characters';
 import {
   CHAR_RUN_TREE_APTITUDES,
+  ELEMENT_META,
   PROTOCOL_DEFS,
   RUN_TREE_NODES,
   UPGRADE_DEFS,
@@ -2296,15 +2297,32 @@ export class AppUI {
 
   private renderRouteChoice(hud: HudSnapshot): void {
     const cardsHtml = hud.pendingRoutes
-      .map(
-        (route) => `
+      .map((route) => {
+        const elMeta = ELEMENT_META[route.dominantElement];
+        const weakMeta = elMeta.weakTo ? ELEMENT_META[elMeta.weakTo] : null;
+        const elemLine =
+          route.dominantElement !== 'none' && weakMeta
+            ? `<div style="font-size: 11px; font-weight: 700; color: ${elMeta.color}; margin: 4px 0 2px;">
+                出現傾向: ${elMeta.icon}${elMeta.name}属性(約60%) ▶ 弱点: <span style="color: ${weakMeta.color};">${weakMeta.icon}${weakMeta.name} (1.45倍)</span>
+              </div>`
+            : `<div style="font-size: 11px; color: var(--text-dim); margin: 4px 0 2px;">出現傾向: 無属性中心（安定進行）</div>`;
+        const bonusChips: string[] = [];
+        if (route.bitMult > 1) bonusChips.push(`CREDIT +${Math.round((route.bitMult - 1) * 100)}%`);
+        if (route.expMult > 1) bonusChips.push(`EXP +${Math.round((route.expMult - 1) * 100)}%`);
+        if (route.id === 'standard') bonusChips.push('HP 35%即時回復');
+        const bonusHtml = bonusChips
+          .map((c) => `<span class="kit-chip" style="border-color: ${route.accent}; color: ${route.accent};">${c}</span>`)
+          .join(' ');
+        return `
           <button class="choice-card" data-route="${route.id}" style="border-color: ${route.accent};">
             <span class="choice-tag" style="color: ${route.accent};">[${route.tag}]</span>
-            <span class="choice-title">${route.name}</span>
+            <span class="choice-title">${route.dominantElement !== 'none' ? `${elMeta.icon} ` : ''}${route.name}</span>
+            ${elemLine}
+            <div style="display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 4px;">${bonusHtml}</div>
             <span class="choice-desc">${route.description}</span>
           </button>
-        `
-      )
+        `;
+      })
       .join('');
 
     this.root.innerHTML = `

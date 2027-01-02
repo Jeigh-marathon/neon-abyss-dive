@@ -2,6 +2,7 @@ import { formatNum, formatPct } from './format';
 import type {
   BiomeDef,
   CharacterId,
+  ElementType,
   ProtocolDef,
   ProtocolId,
   ProtocolRarity,
@@ -958,29 +959,152 @@ export function rollBossRelicChoices(
   return picked;
 }
 
-export const ROUTE_CHOICES: RouteChoiceDef[] = [
+// =========================================================
+// 4-ELEMENT WEAKNESS CYCLE (🔥炎 → ❄氷 → 🌪風 → ⚡雷 → 🔥炎)
+// Composite LEGENDARY attacks pass BOTH elements and automatically take the BEST multiplier!
+// =========================================================
+export const ELEMENT_META: Record<
+  ElementType,
+  { icon: string; name: string; color: string; weakTo?: ElementType }
+> = {
+  none: { icon: '', name: '無属性', color: '#c8d6e5' },
+  fire: { icon: '🔥', name: '炎', color: '#ff6b1a', weakTo: 'lightning' },
+  ice: { icon: '❄', name: '氷', color: '#5ce1ff', weakTo: 'fire' },
+  wind: { icon: '🌪', name: '風', color: '#4dffb8', weakTo: 'ice' },
+  lightning: { icon: '⚡', name: '雷', color: '#ffe047', weakTo: 'wind' }
+};
+
+export const BASE_ELEMENTS: ElementType[] = ['fire', 'ice', 'wind', 'lightning'];
+
+export function calcElementMultiplier(
+  attackElements: ElementType[],
+  targetElement?: ElementType
+): { mult: number; kind: 'weak' | 'resist' | 'neutral' } {
+  if (!targetElement || targetElement === 'none' || attackElements.length === 0) {
+    return { mult: 1.0, kind: 'neutral' };
+  }
+  const weakElement = ELEMENT_META[targetElement].weakTo;
+  // Best-of-all: Composite LEGENDARY (e.g. ['lightning', 'fire']) ALWAYS takes the highest multiplier!
+  let best = 0;
+  let bestKind: 'weak' | 'resist' | 'neutral' = 'neutral';
+  for (const atk of attackElements) {
+    if (atk === 'none') {
+      if (1.0 > best) {
+        best = 1.0;
+        bestKind = 'neutral';
+      }
+      continue;
+    }
+    if (atk === weakElement) {
+      return { mult: 1.45, kind: 'weak' };
+    }
+    // Reverse matchup (target is strong against attacker): mild 0.78x resist (never bricking!)
+    if (ELEMENT_META[atk].weakTo === targetElement) {
+      if (0.78 > best) {
+        best = 0.78;
+        bestKind = 'resist';
+      }
+    } else if (1.0 > best) {
+      best = 1.0;
+      bestKind = 'neutral';
+    }
+  }
+  return { mult: best || 1.0, kind: bestKind };
+}
+
+export const STANDARD_ROUTE: RouteChoiceDef = {
+  id: 'standard',
+  tag: 'STANDARD // FIXED',
+  name: '通常進行ルート',
+  description: '標準難易度・無属性中心。HPを35%即時回復し、安全に次の1000mを進む。',
+  accent: '#00f0ff',
+  dominantElement: 'none',
+  hpMult: 1.0,
+  dmgMult: 1.0,
+  bitMult: 1.0,
+  expMult: 1.0,
+  eliteBonus: 0,
+  extraWaveCount: 0,
+  breakMult: 1.0
+};
+
+const RANDOM_ROUTE_TEMPLATES: Omit<RouteChoiceDef, 'dominantElement'>[] = [
   {
-    id: 'safe',
-    tag: 'SAFE SECTOR',
-    name: '安定回廊ルート',
-    description: 'HPを50%即時回復。次の1000m区間の敵攻撃力 -12%。堅実に深層を目指す。',
-    accent: '#00f0ff'
+    id: 'elite_surge',
+    tag: 'RISK ★☆ // ELITE SURGE',
+    name: 'エリート多発エリア',
+    description: 'エリート出現率が大幅UP！強敵が多い分、CREDIT +55% ＆ 宝箱・特殊報酬の好機。',
+    accent: '#ff2a85',
+    hpMult: 1.08,
+    dmgMult: 1.05,
+    bitMult: 1.55,
+    expMult: 1.25,
+    eliteBonus: 0.24,
+    extraWaveCount: 0,
+    breakMult: 1.0
   },
   {
-    id: 'elite',
-    tag: 'ELITE HUNT',
-    name: 'エリート強襲ルート',
-    description: 'エリート出現率が大幅UP（特殊アイテムも狙える）。EXP＆CREDIT獲得 +45%。',
-    accent: '#ff2a85'
+    id: 'high_threat',
+    tag: 'RISK ★★ // OVERLEVEL',
+    name: '高脅威・敵Lv急上昇',
+    description: '敵HP +35%・敵攻撃力 +25%の激戦区！乗り越えれば CREDIT +80% / EXP +45%！',
+    accent: '#ff4d1a',
+    hpMult: 1.35,
+    dmgMult: 1.25,
+    bitMult: 1.8,
+    expMult: 1.45,
+    eliteBonus: 0.08,
+    extraWaveCount: 0,
+    breakMult: 1.1
   },
   {
-    id: 'overclock',
-    tag: 'HIGH RISK',
-    name: '高密度採掘ルート',
-    description: '敵の耐久と数が上昇するが、CREDIT獲得 +70%＆即座にスキル選択権 +1。',
-    accent: '#ffd43b'
+    id: 'swarm_wave',
+    tag: 'RISK ★☆ // SWARM',
+    name: '大群ウェーブ地帯',
+    description: '敵の同時出現数が +1〜2体 増加！範囲・伝播ビルドが輝く EXP +75% / CREDIT +30%！',
+    accent: '#39ff14',
+    hpMult: 0.92,
+    dmgMult: 1.0,
+    bitMult: 1.3,
+    expMult: 1.75,
+    eliteBonus: 0.04,
+    extraWaveCount: 2,
+    breakMult: 1.0
+  },
+  {
+    id: 'armored_sector',
+    tag: 'RISK ★★ // HEAVY ARMOR',
+    name: '重装甲ブレイク区画',
+    description: 'エリート＆ボスのブレイクゲージ +35%・HP +20%。ブレイク戦術で CREDIT +65% / EXP +35%！',
+    accent: '#ffe047',
+    hpMult: 1.2,
+    dmgMult: 1.08,
+    bitMult: 1.65,
+    expMult: 1.35,
+    eliteBonus: 0.14,
+    extraWaveCount: 0,
+    breakMult: 1.35
   }
 ];
+
+export const ROUTE_CHOICES: RouteChoiceDef[] = [STANDARD_ROUTE];
+
+export function rollRouteChoices(): RouteChoiceDef[] {
+  const pool = [...RANDOM_ROUTE_TEMPLATES];
+  const elemPool = [...BASE_ELEMENTS];
+  const picked: RouteChoiceDef[] = [STANDARD_ROUTE];
+  for (let i = 0; i < 2 && pool.length > 0; i++) {
+    const rIdx = Math.floor(Math.random() * pool.length);
+    const tpl = pool.splice(rIdx, 1)[0];
+    const eIdx = Math.floor(Math.random() * elemPool.length);
+    const elem = elemPool.splice(eIdx, 1)[0] ?? 'fire';
+    picked.push({
+      ...tpl,
+      dominantElement: elem
+    });
+  }
+  return picked;
+}
 
 export const BIOMES: BiomeDef[] = [
   {

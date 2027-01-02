@@ -32,8 +32,10 @@ import {
 import {
   BIOMES,
   CHAR_RUN_TREE_APTITUDES,
-  ROUTE_CHOICES,
+  ELEMENT_META,
   RUN_TREE_NODES,
+  STANDARD_ROUTE,
+  calcElementMultiplier,
   calcRunTreeDamageCut,
   calcRunTreeMilestoneStat,
   calcRunTreeNodeBulk,
@@ -44,7 +46,8 @@ import {
   getUpgradeDef,
   isRunTreeNodeUnlocked,
   rollBossRelicChoices,
-  rollProtocolChoices
+  rollProtocolChoices,
+  rollRouteChoices
 } from './constants';
 import { drawSprite, getCharacterSprites } from './sprites';
 import { formatNum } from './format';
@@ -63,6 +66,7 @@ import type {
   CreditLineKey,
   CreditNodeId,
   CutsceneData,
+  ElementType,
   Enemy,
   EnemyAttackType,
   EnemyKind,
@@ -80,6 +84,7 @@ import type {
   Projectile,
   ProtocolDef,
   ProtocolId,
+  RouteChoiceDef,
   RouteId,
   RunStats,
   RunTreeLine,
@@ -183,7 +188,8 @@ export class GameEngine {
   private holdMode = false;
   private threatLevel = 0;
   private pendingLevelUps = 0;
-  private activeRoute: RouteId | null = null;
+  private activeRouteDef: RouteChoiceDef = STANDARD_ROUTE;
+  private pendingRouteChoices: RouteChoiceDef[] = rollRouteChoices();
   private immortalCoreUsed = false;
 
   // Run counters
@@ -1103,7 +1109,8 @@ export class GameEngine {
     this.holdMode = false;
     this.threatLevel = 0;
     this.pendingLevelUps = 0;
-    this.activeRoute = null;
+    this.activeRouteDef = STANDARD_ROUTE;
+    this.pendingRouteChoices = rollRouteChoices();
     this.immortalCoreUsed = false;
 
     this.runKills = 0;
@@ -2212,6 +2219,7 @@ export class GameEngine {
     audio.upgradeBuy();
 
     if (goRouteAfter) {
+      this.pendingRouteChoices = rollRouteChoices();
       this.mode = 'route';
     } else {
       this.mode = 'playing';
@@ -2221,19 +2229,20 @@ export class GameEngine {
 
   public selectRoute(id: RouteId): void {
     if (this.mode !== 'route') return;
-    this.activeRoute = id;
+    const picked =
+      this.pendingRouteChoices.find((r) => r.id === id) ?? STANDARD_ROUTE;
+    this.activeRouteDef = picked;
     this.threatLevel = Math.max(0, this.threatLevel - 1.5);
 
-    if (id === 'safe') {
-      const heal = Math.floor(this.maxHp * 0.5);
+    if (picked.id === 'standard') {
+      const heal = Math.floor(this.maxHp * 0.35);
       this.grantHealingOrShield(heal, false);
-      this.addFloatingText(this.playerX, this.playerY - 36, `+${heal} HP`, '#39ff14', 1.2);
-      this.showBanner('ROUTE // SAFE SECTOR');
-    } else if (id === 'elite') {
-      this.showBanner('ROUTE // ELITE HUNT (+45% REWARD)');
-    } else if (id === 'overclock') {
-      this.pendingLevelUps += 1;
-      this.showBanner('ROUTE // HIGH RISK (+70% CREDIT)');
+      this.addFloatingText(this.playerX, this.playerY - 36, `+${formatNum(heal)} HP`, '#39ff14', 1.2);
+      this.showBanner('ROUTE // 通常進行 (HP回復)');
+    } else {
+      const elInfo = ELEMENT_META[picked.dominantElement];
+      const elTag = picked.dominantElement !== 'none' ? ` [${elInfo.icon}${elInfo.name}傾向]` : '';
+      this.showBanner(`ROUTE // ${picked.name}${elTag}`);
     }
 
     this.mode = 'playing';
@@ -3084,7 +3093,7 @@ export class GameEngine {
           if (this.mode !== 'playing') break;
           t.freezeTimer = Math.max(t.freezeTimer ?? 0, 3.2);
           t.slowTimer = Math.max(t.slowTimer, 3.2);
-          this.damageEnemy(t, iceShatterDmg, false, '#c77dff');
+          this.damageEnemy(t, iceShatterDmg, false, '#c77dff', false, ['ice', 'wind']);
         }
       }
     } else {
@@ -3123,7 +3132,7 @@ export class GameEngine {
               });
             }
             this.spawnBurst(t.x, t.y, '#8cf4ff', 10);
-            this.damageEnemy(t, cryoDmg, false, '#5ce1ff');
+            this.damageEnemy(t, cryoDmg, false, '#5ce1ff', false, ['ice']);
           }
         }
       }
@@ -3146,7 +3155,7 @@ export class GameEngine {
               life: 0.22
             });
             this.spawnBurst(t.x, t.y, '#4dffb8', 6);
-            this.damageEnemy(t, windDmg, false, '#4dffb8');
+            this.damageEnemy(t, windDmg, false, '#4dffb8', false, ['wind']);
           }
         }
       }
@@ -3199,7 +3208,12 @@ export class GameEngine {
   // === WAVE SPAWNING (Continuous incoming squads marching toward the player!) ===
   private spawnEncounterWave(): void {
     const d = this.depth;
-    const waveSize = d < 180 ? 2 : d < 650 ? 2 + (Math.random() < 0.5 ? 1 : 0) : 3;
+    const baseSize = d < 180 ? 2 : d < 650 ? 2 + (Math.random() < 0.5 ? 1 : 0) : 3;
+    const extra =
+      this.activeRouteDef.extraWaveCount > 0
+        ? 1 + (Math.random() < 0.55 ? 1 : 0)
+        : 0;
+    const waveSize = Math.min(6, baseSize + extra);
 
     const accShieldPct = this.getGearBonuses().accessoryTraits.acc_shield_start ?? 0;
     const def4Lv = this.getNodeLv('def_4');
@@ -3219,8 +3233,9 @@ export class GameEngine {
     const d = this.depth;
     const sector = Math.floor(d / 1000);
     const inSectorRatio = (d % 1000) / 1000;
-    const routeHpMult = this.activeRoute === 'overclock' ? 1.25 : 1.0;
-    const routeDmgMult = this.activeRoute === 'safe' ? 0.88 : 1.0;
+    const route = this.activeRouteDef;
+    const routeHpMult = route.hpMult;
+    const routeDmgMult = route.dmgMult;
 
     // Staircase depth scaling: gentler slope inside each 1,000m sector + clear step-up per sector!
     // Allows players who return & upgrade to comfortably breeze through previously conquered sectors.
@@ -3234,10 +3249,15 @@ export class GameEngine {
     const layerBitScale = 1 + d / 240 + Math.pow(d / 750, 1.35);
 
     const eliteChance = Math.min(
-      0.55,
-      (d > 100 ? 0.11 : 0.04) + (this.activeRoute === 'elite' ? 0.18 : 0)
+      0.62,
+      (d > 100 ? 0.11 : 0.04) + route.eliteBonus
     );
     const isElite = Math.random() < eliteChance;
+    // ~60% of enemies in an elemental sector inherit the route's dominant element (never 100%!)
+    const enemyElement: ElementType =
+      route.dominantElement !== 'none' && Math.random() < 0.6
+        ? route.dominantElement
+        : 'none';
 
     let kind: EnemyKind = 'drone';
     const roll = Math.random();
@@ -3294,9 +3314,8 @@ export class GameEngine {
       bitValue = Math.round(bitValue * 3.6);
     }
 
-    const routeExpMult = this.activeRoute === 'elite' ? 1.45 : 1.0;
-    const routeBitMult =
-      this.activeRoute === 'overclock' ? 1.7 : this.activeRoute === 'elite' ? 1.45 : 1.0;
+    const routeExpMult = route.expMult;
+    const routeBitMult = route.bitMult;
 
     // Enemy engagement distance depends on BOTH enemy role & player combat style:
     // - Melee enemies (rusher / shielder) always advance to close range to pressure Striker!
@@ -3353,8 +3372,9 @@ export class GameEngine {
       patternIndex: 0,
       isElite,
       isBoss: false,
-      maxBreak: isElite ? Math.round(hp * 0.45) : undefined,
-      breakGauge: isElite ? Math.round(hp * 0.45) : undefined,
+      element: enemyElement,
+      maxBreak: isElite ? Math.round(hp * 0.45 * route.breakMult) : undefined,
+      breakGauge: isElite ? Math.round(hp * 0.45 * route.breakMult) : undefined,
       breakTimer: 0
     });
   }
@@ -3423,8 +3443,9 @@ export class GameEngine {
       isBoss: true,
       isMajorBoss,
       bossName,
-      maxBreak: Math.round(hp * 0.65),
-      breakGauge: Math.round(hp * 0.65),
+      element: this.activeRouteDef.dominantElement,
+      maxBreak: Math.round(hp * 0.65 * this.activeRouteDef.breakMult),
+      breakGauge: Math.round(hp * 0.65 * this.activeRouteDef.breakMult),
       breakTimer: 0
     });
 
@@ -4761,7 +4782,7 @@ export class GameEngine {
       target.slowTimer = Math.max(target.slowTimer, 2.0);
       const frostDmg = Math.max(2, Math.round(dmg * frostLv * 0.14));
       this.spawnBurst(target.x, target.y, '#7ef9ff', 3);
-      this.damageEnemy(target, frostDmg, false, '#7ef9ff', true);
+      this.damageEnemy(target, frostDmg, false, '#7ef9ff', true, ['ice']);
     }
 
     // === ATK FUSION (雷 × 炎 → プラズマ太陽嵐): Unified single VFX & effect! ===
@@ -4814,7 +4835,7 @@ export class GameEngine {
           if (Math.hypot(other.x - target.x, other.y - target.y) <= radius) {
             other.burnTimer = Math.max(other.burnTimer ?? 0, 4.0);
             other.burnDps = Math.max(other.burnDps ?? 0, burnDps);
-            this.damageEnemy(other, directDmg, true, '#ff9f1c');
+            this.damageEnemy(other, directDmg, true, '#ff9f1c', false, ['lightning', 'fire']);
           }
         }
         this.triggerChainLightning(target, chainDmg, chainCount);
@@ -4855,7 +4876,7 @@ export class GameEngine {
           life: 0.26
         });
         this.spawnBurst(target.x, target.y, '#00f0ff', 14);
-        this.damageEnemy(target, boltDmg, true, '#00f0ff');
+        this.damageEnemy(target, boltDmg, true, '#00f0ff', false, ['lightning']);
         this.triggerChainLightning(target, Math.round(boltDmg * 0.5), 2 + plasmaStorm);
       }
 
@@ -4963,7 +4984,7 @@ export class GameEngine {
         life: 0.14
       });
       this.spawnBurst(next.x, next.y, '#7ef9ff', 6);
-      this.damageEnemy(next, damage, false, '#00f0ff');
+      this.damageEnemy(next, damage, false, '#00f0ff', false, ['lightning']);
       current = next;
     }
   }
@@ -5008,13 +5029,20 @@ export class GameEngine {
     rawDamage: number,
     isCrit: boolean,
     customColor?: string,
-    isSecondaryBlast = false
+    isSecondaryBlast = false,
+    attackElements?: ElementType[]
   ): void {
     if (this.mode !== 'playing') return;
     const idx = this.enemies.indexOf(enemy);
     if (idx === -1) return;
 
     let damage = rawDamage;
+    let elemKind: 'weak' | 'resist' | 'neutral' = 'neutral';
+    if (attackElements && attackElements.length > 0 && enemy.element && enemy.element !== 'none') {
+      const res = calcElementMultiplier(attackElements, enemy.element);
+      damage = Math.max(1, Math.round(damage * res.mult));
+      elemKind = res.kind;
+    }
     // Break Gauge interaction: Armored poise (0.78x) before break, 1.8x burst damage during BREAK!
     if (enemy.maxBreak && enemy.maxBreak > 0) {
       if (enemy.breakTimer && enemy.breakTimer > 0) {
@@ -5047,9 +5075,9 @@ export class GameEngine {
     this.addFloatingText(
       enemy.x + (Math.random() - 0.5) * 16,
       enemy.y - enemy.height * 0.45,
-      formatNum(damage),
-      customColor ?? (isCrit ? '#ffd43b' : '#ffffff'),
-      isCrit ? 1.2 : 0.95
+      elemKind === 'weak' ? `${formatNum(damage)}!` : formatNum(damage),
+      elemKind === 'weak' ? '#ffe047' : (customColor ?? (isCrit ? '#ffd43b' : '#ffffff')),
+      elemKind === 'weak' ? 1.28 : isCrit ? 1.2 : 0.95
     );
     this.spawnBurst(enemy.x, enemy.y, customColor ?? '#00f0ff', 4);
 
@@ -5217,6 +5245,7 @@ export class GameEngine {
               this.runBits += 500 * majorIdx;
               this.pendingChoices = [];
               this.pendingRouteAfterProtocol = false;
+              this.pendingRouteChoices = rollRouteChoices();
               this.mode = 'route';
             }
           }
@@ -5291,6 +5320,7 @@ export class GameEngine {
             this.addFloatingText(this.playerX, this.playerY - 40, `ALL MAX! +${bonusCr} CR`, '#ffd43b', 1.15);
             this.pendingChoices = [];
             this.pendingRouteAfterProtocol = false;
+            this.pendingRouteChoices = rollRouteChoices();
             nextMode = 'route';
           }
 
@@ -6126,6 +6156,13 @@ export class GameEngine {
         ctx.fillRect(bx, by, bw, 4);
         ctx.fillStyle = e.isElite ? '#ffd43b' : '#ff2a85';
         ctx.fillRect(bx, by, bw * Math.max(0, e.hp / e.maxHp), 4);
+        // Element badge icon beside HP bar when enemy carries an element!
+        if (e.element && e.element !== 'none') {
+          const elMeta = ELEMENT_META[e.element];
+          ctx.font = `10px sans-serif`;
+          ctx.textAlign = 'right';
+          ctx.fillText(elMeta.icon, bx - 3, by + 6);
+        }
         // Yellow Break Gauge bar right underneath HP bar for Elites!
         if (e.maxBreak && e.maxBreak > 0) {
           const isBroken = Boolean(e.breakTimer && e.breakTimer > 0);
@@ -6527,7 +6564,12 @@ export class GameEngine {
   private emitHud(): void {
     const biome = getBiomeForDepth(this.depth);
     const boss = this.enemies.find((e) => e.isBoss);
-    const routeDef = ROUTE_CHOICES.find((r) => r.id === this.activeRoute);
+    const routeDef = this.activeRouteDef;
+    const elMeta = ELEMENT_META[routeDef.dominantElement];
+    const routeDisplayName =
+      routeDef.dominantElement !== 'none'
+        ? `${elMeta.icon}${routeDef.name}`
+        : routeDef.tag;
     const skill3Active = Math.max(this.evadeTimer, this.parryTimer, this.guardTimer);
     const chargeRatio =
       this.enemies.length > 0 && this.isChargePrimary()
@@ -6573,10 +6615,13 @@ export class GameEngine {
       runTreeLevels: { ...this.runTreeLevels },
       runTreeTotalLv: this.runTreeTotalLv,
       nextRandomSkillAtLv: this.nextRandomSkillAtLv,
-      activeRouteName: routeDef ? routeDef.tag : 'STANDARD',
+      activeRouteName: routeDisplayName,
       activeBoss: boss
         ? {
-            name: boss.bossName ?? 'GUARDIAN',
+            name:
+              boss.element && boss.element !== 'none'
+                ? `${ELEMENT_META[boss.element].icon} ${boss.bossName ?? 'GUARDIAN'}`
+                : (boss.bossName ?? 'GUARDIAN'),
             hp: Math.max(0, Math.ceil(boss.hp)),
             maxHp: boss.maxHp,
             breakGauge: boss.breakGauge,
@@ -6587,7 +6632,7 @@ export class GameEngine {
       protocolStacks: { ...this.protocolStacks },
       pendingChoices: this.pendingChoices,
       pendingRouteAfterProtocol: this.pendingRouteAfterProtocol,
-      pendingRoutes: ROUTE_CHOICES,
+      pendingRoutes: this.pendingRouteChoices,
       activeCutscene: this.activeCutscene,
       lastRun: this.lastRun,
       liveStats:

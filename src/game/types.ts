@@ -437,7 +437,14 @@ export type EnemyAttackType =
   | 'boss_charge'
   | 'boss_barrage';
 
-export type RouteId = 'safe' | 'elite' | 'overclock';
+export type ElementType = 'none' | 'fire' | 'ice' | 'wind' | 'lightning';
+
+export type RouteId =
+  | 'standard'
+  | 'elite_surge'
+  | 'high_threat'
+  | 'swarm_wave'
+  | 'armored_sector';
 
 export interface RouteChoiceDef {
   id: RouteId;
@@ -445,6 +452,14 @@ export interface RouteChoiceDef {
   name: string;
   description: string;
   accent: string;
+  dominantElement: ElementType;
+  hpMult: number;
+  dmgMult: number;
+  bitMult: number;
+  expMult: number;
+  eliteBonus: number;
+  extraWaveCount: number;
+  breakMult: number;
 }
 
 export interface Enemy {
@@ -487,6 +502,7 @@ export interface Enemy {
   breakGauge?: number;
   breakTimer?: number;
   heavyAttack?: boolean;
+  element?: ElementType;
 }
 
 export interface MortarBomb {
