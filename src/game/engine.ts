@@ -190,7 +190,7 @@ export class GameEngine {
   private pendingLevelUps = 0;
   private pendingBossRewards = 0;
   private randomExp = 0;
-  private randomExpToNext = 120;
+  private randomExpToNext = 650;
   private randomSkillRollCount = 0;
   private routeTransitionTimer = 0;
   private routeSelectTimer = 0;
@@ -1105,7 +1105,7 @@ export class GameEngine {
     this.pendingLevelUps = 0;
     this.pendingBossRewards = 0;
     this.randomExp = 0;
-    this.randomExpToNext = 120;
+    this.randomExpToNext = 650;
     this.randomSkillRollCount = 0;
     this.routeTransitionTimer = 0;
     this.routeSelectTimer = 0;
@@ -5156,7 +5156,7 @@ export class GameEngine {
         this.randomExp -= this.randomExpToNext;
         this.randomSkillRollCount += 1;
         this.randomExpToNext = Math.floor(
-          120 * Math.pow(1.32, this.randomSkillRollCount) + this.randomSkillRollCount * 55
+          650 * Math.pow(1.55, this.randomSkillRollCount) + this.randomSkillRollCount * 380
         );
         this.pendingLevelUps += 1;
         audio.levelUp();

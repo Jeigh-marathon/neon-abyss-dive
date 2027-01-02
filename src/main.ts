@@ -52,7 +52,7 @@ ui.update(
     pendingLevelUps: 0,
     pendingBossRewards: 0,
     randomExp: 0,
-    randomExpToNext: 120,
+    randomExpToNext: 650,
     runTreeLevels: {},
     runTreeTotalLv: 0,
     nextRandomSkillAtLv: 10,
