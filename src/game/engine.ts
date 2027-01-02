@@ -32,6 +32,7 @@ import {
 import {
   BIOMES,
   CHAR_RUN_TREE_APTITUDES,
+  DEPTH_MILESTONES,
   ELEMENT_META,
   PROTOCOL_DEFS,
   RUN_TREE_NODES,
@@ -45,6 +46,7 @@ import {
   getRunTreeNodeCost,
   getRunTreeNodeDef,
   getUpgradeDef,
+  isDepthMilestoneReached,
   isRunTreeNodeUnlocked,
   rollBossRelicChoices,
   rollProtocolChoices,
@@ -567,7 +569,93 @@ export class GameEngine {
     return 1.0;
   }
 
+  private clearSceneForHome(): void {
+    this.enemies = [];
+    this.projectiles = [];
+    this.mortarBombs = [];
+    this.beamEffects = [];
+    this.slashLines = [];
+    this.gravityWells = [];
+    this.shockwaves = [];
+    this.arcs = [];
+    this.afterimages = [];
+    this.floatingTexts = [];
+    this.protocolStacks = {};
+    this.skill2Active = 0;
+    this.overclockBuff = 0;
+    this.parryTimer = 0;
+    this.guardTimer = 0;
+    this.evadeTimer = 0;
+    this.hitInvuln = 0;
+    this.depth = 0;
+    this.activeChar = this.save.selectedChar;
+  }
+
+  public setHomeStageCharacter(id: CharacterId): void {
+    if (this.save.unlockedChars.includes(id)) {
+      this.selectCharacter(id);
+      return;
+    }
+    this.activeChar = id;
+    audio.upgradeBuy();
+    this.emitHud();
+  }
+
+  public getHomeStageCharacter(): CharacterId {
+    return this.activeChar;
+  }
+
+  public getClaimableMilestoneCount(): number {
+    let count = 0;
+    for (const m of DEPTH_MILESTONES) {
+      if (
+        isDepthMilestoneReached(m, this.save) &&
+        !this.save.claimedDepthMilestones.includes(m.id)
+      ) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  public claimDepthMilestone(id: string): boolean {
+    const m = DEPTH_MILESTONES.find((x) => x.id === id);
+    if (!m) return false;
+    if (!isDepthMilestoneReached(m, this.save)) return false;
+    if (this.save.claimedDepthMilestones.includes(m.id)) return false;
+
+    this.save.claimedDepthMilestones.push(m.id);
+    this.save.bits += m.rewardBits;
+    this.save.cores += m.rewardCores;
+    persistSaveData(this.save);
+    audio.levelUp();
+    this.emitHud();
+    return true;
+  }
+
+  public claimAllDepthMilestones(): number {
+    let claimed = 0;
+    for (const m of DEPTH_MILESTONES) {
+      if (
+        isDepthMilestoneReached(m, this.save) &&
+        !this.save.claimedDepthMilestones.includes(m.id)
+      ) {
+        this.save.claimedDepthMilestones.push(m.id);
+        this.save.bits += m.rewardBits;
+        this.save.cores += m.rewardCores;
+        claimed++;
+      }
+    }
+    if (claimed > 0) {
+      persistSaveData(this.save);
+      audio.levelUp();
+      this.emitHud();
+    }
+    return claimed;
+  }
+
   public openTitle(): void {
+    this.clearSceneForHome();
     if (
       this.save.totalRuns >= 1 &&
       !this.save.unlockedFeatures.seenMetaTutorial &&
@@ -6217,12 +6305,17 @@ export class GameEngine {
     const retreatBonusBits = retreated ? Math.round(baseEarned * 0.25) : 0;
     const totalEarned = baseEarned + retreatBonusBits;
     const isNewBest = finalDepth > this.save.bestDepth;
+    const prevCharBest = this.save.bestDepthByChar[this.activeChar] ?? 0;
+    const isNewCharBest = finalDepth > prevCharBest;
 
     this.save.bits += totalEarned;
     this.save.totalRuns += 1;
     this.save.totalKills += this.runKills;
     if (isNewBest) {
       this.save.bestDepth = finalDepth;
+    }
+    if (isNewCharBest) {
+      this.save.bestDepthByChar[this.activeChar] = finalDepth;
     }
     persistSaveData(this.save);
 
@@ -6235,6 +6328,7 @@ export class GameEngine {
       retreatBonusBits,
       coresEarned: this.runCores,
       isNewBest,
+      isNewCharBest,
       level: this.level,
       retreated
     };
@@ -6322,6 +6416,12 @@ export class GameEngine {
     const ctx = this.ctx;
     const biome = getBiomeForDepth(this.depth);
     const charSprites = getCharacterSprites(this.activeChar);
+    const savedGroundY = this.groundY;
+    const isHomeStageView =
+      this.mode === 'title' || (this.mode === 'cutscene' && this.postCutsceneMode === 'title');
+    if (isHomeStageView) {
+      this.groundY = Math.floor(this.height * 0.54);
+    }
 
     ctx.save();
     if (this.screenShake > 0.5) {
@@ -6657,10 +6757,48 @@ export class GameEngine {
         ctx.restore();
       }
 
-      drawSprite(ctx, spriteId, this.playerX, this.playerY, 3.5, {
-        flashWhite: blink,
-        alpha: this.evadeTimer > 0 ? 0.72 : 1
-      });
+      const isHomeStage =
+        this.mode === 'title' || (this.mode === 'cutscene' && this.postCutsceneMode === 'title');
+      if (isHomeStage) {
+        const hx = Math.floor(this.width * 0.5);
+        const hy = Math.floor(this.groundY - 26);
+        const accent = getCharacterDef(this.activeChar).accent;
+        const unlocked = this.save.unlockedChars.includes(this.activeChar);
+
+        ctx.save();
+        // Glowing cyber stage pedestal ellipse under hero
+        ctx.translate(hx, this.groundY - 2);
+        ctx.scale(1, 0.32);
+        ctx.fillStyle = unlocked ? `${accent}26` : 'rgba(140, 160, 190, 0.14)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 68 + Math.sin(this.elapsed * 3.5) * 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = unlocked ? accent : '#7f95b8';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([14, 8]);
+        ctx.beginPath();
+        ctx.arc(0, 0, 64, this.elapsed * 1.4, this.elapsed * 1.4 + Math.PI * 2);
+        ctx.stroke();
+
+        ctx.setLineDash([]);
+        ctx.lineWidth = 1.8;
+        ctx.globalAlpha = 0.65;
+        ctx.beginPath();
+        ctx.arc(0, 0, 46, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        drawSprite(ctx, spriteId, hx, hy, 5.2, {
+          flashWhite: false,
+          alpha: unlocked ? 1 : 0.58
+        });
+      } else {
+        drawSprite(ctx, spriteId, this.playerX, this.playerY, 3.5, {
+          flashWhite: blink,
+          alpha: this.evadeTimer > 0 ? 0.72 : 1
+        });
+      }
 
       const droneCount = this.getStack('drone');
       for (let i = 0; i < droneCount; i++) {
@@ -7081,6 +7219,7 @@ export class GameEngine {
     }
 
     ctx.restore();
+    this.groundY = savedGroundY;
   }
 
   private renderEnemyTelegraphs(ctx: CanvasRenderingContext2D): void {

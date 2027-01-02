@@ -327,11 +327,23 @@ export interface UnlockedFeatures {
   speedX30: boolean; // Unlocked via ❖ Platinum (premium time-saver)!
 }
 
+export interface DepthMilestoneDef {
+  id: string;
+  scope: 'account' | CharacterId;
+  reqDepth: number;
+  label: string;
+  rewardBits: number;
+  rewardCores: number;
+  featureNote?: string;
+}
+
 export interface SaveData {
   bits: number; // ◆ CREDIT: normal gameplay currency (high volume)
   cores: number; // ★ SPECIAL: long-term F2P grind currency (very high costs)
   platinum: number; // ❖ PLATINUM: paid real-money currency (Prestige unlock & shortcuts)
-  bestDepth: number;
+  bestDepth: number; // Account-wide overall best depth
+  bestDepthByChar: Record<CharacterId, number>; // Per-character best depth records!
+  claimedDepthMilestones: string[]; // Claimed milestone IDs from DEPTH_MILESTONES
   totalRuns: number;
   totalKills: number;
   soundEnabled: boolean;
@@ -585,6 +597,7 @@ export interface RunStats {
   retreatBonusBits?: number;
   coresEarned: number;
   isNewBest: boolean;
+  isNewCharBest?: boolean;
   level: number;
   retreated?: boolean;
 }

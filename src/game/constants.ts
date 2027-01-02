@@ -2,6 +2,7 @@ import { formatNum, formatPct } from './format';
 import type {
   BiomeDef,
   CharacterId,
+  DepthMilestoneDef,
   ElementType,
   ProtocolDef,
   ProtocolId,
@@ -10,6 +11,7 @@ import type {
   RunTreeLine,
   RunTreeNodeDef,
   RunTreeNodeId,
+  SaveData,
   UpgradeDef,
   UpgradeId
 } from './types';
@@ -1162,4 +1164,163 @@ export function getBiomeForDepth(depth: number): BiomeDef {
     }
   }
   return current;
+}
+
+export const DEPTH_MILESTONES: DepthMilestoneDef[] = [
+  // Account-wide milestones
+  {
+    id: 'acc_500',
+    scope: 'account',
+    reqDepth: 500,
+    label: 'アカウント総合 500m 到達',
+    rewardBits: 150,
+    rewardCores: 0
+  },
+  {
+    id: 'acc_1000',
+    scope: 'account',
+    reqDepth: 1000,
+    label: 'アカウント総合 1,000m 到達',
+    rewardBits: 300,
+    rewardCores: 5,
+    featureNote: '⚡ 1.5x倍速モード解放'
+  },
+  {
+    id: 'acc_2000',
+    scope: 'account',
+    reqDepth: 2000,
+    label: 'アカウント総合 2,000m 到達',
+    rewardBits: 800,
+    rewardCores: 12,
+    featureNote: '📦 装備＆宝箱システム解放'
+  },
+  {
+    id: 'acc_3000',
+    scope: 'account',
+    reqDepth: 3000,
+    label: 'アカウント総合 3,000m 到達',
+    rewardBits: 1800,
+    rewardCores: 20,
+    featureNote: '⚡ 2.0x倍速モード無料解放'
+  },
+  {
+    id: 'acc_5000',
+    scope: 'account',
+    reqDepth: 5000,
+    label: 'アカウント総合 5,000m 到達',
+    rewardBits: 5000,
+    rewardCores: 35
+  },
+  {
+    id: 'acc_10000',
+    scope: 'account',
+    reqDepth: 10000,
+    label: 'アカウント総合 10,000m 到達',
+    rewardBits: 20000,
+    rewardCores: 60
+  },
+  // Striker milestones
+  {
+    id: 'striker_500',
+    scope: 'striker',
+    reqDepth: 500,
+    label: 'STRIKER 500m 到達',
+    rewardBits: 120,
+    rewardCores: 0
+  },
+  {
+    id: 'striker_1000',
+    scope: 'striker',
+    reqDepth: 1000,
+    label: 'STRIKER 1,000m 到達',
+    rewardBits: 250,
+    rewardCores: 4
+  },
+  {
+    id: 'striker_2000',
+    scope: 'striker',
+    reqDepth: 2000,
+    label: 'STRIKER 2,000m 到達',
+    rewardBits: 600,
+    rewardCores: 10
+  },
+  {
+    id: 'striker_3000',
+    scope: 'striker',
+    reqDepth: 3000,
+    label: 'STRIKER 3,000m 到達',
+    rewardBits: 1500,
+    rewardCores: 18
+  },
+  // Phantom milestones
+  {
+    id: 'phantom_500',
+    scope: 'phantom',
+    reqDepth: 500,
+    label: 'PHANTOM 500m 到達',
+    rewardBits: 120,
+    rewardCores: 0
+  },
+  {
+    id: 'phantom_1000',
+    scope: 'phantom',
+    reqDepth: 1000,
+    label: 'PHANTOM 1,000m 到達',
+    rewardBits: 250,
+    rewardCores: 4
+  },
+  {
+    id: 'phantom_2000',
+    scope: 'phantom',
+    reqDepth: 2000,
+    label: 'PHANTOM 2,000m 到達',
+    rewardBits: 600,
+    rewardCores: 10
+  },
+  {
+    id: 'phantom_3000',
+    scope: 'phantom',
+    reqDepth: 3000,
+    label: 'PHANTOM 3,000m 到達',
+    rewardBits: 1500,
+    rewardCores: 18
+  },
+  // Titan (architect) milestones
+  {
+    id: 'architect_500',
+    scope: 'architect',
+    reqDepth: 500,
+    label: 'TITAN 500m 到達',
+    rewardBits: 120,
+    rewardCores: 0
+  },
+  {
+    id: 'architect_1000',
+    scope: 'architect',
+    reqDepth: 1000,
+    label: 'TITAN 1,000m 到達',
+    rewardBits: 250,
+    rewardCores: 4
+  },
+  {
+    id: 'architect_2000',
+    scope: 'architect',
+    reqDepth: 2000,
+    label: 'TITAN 2,000m 到達',
+    rewardBits: 600,
+    rewardCores: 10
+  },
+  {
+    id: 'architect_3000',
+    scope: 'architect',
+    reqDepth: 3000,
+    label: 'TITAN 3,000m 到達',
+    rewardBits: 1500,
+    rewardCores: 18
+  }
+];
+
+export function isDepthMilestoneReached(m: DepthMilestoneDef, save: SaveData): boolean {
+  const cur = m.scope === 'account' ? save.bestDepth : (save.bestDepthByChar[m.scope] ?? 0);
+  return cur >= m.reqDepth;
 }

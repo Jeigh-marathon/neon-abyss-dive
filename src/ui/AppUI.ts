@@ -54,6 +54,7 @@ import {
 } from '../game/characters';
 import {
   CHAR_RUN_TREE_APTITUDES,
+  DEPTH_MILESTONES,
   ELEMENT_META,
   PROTOCOL_DEFS,
   RUN_TREE_NODES,
@@ -65,6 +66,7 @@ import {
   getRunTreeNodeCost,
   getRunTreeNodeDef,
   getUpgradeCost,
+  isDepthMilestoneReached,
   isRunTreeNodeUnlocked
 } from '../game/constants';
 import { formatNum, formatPct } from '../game/format';
@@ -132,6 +134,7 @@ export class AppUI {
   private globalScrollTop = 0;
   private equipScrollTop = 0;
   private storeScrollTop = 0;
+  private homeModal: 'none' | 'settings' | 'records' | 'chests' | 'missions' | 'events' = 'none';
   private lastTutHighlight: HudSnapshot['tutorialHighlight'] = 'none';
   private selectedGearSlot: GearSlot | null = null;
   private equipStatFilters = new Set<GearStatKey>();
@@ -241,8 +244,13 @@ export class AppUI {
     }
 
     if (hud.mode === 'title') {
+      if (modeChanged) {
+        this.homeModal = 'none';
+      }
       const chestSum = CHEST_RARITIES.reduce((s, r) => s + (save.chests[r] ?? 0), 0);
-      const key = `title_${hud.tutorialHighlight}_${save.bits}_${save.cores}_${save.platinum}_${save.bestDepth}_${save.totalRuns}_${save.soundEnabled}_${save.vfxIntensity}_${save.unlockedFeatures.gearSystem}_${chestSum}_${save.selectedChar}_${JSON.stringify(save.charTrees[save.selectedChar])}`;
+      const stageChar = this.engine.getHomeStageCharacter();
+      const gachaIds = this.engine.getLastGachaItems().map((g) => g.uid).join(',');
+      const key = `title_${this.homeModal}_${stageChar}_${hud.tutorialHighlight}_${save.bits}_${save.cores}_${save.platinum}_${save.bestDepth}_${JSON.stringify(save.bestDepthByChar)}_${save.claimedDepthMilestones.length}_${save.totalRuns}_${save.totalKills}_${save.soundEnabled}_${save.vfxIntensity}_${save.unlockedFeatures.gearSystem}_${chestSum}_${save.lastAdChestDate ?? ''}_${gachaIds}_${save.activeEventMode}_${save.selectedChar}_${JSON.stringify(save.unlockedChars)}_${JSON.stringify(save.charTrees[stageChar])}`;
       if (modeChanged || this.renderedKey !== key) {
         this.renderedMode = 'title';
         this.renderedKey = key;
@@ -467,91 +475,528 @@ export class AppUI {
     this.root.querySelector('#btn-subtab-gear')?.addEventListener('click', () => this.engine.openEquipment());
   }
 
+  private buildHomeSubModalHtml(save: SaveData): string {
+    if (this.homeModal === 'none') return '';
+
+    if (this.homeModal === 'settings') {
+      return `
+        <div class="home-submodal-backdrop" id="home-modal-backdrop">
+          <div class="modal-panel home-submodal-panel">
+            <div class="upgrade-header">
+              <div class="pixel-num" style="color: var(--cyan); font-size: 12px;">⚙ SYSTEM SETTINGS // 設定</div>
+              <button class="icon-btn" id="btn-close-home-modal">✕ 閉じる</button>
+            </div>
+            <div class="pause-section">
+              <div class="pause-sec-title">AUDIO & VISUAL</div>
+              <div class="btn-row">
+                <button class="cyber-btn ghost" id="btn-sound-toggle">SOUND: ${save.soundEnabled ? 'ON' : 'OFF'}</button>
+                <button class="cyber-btn ghost" id="btn-vfx-toggle">VFX: ${save.vfxIntensity.toUpperCase()}</button>
+              </div>
+            </div>
+            <div class="pause-section" style="margin-top: 8px; border-color: rgba(255,255,255,0.16);">
+              <div class="pause-sec-title" style="color: var(--text-dim);">ACCOUNT & DEV TOOLS</div>
+              <div style="font-size: 11px; color: var(--text-dim); margin-bottom: 6px;">
+                総ダイブ数: <strong style="color: var(--text-main);">${save.totalRuns}回</strong> ／
+                総撃破数: <strong style="color: var(--text-main);">${formatNum(save.totalKills)}体</strong>
+              </div>
+              <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                <button class="icon-btn" id="btn-home-test-grant" style="border-color: rgba(57,255,20,0.5); color: var(--lime);">+TEST通貨支給</button>
+                <button class="icon-btn" id="btn-home-reset-save" style="border-color: rgba(255,59,92,0.5); color: var(--danger);">セーブ初期化</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (this.homeModal === 'records') {
+      const claimableCount = this.engine.getClaimableMilestoneCount();
+      const charCardsHtml = CHARACTERS.map((c) => {
+        const unlocked = save.unlockedChars.includes(c.id);
+        const cBest = save.bestDepthByChar[c.id] ?? 0;
+        const spr = getSpriteDataUrl(getCharacterSprites(c.id).run1, 3);
+        return `
+          <div class="record-char-card" style="border-color: ${unlocked ? c.accent : 'rgba(255,255,255,0.18)'};">
+            <img src="${spr}" alt="${c.name}" style="width: 28px; height: 28px; image-rendering: pixelated; opacity: ${unlocked ? 1 : 0.45};" />
+            <div style="min-width: 0;">
+              <div class="pixel-num" style="font-size: 9px; color: ${unlocked ? c.accent : 'var(--text-dim)'};">${c.name}</div>
+              <div class="pixel-num" style="font-size: 11px; color: var(--text-main); margin-top: 2px;">${cBest}m</div>
+              <div style="font-size: 9px; color: var(--text-dim);">${unlocked ? '解放済' : '🔒未解放'}</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const milestonesHtml = DEPTH_MILESTONES.map((m) => {
+        const reached = isDepthMilestoneReached(m, save);
+        const claimed = save.claimedDepthMilestones.includes(m.id);
+        const curVal =
+          m.scope === 'account' ? save.bestDepth : (save.bestDepthByChar[m.scope] ?? 0);
+        const rewardParts: string[] = [];
+        if (m.rewardBits > 0) rewardParts.push(`◆${formatNum(m.rewardBits)}`);
+        if (m.rewardCores > 0) rewardParts.push(`★${m.rewardCores}`);
+        const scopeAccent =
+          m.scope === 'account' ? 'var(--cyan)' : getCharacterDef(m.scope).accent;
+        return `
+          <div class="milestone-row ${reached && !claimed ? 'is-claimable' : claimed ? 'is-claimed' : ''}">
+            <div style="min-width: 0;">
+              <div style="font-size: 11px; font-weight: bold; color: ${scopeAccent};">
+                ${m.label}
+                ${m.featureNote ? `<span style="font-size: 10px; color: #ffe047; margin-left: 4px;">(${m.featureNote})</span>` : ''}
+              </div>
+              <div style="font-size: 10px; color: var(--text-dim);">
+                進捗: ${Math.min(curVal, m.reqDepth)}m / ${m.reqDepth}m ・ 報酬: <strong style="color: var(--gold);">${rewardParts.join(' + ')}</strong>
+              </div>
+            </div>
+            <div>
+              ${
+                claimed
+                  ? `<span class="kit-chip" style="opacity: 0.6;">受取済</span>`
+                  : reached
+                    ? `<button class="icon-btn tut-highlight" data-claim-ms="${m.id}" style="border-color: var(--lime); color: var(--lime); padding: 4px 10px;">受取！</button>`
+                    : `<span style="font-size: 10px; color: var(--text-dim);">未達成</span>`
+              }
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <div class="home-submodal-backdrop" id="home-modal-backdrop">
+          <div class="modal-panel wide-modal home-submodal-panel">
+            <div class="upgrade-header">
+              <div>
+                <div class="pixel-num" style="color: var(--gold); font-size: 12px;">🏆 DEPTH RECORDS & REWARDS // 深度記録＆報酬</div>
+                <div style="font-size: 11px; color: var(--text-dim);">アカウント総合記録とキャラクター別ベスト深度</div>
+              </div>
+              <button class="icon-btn" id="btn-close-home-modal">✕ 閉じる</button>
+            </div>
+
+            <div class="stats-strip" style="margin-bottom: 8px;">
+              <div class="stat-card">
+                <div class="stat-card-label">アカウント最高深度</div>
+                <div class="stat-card-val cyan">${save.bestDepth}m</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-card-label">総出撃回数</div>
+                <div class="stat-card-val">${save.totalRuns}</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-card-label">総撃破エネミー</div>
+                <div class="stat-card-val gold">${formatNum(save.totalKills)}</div>
+              </div>
+            </div>
+
+            <div style="font-size: 11px; color: var(--cyan); font-weight: bold; margin-bottom: 4px;">キャラクター別 最高到達深度</div>
+            <div class="record-char-grid">${charCardsHtml}</div>
+
+            <div style="display: flex; justify-content: space-between; align-items: center; margin: 10px 0 6px;">
+              <span style="font-size: 11px; color: #ffe047; font-weight: bold;">到達マイルストーン報酬</span>
+              <button
+                class="icon-btn"
+                id="btn-claim-all-ms"
+                style="border-color: var(--lime); color: var(--lime);"
+                ${claimableCount > 0 ? '' : 'disabled'}
+              >
+                ${claimableCount > 0 ? `★ 一括受取 (${claimableCount}件)` : '受取可能な報酬なし'}
+              </button>
+            </div>
+            <div class="milestone-list-scroll">${milestonesHtml}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (this.homeModal === 'chests') {
+      const bodyHtml = save.unlockedFeatures.gearSystem
+        ? this.buildChestGachaPanelHtml(save)
+        : `
+          <div class="pause-section" style="text-align: center; padding: 18px 12px;">
+            <div class="pixel-num" style="color: #ffe047; font-size: 12px; margin-bottom: 8px;">🔒 暗号化宝箱＆無料ガチャ（2,000mで解放）</div>
+            <div style="font-size: 12px; color: var(--text-dim); line-height: 1.5;">
+              深度 <strong>2,000m ボス</strong>を撃破してアーティファクト「CIPHER BREAKER」を入手すると、<br/>
+              HOME画面から直接宝箱の開封や <strong>1日1回無料広告ガチャ</strong> を回せるようになります！<br/>
+              <span style="color: var(--cyan);">現在の最高到達深度: ${save.bestDepth}m / 2,000m</span>
+            </div>
+          </div>
+        `;
+      return `
+        <div class="home-submodal-backdrop" id="home-modal-backdrop">
+          <div class="modal-panel wide-modal home-submodal-panel">
+            <div class="upgrade-header">
+              <div class="pixel-num" style="color: #ffe047; font-size: 12px;">📦 SUPPLY CHESTS & GACHA // 宝箱・ガチャ</div>
+              <button class="icon-btn" id="btn-close-home-modal">✕ 閉じる</button>
+            </div>
+            ${bodyHtml}
+          </div>
+        </div>
+      `;
+    }
+
+    if (this.homeModal === 'missions') {
+      const adDone = !this.engine.canClaimDailyAdChest();
+      const mList = [
+        {
+          title: '初回ダイブに出撃する',
+          done: save.totalRuns >= 1,
+          sub: `通算ダイブ: ${save.totalRuns}回`
+        },
+        {
+          title: '深度 1,000m のボスを突破する',
+          done: save.bestDepth >= 1000,
+          sub: `現在ベスト: ${save.bestDepth}m / 1,000m`
+        },
+        {
+          title: '深度 2,000m で装備システムを解放する',
+          done: save.unlockedFeatures.gearSystem,
+          sub: save.unlockedFeatures.gearSystem ? 'CIPHER BREAKER 回収済' : '2,000m ボスが所持'
+        },
+        {
+          title: '【デイリー】1日1回無料広告ガチャを引く',
+          done: adDone,
+          sub: save.unlockedFeatures.gearSystem
+            ? adDone
+              ? '本日受取済'
+              : '右の「無料ガチャ」から受取可能！'
+            : '2,000m 装備解放後に利用可能'
+        }
+      ];
+      return `
+        <div class="home-submodal-backdrop" id="home-modal-backdrop">
+          <div class="modal-panel home-submodal-panel">
+            <div class="upgrade-header">
+              <div class="pixel-num" style="color: var(--lime); font-size: 12px;">🎯 ABYSS MISSIONS // 指令・目標</div>
+              <button class="icon-btn" id="btn-close-home-modal">✕ 閉じる</button>
+            </div>
+            <div class="milestone-list-scroll">
+              ${mList
+                .map(
+                  (m) => `
+                  <div class="milestone-row ${m.done ? 'is-claimed' : ''}">
+                    <div>
+                      <div style="font-size: 12px; font-weight: bold; color: ${m.done ? 'var(--lime)' : 'var(--text-main)'};">
+                        ${m.done ? '✓ ' : '□ '}${m.title}
+                      </div>
+                      <div style="font-size: 10px; color: var(--text-dim);">${m.sub}</div>
+                    </div>
+                    <span class="kit-chip" style="border-color: ${m.done ? 'var(--lime)' : 'rgba(255,255,255,0.2)'}; color: ${m.done ? 'var(--lime)' : 'var(--text-dim)'};">
+                      ${m.done ? '達成' : '進行中'}
+                    </span>
+                  </div>
+                `
+                )
+                .join('')}
+            </div>
+            <div style="font-size: 10px; color: var(--text-dim); text-align: center; margin-top: 8px;">
+              ※ デイリー報酬・ウィークリー指令は今後のアップデートでさらに拡張予定！
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (this.homeModal === 'events') {
+      return `
+        <div class="home-submodal-backdrop" id="home-modal-backdrop">
+          <div class="modal-panel home-submodal-panel">
+            <div class="upgrade-header">
+              <div class="pixel-num" style="color: #d46bff; font-size: 12px;">⚡ ABYSS EVENTS // 開催イベント</div>
+              <button class="icon-btn" id="btn-close-home-modal">✕ 閉じる</button>
+            </div>
+            <div class="pause-section">
+              <div class="pause-sec-title">装備ドロップイベント切替（テスト体験可能）</div>
+              <div style="font-size: 11px; color: var(--text-dim); margin-bottom: 8px;">
+                深層での特殊装備・呪われしCURSEDアクセサリの出現テーブルを切り替えられます。
+              </div>
+              <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                <button class="slot-sw-btn ${save.activeEventMode === 'none' ? 'active' : ''}" data-home-event="none">通常稼働</button>
+                <button class="slot-sw-btn ${save.activeEventMode === 'special_event' ? 'active' : ''}" data-home-event="special_event">★ 特殊イベント (EPIC/LEG率UP)</button>
+                <button class="slot-sw-btn ${save.activeEventMode === 'cursed_event' ? 'active' : ''}" data-home-event="cursed_event">☠ 超特殊 (CURSED解禁)</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    return '';
+  }
+
+  private getNextTargetInfo(save: SaveData): {
+    title: string;
+    current: number;
+    target: number;
+    pct: number;
+  } {
+    const d = save.bestDepth;
+    const steps = [
+      { target: 1000, title: '1,000m ボス撃破 → ⚡1.5x倍速モード解放' },
+      { target: 2000, title: '2,000m ボス撃破 → 📦装備＆宝箱システム解放' },
+      { target: 3000, title: '3,000m 到達 → ⚡2.0x倍速モード無料解放' },
+      { target: 5000, title: '5,000m 深淵突破 → 🏆★35 SPECIAL 到達報酬' },
+      { target: 10000, title: '10,000m 最深部到達 → 🏆★60 SPECIAL 到達報酬' }
+    ];
+    for (const s of steps) {
+      if (d < s.target) {
+        return {
+          title: s.title,
+          current: d,
+          target: s.target,
+          pct: Math.max(0, Math.min(100, (d / s.target) * 100))
+        };
+      }
+    }
+    return {
+      title: '全主要システム解放済！さらなる限界深度＆全キャラ記録更新へ挑め！',
+      current: d,
+      target: d,
+      pct: 100
+    };
+  }
+
   private renderTitle(save: SaveData): void {
-    const charDef = getCharacterDef(save.selectedChar);
-    const tree = save.charTrees[save.selectedChar];
+    const stageCharId = this.engine.getHomeStageCharacter();
+    const charDef = getCharacterDef(stageCharId);
+    const isUnlocked = save.unlockedChars.includes(stageCharId);
+    const isSelected = stageCharId === save.selectedChar;
+    const tree = save.charTrees[stageCharId];
     const totalLv = getTotalTreeLevel(tree);
     const spLv = getTotalSpecialLevel(tree);
-    const spriteUrl = getSpriteDataUrl(getCharacterSprites(save.selectedChar).run1, 4);
     const priName = getEquippedPrimaryName(charDef, tree);
     const s1 = getActiveSkill1Info(charDef, tree);
     const s2 = getActiveSkill2Info(charDef, tree);
     const s3 = getActiveSkill3Info(charDef, tree);
-    const ps = this.engine.getCharacterPreviewStats(save.selectedChar);
+    const ps = this.engine.getCharacterPreviewStats(stageCharId);
+    const charBest = save.bestDepthByChar[stageCharId] ?? 0;
+
+    const chestTotal = CHEST_RARITIES.reduce((s, r) => s + (save.chests[r] ?? 0), 0);
+    const canAdGacha = save.unlockedFeatures.gearSystem && this.engine.canClaimDailyAdChest();
+    const claimableMs = this.engine.getClaimableMilestoneCount();
+    const nextTarget = this.getNextTargetInfo(save);
+    const eventActive = save.activeEventMode !== 'none';
 
     this.root.innerHTML = `
-      <div class="app-shell interactive">
-        <div class="app-viewport home-viewport">
-          <div class="modal-panel home-panel">
-            ${this.buildMetaTutorialBannerHtml()}
-            <h1 class="title-logo">NEON ABYSS<br/>DIVE</h1>
-            <div class="title-sub">戦略交戦・スキルつけかえ＆進化ツリー・ローグライト</div>
+      <div class="app-shell home-stage-shell interactive">
+        <!-- ① Top Persistent Status Bar -->
+        <header class="home-top-hud">
+          <button class="home-best-pill" id="btn-home-top-best" title="深度記録＆到達報酬を見る">
+            <span class="hb-lbl">総合 BEST</span>
+            <strong class="hb-val">${save.bestDepth}m</strong>
+            ${claimableMs > 0 ? `<span class="float-badge">${claimableMs}</span>` : ''}
+          </button>
 
-            <div class="selected-char-banner" style="border-color: ${charDef.accent}; flex-direction: column; align-items: stretch; gap: 6px;">
-              <div style="display: flex; justify-content: space-between; align-items: center;">
-                <div style="display: flex; align-items: center; gap: 10px;">
-                  <img src="${spriteUrl}" alt="${charDef.name}" style="width: 44px; height: 44px; image-rendering: pixelated;" />
-                  <div>
-                    <div class="pixel-num" style="font-size: 12px; color: ${charDef.accent};">
-                      ${charDef.name}
-                    </div>
-                    <div style="font-size: 11px; color: var(--text-dim); margin-top: 2px;">
-                      ${charDef.roleLabel}
-                    </div>
-                  </div>
-                </div>
-                <div class="pixel-num" style="font-size: 9px; color: var(--lime); text-align: right;">
-                  CREDIT LV ${totalLv}<br/>SP LV ${spLv}
-                </div>
-              </div>
-              <div class="char-kit-tags">
-                <span class="kit-chip">通常: ${priName}</span>
-                <span class="kit-chip">技1: ${s1.code}</span>
-                <span class="kit-chip">技2: ${s2.code}</span>
-                <span class="kit-chip">技3: ${s3.code}</span>
-              </div>
-              <div class="home-mini-stats">
-                <span>ATK <strong>${formatNum(ps.atk)}</strong></span>
-                <span>HP <strong>${formatNum(ps.hp)}</strong></span>
-                <span>会心 <strong>${(ps.critChance * 100).toFixed(1)}%</strong></span>
-                <span>軽減 <strong>${(ps.damageReduction * 100).toFixed(1)}%</strong></span>
-              </div>
+          <div class="home-currencies">
+            <span class="hcurr-pill gold">◆ ${formatNum(save.bits)}</span>
+            <span class="hcurr-pill core">★ ${save.cores}</span>
+            <span class="hcurr-pill plat">❖ ${save.platinum}</span>
+            <button class="home-gear-btn" id="btn-home-settings" title="設定">⚙</button>
+          </div>
+        </header>
+
+        ${this.buildMetaTutorialBannerHtml() ? `<div style="padding: 0 10px;">${this.buildMetaTutorialBannerHtml()}</div>` : ''}
+
+        <!-- ② & ③ Center Open Hero Stage + Left/Right Floating Quick Icons -->
+        <div class="home-stage-area">
+          <!-- Left Floating Column -->
+          <div class="home-side-col left">
+            <button class="home-float-btn" id="btn-home-records">
+              <span class="hf-ico">🏆</span>
+              <span class="hf-lbl">深度記録</span>
+              ${claimableMs > 0 ? `<span class="float-badge">${claimableMs}</span>` : ''}
+            </button>
+            <button class="home-float-btn" id="btn-home-missions">
+              <span class="hf-ico">🎯</span>
+              <span class="hf-lbl">指令</span>
+            </button>
+          </div>
+
+          <!-- Center Stage (Canvas character runs right in the middle!) -->
+          <div class="home-center-stage">
+            <div class="home-brand-watermark">
+              <div class="pixel-num home-brand-title">NEON ABYSS: DIVE</div>
             </div>
 
-            <div class="stats-strip">
-              <div class="stat-card">
-                <div class="stat-card-label">BEST DEPTH</div>
-                <div class="stat-card-val cyan">${save.bestDepth}m</div>
-              </div>
-              <div class="stat-card">
-                <div class="stat-card-label">CREDIT</div>
-                <div class="stat-card-val gold">◆ ${formatNum(save.bits)}</div>
-              </div>
-              <div class="stat-card">
-                <div class="stat-card-label">SPECIAL</div>
-                <div class="stat-card-val" style="color: #ff9f1c;">★ ${save.cores}</div>
-              </div>
-              <div class="stat-card">
-                <div class="stat-card-label">PLATINUM</div>
-                <div class="stat-card-val" style="color: #7ef9ff;">❖ ${save.platinum}</div>
-              </div>
-            </div>
-
-            <div class="btn-row" style="margin-top: 10px;">
-              <button class="cyber-btn ghost" id="btn-sound-toggle">SOUND: ${save.soundEnabled ? 'ON' : 'OFF'}</button>
-              <button class="cyber-btn ghost" id="btn-vfx-toggle">VFX: ${save.vfxIntensity.toUpperCase()}</button>
-            </div>
-            <div style="text-align: center; font-size: 11px; color: var(--text-dim); margin-top: 10px;">
-              下部メニューから強化・編成を行い、中央の <strong style="color: var(--cyan);">DIVE</strong> で出撃！
+            <div class="home-char-arrows">
+              <button class="home-arrow-btn" id="btn-home-prev-char" aria-label="前のキャラ">◀</button>
+              <button class="home-arrow-btn" id="btn-home-next-char" aria-label="次のキャラ">▶</button>
             </div>
           </div>
+
+          <!-- Right Floating Column -->
+          <div class="home-side-col right">
+            <button class="home-float-btn" id="btn-home-chests">
+              <span class="hf-ico">${save.unlockedFeatures.gearSystem ? '📦' : '🔒'}</span>
+              <span class="hf-lbl">宝箱</span>
+              ${chestTotal > 0 ? `<span class="float-badge">${chestTotal}</span>` : ''}
+            </button>
+            <button class="home-float-btn ${canAdGacha ? 'is-glow' : ''}" id="btn-home-adgacha">
+              <span class="hf-ico">🎁</span>
+              <span class="hf-lbl">無料ガチャ</span>
+              ${canAdGacha ? `<span class="float-badge">!</span>` : ''}
+            </button>
+            <button class="home-float-btn ${eventActive ? 'is-event' : ''}" id="btn-home-events">
+              <span class="hf-ico">⚡</span>
+              <span class="hf-lbl">イベント</span>
+              ${eventActive ? `<span class="float-badge" style="background:#d46bff;">ON</span>` : ''}
+            </button>
+          </div>
         </div>
+
+        <!-- ④ Bottom Hero Loadout Dock & Next Target Progress Bar -->
+        <div class="home-bottom-dock">
+          <div class="home-hero-card" style="border-color: ${isUnlocked ? charDef.accent : 'rgba(127,149,184,0.5)'};">
+            <div class="home-hero-top">
+              <div>
+                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                  <span class="pixel-num" style="font-size: 12px; color: ${charDef.accent};">${charDef.name}</span>
+                  <span class="kit-chip" style="border-color: ${charDef.accent}; color: ${charDef.accent};">
+                    CHAR BEST: ${charBest}m
+                  </span>
+                  ${
+                    isSelected
+                      ? `<span style="font-size: 10px; color: var(--lime); font-weight: bold;">★出撃編成中</span>`
+                      : !isUnlocked
+                        ? `<span style="font-size: 10px; color: var(--danger); font-weight: bold;">🔒未解放プレビュー</span>`
+                        : ''
+                  }
+                </div>
+                <div style="font-size: 10px; color: var(--text-dim); margin-top: 2px;">${charDef.roleLabel}</div>
+              </div>
+
+              <div>
+                ${
+                  isUnlocked
+                    ? `<div class="pixel-num" style="font-size: 8.5px; color: var(--lime); text-align: right;">
+                        CR LV ${totalLv}<br/>SP LV ${spLv}
+                      </div>`
+                    : `<button
+                        class="icon-btn"
+                        id="btn-home-unlock-char"
+                        style="border-color: var(--gold); color: var(--gold); padding: 5px 9px;"
+                        ${save.bits >= charDef.unlockCost ? '' : 'disabled'}
+                      >
+                        🔒 解放 (◆${formatNum(charDef.unlockCost)})
+                      </button>`
+                }
+              </div>
+            </div>
+
+            <div class="char-kit-tags" style="margin-top: 4px;">
+              <span class="kit-chip">通常: ${priName}</span>
+              <span class="kit-chip">技1: ${s1.code}</span>
+              <span class="kit-chip">技2: ${s2.code}</span>
+              <span class="kit-chip">技3: ${s3.code}</span>
+            </div>
+
+            <div class="home-mini-stats" style="margin-top: 4px;">
+              <span>ATK <strong>${formatNum(ps.atk)}</strong></span>
+              <span>HP <strong>${formatNum(ps.hp)}</strong></span>
+              <span>会心 <strong>${(ps.critChance * 100).toFixed(1)}%</strong></span>
+              <span>軽減 <strong>${(ps.damageReduction * 100).toFixed(1)}%</strong></span>
+            </div>
+          </div>
+
+          <button class="home-next-target" id="btn-home-next-target">
+            <div class="hnt-bar" style="width: ${nextTarget.pct.toFixed(1)}%;"></div>
+            <div class="hnt-content">
+              <span class="pixel-num" style="color: #ffe047; font-size: 8.5px;">NEXT</span>
+              <span class="hnt-title">${nextTarget.title}</span>
+              <span class="pixel-num hnt-prog">${nextTarget.current}m / ${nextTarget.target}m</span>
+            </div>
+          </button>
+        </div>
+
         ${this.buildBottomNavHtml('home', save)}
+        ${this.buildHomeSubModalHtml(save)}
       </div>
     `;
 
+    // Cycle characters on HOME stage
+    const cycleChar = (dir: -1 | 1) => {
+      const idx = CHARACTERS.findIndex((c) => c.id === stageCharId);
+      const nextIdx = (idx + dir + CHARACTERS.length) % CHARACTERS.length;
+      this.engine.setHomeStageCharacter(CHARACTERS[nextIdx].id);
+    };
+    this.root.querySelector('#btn-home-prev-char')?.addEventListener('click', () => cycleChar(-1));
+    this.root.querySelector('#btn-home-next-char')?.addEventListener('click', () => cycleChar(1));
+    this.root.querySelector('#btn-home-unlock-char')?.addEventListener('click', () => {
+      this.engine.unlockCharacter(stageCharId);
+    });
+
+    // Open sub-modals
+    const openModal = (m: typeof this.homeModal) => {
+      this.homeModal = m;
+      this.renderedKey = '';
+      this.renderTitle(this.engine.getSave());
+    };
+    this.root.querySelector('#btn-home-settings')?.addEventListener('click', () => openModal('settings'));
+    this.root.querySelector('#btn-home-top-best')?.addEventListener('click', () => openModal('records'));
+    this.root.querySelector('#btn-home-records')?.addEventListener('click', () => openModal('records'));
+    this.root.querySelector('#btn-home-next-target')?.addEventListener('click', () => openModal('records'));
+    this.root.querySelector('#btn-home-chests')?.addEventListener('click', () => openModal('chests'));
+    this.root.querySelector('#btn-home-adgacha')?.addEventListener('click', () => openModal('chests'));
+    this.root.querySelector('#btn-home-missions')?.addEventListener('click', () => openModal('missions'));
+    this.root.querySelector('#btn-home-events')?.addEventListener('click', () => openModal('events'));
+
+    // Close sub-modal
+    this.root.querySelector('#btn-close-home-modal')?.addEventListener('click', () => openModal('none'));
+    this.root.querySelector('#home-modal-backdrop')?.addEventListener('click', (ev) => {
+      if (ev.target === ev.currentTarget) openModal('none');
+    });
+
+    // Settings modal bindings
     this.root.querySelector('#btn-sound-toggle')?.addEventListener('click', () => this.engine.toggleSound());
     this.root.querySelector('#btn-vfx-toggle')?.addEventListener('click', () => this.engine.cycleVfxIntensity());
+    this.root.querySelector('#btn-home-test-grant')?.addEventListener('click', () => {
+      this.engine.grantTestResources();
+    });
+    this.root.querySelector('#btn-home-reset-save')?.addEventListener('click', () => {
+      if (window.confirm('セーブデータと全スキルツリーを初期化しますか？')) {
+        this.homeModal = 'none';
+        this.engine.resetAllProgress();
+      }
+    });
+
+    // Depth milestone claim bindings
+    this.root.querySelectorAll<HTMLButtonElement>('[data-claim-ms]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.claimMs || '';
+        this.engine.claimDepthMilestone(id);
+      });
+    });
+    this.root.querySelector('#btn-claim-all-ms')?.addEventListener('click', () => {
+      this.engine.claimAllDepthMilestones();
+    });
+
+    // Chests & Gacha modal bindings
+    this.root.querySelectorAll<HTMLButtonElement>('[data-open-chest]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const rarity = btn.dataset.openChest as ChestRarity;
+        const count = Number(btn.dataset.chestCount || '1');
+        this.engine.openChest(rarity, count);
+      });
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-buy-chest]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const rarity = btn.dataset.buyChest as ChestRarity;
+        const curr = (btn.dataset.payCurr === 'platinum' ? 'platinum' : 'cores') as 'cores' | 'platinum';
+        this.engine.buyChest(rarity, curr);
+      });
+    });
+    this.root.querySelector('#btn-daily-ad-chest')?.addEventListener('click', () => {
+      this.engine.claimDailyAdChest();
+    });
+    this.root.querySelector('#btn-close-gacha-res')?.addEventListener('click', () => {
+      this.engine.clearLastGachaItems();
+    });
+
+    // Events modal bindings
+    this.root.querySelectorAll<HTMLButtonElement>('[data-home-event]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.engine.setEventDropMode(btn.dataset.homeEvent as EventDropMode);
+      });
+    });
+
     this.bindBottomNavEvents();
   }
 
@@ -1447,6 +1892,7 @@ export class AppUI {
       const unlocked = save.unlockedChars.includes(c.id);
       const active = c.id === this.viewingChar;
       const equipped = c.id === save.selectedChar;
+      const cBest = save.bestDepthByChar[c.id] ?? 0;
       return `
         <button
           class="char-tab-btn ${active ? 'active' : ''}"
@@ -1454,7 +1900,7 @@ export class AppUI {
           style="${active ? `border-color: ${c.accent}; color: ${c.accent};` : ''}"
         >
           <span>${c.name}${equipped ? ' ★' : ''}</span>
-          <span style="font-size: 8px; opacity: 0.85;">${unlocked ? c.combatStyle.toUpperCase() : `🔒 ${c.unlockCost}`}</span>
+          <span style="font-size: 8px; opacity: 0.85;">${unlocked ? `BEST ${cBest}m` : `🔒 ${c.unlockCost}`}</span>
         </button>
       `;
     }).join('');
@@ -3709,6 +4155,16 @@ export class AppUI {
     const run = hud.lastRun;
     if (!run) return;
     const isRetreat = Boolean(run.retreated);
+    const runCharDef = getCharacterDef(run.characterId);
+    const charBest = save.bestDepthByChar[run.characterId] ?? 0;
+
+    const recordBadgesHtml =
+      run.isNewBest || run.isNewCharBest
+        ? `<div style="display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; margin: 6px 0 4px;">
+            ${run.isNewBest ? `<span class="kit-chip" style="border-color: var(--cyan); color: var(--cyan); font-weight: bold;">★ アカウント最高記録更新！</span>` : ''}
+            ${run.isNewCharBest ? `<span class="kit-chip" style="border-color: ${runCharDef.accent}; color: ${runCharDef.accent}; font-weight: bold;">★ ${runCharDef.name} 最高記録更新！</span>` : ''}
+          </div>`
+        : '';
 
     this.root.innerHTML = `
       <div class="overlay-backdrop">
@@ -3716,31 +4172,36 @@ export class AppUI {
           <div class="pixel-num" style="color: ${isRetreat ? 'var(--cyan)' : 'var(--danger)'}; font-size: 18px; text-align: center;">
             ${isRetreat ? 'SAFE RETREAT' : 'SIGNAL LOST'}
           </div>
-          <div style="text-align: center; font-size: 13px; color: var(--text-dim); margin: 4px 0 14px;">
+          ${recordBadgesHtml}
+          <div style="text-align: center; font-size: 13px; color: var(--text-dim); margin: 4px 0 12px;">
             ${
-              run.isNewBest
-                ? '★ NEW RECORD DEPTH REACHED! ★'
-                : isRetreat
-                  ? `安全に途中帰還しました！${run.retreatBonusBits && run.retreatBonusBits > 0 ? `（★帰還ボーナス +${run.retreatBonusBits} CREDIT 獲得！）` : ''}`
+              isRetreat
+                ? `安全に途中帰還しました！${run.retreatBonusBits && run.retreatBonusBits > 0 ? `（★帰還ボーナス +${formatNum(run.retreatBonusBits)} CREDIT 獲得！）` : ''}`
+                : run.isNewBest || run.isNewCharBest
+                  ? '自己ベスト深度を更新！獲得したCREDITと到達報酬でさらに強化しよう！'
                   : '強敵に敗北…！スキルツリーと共通強化でパワーアップしよう。'
             }
           </div>
           <div class="stats-strip">
             <div class="stat-card">
-              <div class="stat-card-label">DEPTH</div>
+              <div class="stat-card-label">今回の到達</div>
               <div class="stat-card-val cyan">${run.depth}m</div>
             </div>
             <div class="stat-card">
               <div class="stat-card-label">CREDIT</div>
-              <div class="stat-card-val gold">+${run.bitsEarned}</div>
+              <div class="stat-card-val gold">+${formatNum(run.bitsEarned)}</div>
             </div>
             <div class="stat-card">
               <div class="stat-card-label">SPECIAL</div>
               <div class="stat-card-val" style="color: #ff9f1c;">+${run.coresEarned}</div>
             </div>
           </div>
+          <div style="display: flex; justify-content: center; gap: 14px; font-size: 11px; color: var(--text-dim); margin-bottom: 8px;">
+            <span>総合BEST: <strong class="pixel-num" style="color: var(--cyan);">${save.bestDepth}m</strong></span>
+            <span>${runCharDef.name} BEST: <strong class="pixel-num" style="color: ${runCharDef.accent};">${charBest}m</strong></span>
+          </div>
           <div style="text-align: center; margin-bottom: 14px; font-size: 13px;">
-            所持: <span class="pixel-num" style="color: var(--gold);">◆ ${save.bits}</span> /
+            所持: <span class="pixel-num" style="color: var(--gold);">◆ ${formatNum(save.bits)}</span> /
             <span class="pixel-num" style="color: #ff9f1c;">★ ${save.cores}</span>
           </div>
           <div class="btn-row">

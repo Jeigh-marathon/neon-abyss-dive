@@ -202,6 +202,12 @@ export function createDefaultSave(): SaveData {
     cores: 0,
     platinum: 0,
     bestDepth: 0,
+    bestDepthByChar: {
+      striker: 0,
+      phantom: 0,
+      architect: 0
+    },
+    claimedDepthMilestones: [],
     totalRuns: 0,
     totalKills: 0,
     soundEnabled: true,
@@ -321,6 +327,34 @@ export function loadSaveData(): SaveData {
 
     const bestDepthVal =
       typeof parsed.bestDepth === 'number' ? Math.max(0, Math.floor(parsed.bestDepth)) : 0;
+    const rawBestByChar = parsed.bestDepthByChar;
+    const hasRawBestByChar = rawBestByChar && typeof rawBestByChar === 'object';
+    const bestDepthByChar: Record<CharacterId, number> = {
+      striker: hasRawBestByChar
+        ? Math.max(0, Math.floor(rawBestByChar.striker ?? 0))
+        : selected === 'striker'
+          ? bestDepthVal
+          : 0,
+      phantom: hasRawBestByChar
+        ? Math.max(0, Math.floor(rawBestByChar.phantom ?? 0))
+        : selected === 'phantom'
+          ? bestDepthVal
+          : 0,
+      architect: hasRawBestByChar
+        ? Math.max(0, Math.floor(rawBestByChar.architect ?? 0))
+        : selected === 'architect'
+          ? bestDepthVal
+          : 0
+    };
+    const mergedOverallBest = Math.max(
+      bestDepthVal,
+      bestDepthByChar.striker,
+      bestDepthByChar.phantom,
+      bestDepthByChar.architect
+    );
+    const claimedDepthMilestones: string[] = Array.isArray(parsed.claimedDepthMilestones)
+      ? parsed.claimedDepthMilestones.filter((x): x is string => typeof x === 'string')
+      : [];
     const seen1000m =
       typeof parsed.unlockedFeatures?.seen1000mCutscene === 'boolean'
         ? parsed.unlockedFeatures.seen1000mCutscene
@@ -386,7 +420,9 @@ export function loadSaveData(): SaveData {
       bits: typeof parsed.bits === 'number' ? Math.max(0, Math.floor(parsed.bits)) : 0,
       cores: typeof parsed.cores === 'number' ? Math.max(0, Math.floor(parsed.cores)) : 0,
       platinum: typeof parsed.platinum === 'number' ? Math.max(0, Math.floor(parsed.platinum)) : 0,
-      bestDepth: bestDepthVal,
+      bestDepth: mergedOverallBest,
+      bestDepthByChar,
+      claimedDepthMilestones,
       totalRuns: typeof parsed.totalRuns === 'number' ? Math.max(0, Math.floor(parsed.totalRuns)) : 0,
       totalKills: typeof parsed.totalKills === 'number' ? Math.max(0, Math.floor(parsed.totalKills)) : 0,
       soundEnabled: typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true,
