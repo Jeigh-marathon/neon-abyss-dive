@@ -59,6 +59,8 @@ export interface RunTreeNodeDef {
   formatDelta: (lv: number, aptMult: number) => string;
 }
 
+export type TutorialDemoClip = 'auto' | 'emp' | 'overdrive' | 'evade' | 'tree' | 'random';
+
 export interface CutsceneData {
   id: string;
   badge: string;
@@ -69,6 +71,7 @@ export interface CutsceneData {
   buttonLabel: string;
   speaker?: string;
   canSkipTutorial?: boolean;
+  demoClip?: TutorialDemoClip;
 }
 
 export type CharacterId = 'striker' | 'phantom' | 'architect';

@@ -96,6 +96,7 @@ import type {
   SaveData,
   SlotKey,
   SpecialUpgradeNodeId,
+  TutorialDemoClip,
   UpgradeId,
   VariantNodeId
 } from '../game/types';
@@ -134,6 +135,7 @@ export class AppUI {
   private equipStatFilters = new Set<GearStatKey>();
   private equipFilterLogic: 'and' | 'or' = 'and';
   private selectedRunTreeNode: RunTreeNodeId = 'rt_atk_base';
+  private demoClipRafId = 0;
   private prevRunTreeStats: {
     atk: number;
     hp: number;
@@ -193,6 +195,10 @@ export class AppUI {
 
   public update(hud: HudSnapshot, save: SaveData): void {
     const modeChanged = this.renderedMode !== hud.mode;
+    if (modeChanged && this.demoClipRafId) {
+      cancelAnimationFrame(this.demoClipRafId);
+      this.demoClipRafId = 0;
+    }
 
     if (hud.mode === 'playing') {
       if (modeChanged) {
@@ -2480,18 +2486,28 @@ export class AppUI {
       `
       : `<div class="cutscene-badge" style="color: ${cs.accent}; border-color: ${cs.accent};">${cs.badge}</div>`;
 
+    const demoClipHtml = cs.demoClip
+      ? `
+        <div class="nav-demo-wrap" style="border-color: ${cs.accent};">
+          <div class="nav-demo-label" style="color: ${cs.accent};">▶ ACTION DEMO // LOOP</div>
+          <canvas id="nav-demo-canvas" width="320" height="104"></canvas>
+        </div>
+      `
+      : '';
+
     this.root.innerHTML = `
       <div class="overlay-backdrop">
         <div class="modal-panel cutscene-panel ${cs.speaker ? 'nav-cutin-panel' : ''}" style="border-color: ${cs.accent}; box-shadow: 0 0 28px ${cs.accent}55;">
           ${operatorHtml}
           <div class="cutscene-title" style="color: ${cs.accent};">${cs.title}</div>
+          ${demoClipHtml}
           <div class="cutscene-body">${linesHtml}</div>
           ${
             cs.highlight
               ? `<div class="cutscene-highlight" style="border-color: ${cs.accent}; color: ${cs.accent};">${cs.highlight}</div>`
               : ''
           }
-          <div class="btn-row" style="margin-top: 12px; gap: 8px;">
+          <div class="btn-row" style="margin-top: 10px; gap: 8px;">
             <button class="cyber-btn primary" id="btn-cutscene-next" style="flex: 1.6; border-color: ${cs.accent}; color: ${cs.accent};">
               ${cs.buttonLabel}
             </button>
@@ -2511,6 +2527,231 @@ export class AppUI {
     this.root.querySelector('#btn-cutscene-skip')?.addEventListener('click', () => {
       this.engine.skipTutorial();
     });
+
+    if (cs.demoClip) {
+      const canvas = this.root.querySelector('#nav-demo-canvas') as HTMLCanvasElement | null;
+      if (canvas) {
+        this.startTutorialDemoClip(canvas, cs.demoClip);
+      }
+    }
+  }
+
+  // Live 60fps DMC-style looping mini action preview clip inside ARIA cut-ins!
+  private startTutorialDemoClip(canvas: HTMLCanvasElement, clip: TutorialDemoClip): void {
+    if (this.demoClipRafId) {
+      cancelAnimationFrame(this.demoClipRafId);
+      this.demoClipRafId = 0;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const W = canvas.width;
+    const H = canvas.height;
+    const groundY = 84;
+    const startTs = performance.now();
+
+    const drawGridBg = (scroll: number, accent: string): void => {
+      ctx.fillStyle = '#050b1a';
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = 'rgba(0, 240, 255, 0.12)';
+      ctx.lineWidth = 1;
+      for (let x = -((scroll * 40) % 24); x < W; x += 24) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, groundY);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, groundY);
+      ctx.lineTo(W, groundY);
+      ctx.stroke();
+    };
+
+    const drawUnit = (x: number, y: number, color: string, label: string, r = 11): void => {
+      ctx.save();
+      ctx.fillStyle = color;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 10;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold 8px monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillText(label, x, y - r - 5);
+      ctx.restore();
+    };
+
+    const tick = (now: number): void => {
+      if (!canvas.isConnected) {
+        this.demoClipRafId = 0;
+        return;
+      }
+      const elapsed = (now - startTs) / 1000;
+      const t = (elapsed % 2.8) / 2.8; // 2.8s crisp action loop!
+
+      if (clip === 'auto') {
+        drawGridBg(elapsed, '#00f0ff');
+        drawUnit(64, groundY - 12, '#00f0ff', 'YOU');
+        drawUnit(242, groundY - 12, '#ff2a85', 'ENEMY');
+        for (let i = 0; i < 3; i++) {
+          const bt = (t * 2.2 + i * 0.33) % 1;
+          const bx = 78 + bt * 158;
+          ctx.fillStyle = '#7ef9ff';
+          ctx.fillRect(bx, groundY - 15, 14, 4);
+        }
+        ctx.fillStyle = '#7ef9ff';
+        ctx.font = `bold 10px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillText('AUTO ADVANCE & AUTO FIRE', W / 2, 18);
+      } else if (clip === 'emp') {
+        drawGridBg(elapsed * 0.3, '#00f0ff');
+        drawUnit(58, groundY - 12, '#00f0ff', 'YOU');
+        drawUnit(254, groundY - 12, '#ff2a85', 'ENEMY');
+        if (t < 0.45) {
+          const p = t / 0.45;
+          for (let i = 0; i < 3; i++) {
+            const bx = 238 - p * 125 - i * 18;
+            ctx.fillStyle = '#ff3b5c';
+            ctx.beginPath();
+            ctx.arc(bx, groundY - 14 + (i - 1) * 8, 4.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = '#ff7b6b';
+          ctx.font = `bold 10px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.fillText('敵弾が接近！ ▶ [スキル1: EMP] を押す！', W / 2, 18);
+        } else {
+          const ep = (t - 0.45) / 0.55;
+          ctx.save();
+          ctx.strokeStyle = '#00f0ff';
+          ctx.lineWidth = 4 * (1 - ep * 0.6);
+          ctx.beginPath();
+          ctx.arc(58, groundY - 12, 16 + ep * 220, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+          ctx.fillStyle = '#ffe047';
+          ctx.font = `bold 11px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.fillText('★ 敵弾全消去 ＆ 範囲大ダメージ！', W / 2, 18);
+        }
+      } else if (clip === 'overdrive') {
+        drawGridBg(elapsed * 0.4, '#39ff14');
+        const active = t > 0.3;
+        if (active) {
+          ctx.save();
+          ctx.strokeStyle = '#39ff14';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(58, groundY - 12, 18 + Math.sin(elapsed * 20) * 3, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+        drawUnit(58, groundY - 12, active ? '#39ff14' : '#00f0ff', active ? 'BOOST!' : 'YOU');
+        const remain = t > 0.8 ? 0 : t > 0.62 ? 1 : t > 0.46 ? 2 : 3;
+        for (let i = 0; i < remain; i++) {
+          drawUnit(212 + i * 32, groundY - 12, '#ff2a85', 'ARMOR', 10);
+        }
+        if (active) {
+          for (let i = 0; i < 6; i++) {
+            const bt = (elapsed * 4.5 + i * 0.17) % 1;
+            ctx.fillStyle = '#39ff14';
+            ctx.fillRect(74 + bt * 175, groundY - 18 + (i % 3) * 5, 16, 3);
+          }
+        }
+        ctx.fillStyle = active ? '#39ff14' : '#c8d6e5';
+        ctx.font = `bold 10px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillText(
+          active ? '★ [スキル2] 連射＆火力ブーストで一気に打破！' : '硬い敵の群れ ▶ [スキル2] 発動！',
+          W / 2,
+          18
+        );
+      } else if (clip === 'evade') {
+        drawGridBg(elapsed * 0.3, '#ffe047');
+        const dodgePhase = t > 0.5 && t < 0.82;
+        if (dodgePhase) {
+          ctx.globalAlpha = 0.35;
+          drawUnit(58, groundY - 12, '#00f0ff', '');
+          ctx.globalAlpha = 1;
+        }
+        drawUnit(dodgePhase ? 86 : 58, groundY - 12, dodgePhase ? '#ffe047' : '#00f0ff', dodgePhase ? 'JUST!' : 'YOU');
+        drawUnit(254, groundY - 12, '#ff2a85', 'SNIPER');
+        if (t < 0.52) {
+          ctx.save();
+          ctx.strokeStyle = '#ff3b5c';
+          ctx.setLineDash([6, 4]);
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(240, groundY - 12);
+          ctx.lineTo(10, groundY - 12);
+          ctx.stroke();
+          ctx.restore();
+          ctx.fillStyle = '#ff5e62';
+          ctx.font = `bold 10px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.fillText('⚠ レーザー予兆（EMP不可！）▶ 直前で [スキル3]', W / 2, 18);
+        } else {
+          ctx.fillStyle = '#ff3b5c';
+          ctx.fillRect(10, groundY - 15, 232, 6);
+          if (dodgePhase) {
+            ctx.strokeStyle = '#ffe047';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(86, groundY - 12, 22 + (t - 0.5) * 90, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.fillStyle = '#ffe047';
+          ctx.font = `bold 11px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.fillText('★ JUST EVADE! 無敵回避＆体幹回復！', W / 2, 18);
+        }
+      } else if (clip === 'tree') {
+        drawGridBg(0, '#00f0ff');
+        const boosted = t > 0.5;
+        ctx.fillStyle = boosted ? '#ffe047' : '#00f0ff';
+        ctx.font = `bold 11px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillText(boosted ? '★ Lv.10 超強化 (×2.0倍) 発動！' : '⚡TREE で 基礎攻撃 を強化！', W / 2, 20);
+        const barW = boosted ? 210 : 88 + t * 50;
+        ctx.fillStyle = 'rgba(255,255,255,0.12)';
+        ctx.fillRect(55, 42, 210, 16);
+        ctx.fillStyle = boosted ? '#ffe047' : '#39ff14';
+        ctx.fillRect(55, 42, barW, 16);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `bold 10px monospace`;
+        ctx.fillText(boosted ? 'ATK x2.0!!' : 'ATK +1', W / 2, 54);
+      } else if (clip === 'random') {
+        drawGridBg(0, '#ffe047');
+        const cards = [
+          { x: 64, col: '#a97142', label: 'COMMON' },
+          { x: 160, col: '#c8d6e5', label: 'UNCOMMON' },
+          { x: 256, col: '#ffe047', label: 'RARE ★' }
+        ];
+        cards.forEach((c, idx) => {
+          const lift = Math.sin(elapsed * 4 + idx * 1.4) * 4;
+          ctx.save();
+          ctx.fillStyle = 'rgba(10, 18, 38, 0.95)';
+          ctx.strokeStyle = c.col;
+          ctx.lineWidth = 2.5;
+          ctx.fillRect(c.x - 36, 26 + lift, 72, 48);
+          ctx.strokeRect(c.x - 36, 26 + lift, 72, 48);
+          ctx.fillStyle = c.col;
+          ctx.font = `bold 9px monospace`;
+          ctx.textAlign = 'center';
+          ctx.fillText(c.label, c.x, 54 + lift);
+          ctx.restore();
+        });
+        ctx.fillStyle = '#ffe047';
+        ctx.font = `bold 10px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillText('茶(C) ＜ 銀(U) ＜ 金(R) のレア度から1つ選択！', W / 2, 16);
+      }
+
+      this.demoClipRafId = requestAnimationFrame(tick);
+    };
+
+    this.demoClipRafId = requestAnimationFrame(tick);
   }
 
   private renderRouteChoice(hud: HudSnapshot): void {

@@ -189,6 +189,8 @@ export class GameEngine {
   private tutUsedSkill = false;
   private tutUpgradedAtk = false;
   private tutRandomPrompted = false;
+  private tutDelayTimer = 0;
+  private tutPendingCut: CutsceneData | null = null;
   private exp = 0;
   private expToNext = 30;
   private level = 1;
@@ -1302,6 +1304,8 @@ export class GameEngine {
     this.tutUsedSkill = false;
     this.tutUpgradedAtk = false;
     this.tutRandomPrompted = false;
+    this.tutDelayTimer = 0;
+    this.tutPendingCut = null;
     this.exp = 0;
     this.expToNext = this.calcNextCheapestRunTreeCost();
     this.level = 1;
@@ -3056,6 +3060,21 @@ export class GameEngine {
         audio.levelUp();
         this.emitHud();
       };
+      const queueTutCut = (cut: CutsceneData, delay = 1.15): void => {
+        this.tutPendingCut = cut;
+        this.tutDelayTimer = delay;
+      };
+
+      // Smooth 1.15s breather before popping the next ARIA cut-in so pacing feels unhurried!
+      if (this.tutPendingCut) {
+        this.tutDelayTimer = Math.max(0, this.tutDelayTimer - rawDt);
+        if (this.tutDelayTimer <= 0) {
+          const next = this.tutPendingCut;
+          this.tutPendingCut = null;
+          openTutCut(next);
+          return;
+        }
+      }
 
       // Phase 0 -> Phase 1: Intro Auto-Fire (2 waves, no enemy attacks)
       if (this.tutPhase === 0) {
@@ -3068,19 +3087,20 @@ export class GameEngine {
           badge: 'TUTORIAL 1/6 // オート進行＆自動攻撃',
           title: 'まずは基本！移動と攻撃はオートで進むぞ',
           bodyLines: [
-            '「やあ、ダイバー！ナビゲーターの ARIA だ。最初の 1,000m は実戦形式のチュートリアルで進もう！」',
+            '「やあ、ダイバー！ナビゲーターの ARIA だ。最初の 1,000m は実戦形式でじっくり基本を覚えよう！」',
             '「移動と通常攻撃はオートで行われる。まずは攻撃してこない標的を2ウェーブ倒して、戦闘のテンポを掴んでみよう！」'
           ],
           highlight: '⚡ STEP 1: オート攻撃で敵を2ウェーブ撃破しよう',
           accent: '#00f0ff',
           buttonLabel: '▶ スタート！',
-          canSkipTutorial: true
+          canSkipTutorial: true,
+          demoClip: 'auto'
         });
         return;
       }
 
       // Detect wave completion in current tutorial phase
-      if (this.tutWaveActive && this.enemies.length === 0) {
+      if (this.tutWaveActive && this.enemies.length === 0 && !this.tutPendingCut) {
         this.tutWaveActive = false;
         this.tutWavesCleared += 1;
 
@@ -3089,75 +3109,68 @@ export class GameEngine {
           this.tutWavesCleared = 0;
           this.tutUsedSkill = false;
           this.skill1Cd = 0;
-          openTutCut({
+          queueTutCut({
             id: 'tut_phase_2_skill1',
             speaker: 'ARIA // TACTICAL NAVIGATOR',
             badge: 'TUTORIAL 2/6 // スキル1（EMP）の弾消し＆範囲攻撃',
             title: '光っている [スキル1] で敵弾を消しつつ一掃しろ！',
             bodyLines: [
-              '「次は弾を撃ってくる敵が現れるぞ！ここは練習のため、一時的に通常攻撃を止めて [スキル1] のクールダウンを短縮しておく！」',
-              '「[スキル1]（EMP等）は、敵に大ダメージを与えつつ飛んでくる通常弾をまとめて消せる切り札だ。光っているボタンを押して敵を撃破しよう！」'
+              '「次は通常弾を撃ってくる敵が現れるぞ！ここは効果を確かめるため、一時的に通常攻撃を止めて [スキル1] のCTを短縮しておく！」',
+              '「[スキル1]（EMP）は敵に大ダメージを与えつつ、飛んでくる通常弾をまとめて消せる切り札だ。敵が弾を撃ったタイミングで押してみよう！」'
             ],
             highlight: '⚡ STEP 2: [スキル1] を発動して敵弾を消しつつ敵を倒せ！',
             accent: '#00f0ff',
             buttonLabel: '▶ スキル1を試す！',
-            canSkipTutorial: true
+            canSkipTutorial: true,
+            demoClip: 'emp'
           });
-          return;
-        }
-
-        if (this.tutPhase === 2 && this.tutWavesCleared >= 1) {
+        } else if (this.tutPhase === 2 && this.tutUsedSkill && this.tutWavesCleared >= 1) {
           this.tutPhase = 3;
           this.tutWavesCleared = 0;
           this.tutUsedSkill = false;
           this.skill2Cd = 0;
-          openTutCut({
+          queueTutCut({
             id: 'tut_phase_3_skill2',
             speaker: 'ARIA // TACTICAL NAVIGATOR',
             badge: 'TUTORIAL 3/6 // スキル2（火力ブースト）で硬い群れを打破',
             title: '硬い敵の群れには [スキル2] で一気に火力を上げろ！',
             bodyLines: [
               '「見事だ！通常攻撃をオンに戻すぞ。今度は耐久の高い敵が複数体で押し寄せてくる！」',
-              '「そのまま撃ち合うと時間がかかるが、[スキル2]（オーバードライブ／ブラスト系）を発動すれば火力・連射が一気に跳ね上がり、強敵の群れを一瞬で打破できるぞ！」'
+              '「通常射撃だけだと時間がかかるが、[スキル2]（オーバードライブ／ブラスト系）を発動すれば連射と火力が跳ね上がり、一気に打破できるぞ！」'
             ],
-            highlight: '⚡ STEP 3: 光っている [スキル2] を発動して硬い敵の群れを一気に撃破しよう！',
+            highlight: '⚡ STEP 3: 光っている [スキル2] を発動して硬い敵の群れを撃破しよう！',
             accent: '#39ff14',
             buttonLabel: '▶ スキル2を試す！',
-            canSkipTutorial: true
+            canSkipTutorial: true,
+            demoClip: 'overdrive'
           });
-          return;
-        }
-
-        if (this.tutPhase === 3 && this.tutWavesCleared >= 1) {
+        } else if (this.tutPhase === 3 && this.tutUsedSkill && this.tutWavesCleared >= 1) {
           this.tutPhase = 4;
           this.tutWavesCleared = 0;
           this.tutUsedSkill = false;
           this.skill3Cd = 0;
-          openTutCut({
+          queueTutCut({
             id: 'tut_phase_4_skill3',
             speaker: 'ARIA // TACTICAL NAVIGATOR',
             badge: 'TUTORIAL 4/6 // スキル3（回避・防御）＆消せない攻撃',
             title: 'レーザーや突進はEMP不可！[スキル3] で回避しろ！',
             bodyLines: [
               '「最後は [スキル3（回避／パリィ／ガード）] の実践だ！狙撃レーザーや突進は、スキル1（EMP）では消せない危険な攻撃だぞ！」',
-              '「敵の赤い射線・予兆リングに合わせて [スキル3] を押してみよう！直前で合わせると『ジャスト成功』になり体幹回復＆強力な反撃が炸裂する！」'
+              '「赤い射線・予兆リングに合わせて [スキル3] を押してみよう！直前で合わせると『ジャスト成功』になり体幹回復＆強力な反撃が炸裂する！」'
             ],
             highlight: '⚠ STEP 4: 予兆に合わせて光っている [スキル3] を押して敵を撃破しよう！',
             accent: '#ffe047',
             buttonLabel: '▶ スキル3を試す！',
-            canSkipTutorial: true
+            canSkipTutorial: true,
+            demoClip: 'evade'
           });
-          return;
-        }
-
-        if (this.tutPhase === 4 && this.tutWavesCleared >= 1) {
+        } else if (this.tutPhase === 4 && this.tutUsedSkill && this.tutWavesCleared >= 1) {
           this.tutPhase = 5;
           this.tutWavesCleared = 0;
           this.tutUpgradedAtk = false;
-          // Ensure player has comfortable EXP to practice the In-Run Skill Tree!
           this.exp = Math.max(this.exp, 220);
           this.expToNext = this.calcNextCheapestRunTreeCost();
-          openTutCut({
+          queueTutCut({
             id: 'tut_phase_5_tree',
             speaker: 'ARIA // TACTICAL NAVIGATOR',
             badge: 'TUTORIAL 5/6 // ⚡TREE（リアルタイム強化ツリー）',
@@ -3169,15 +3182,13 @@ export class GameEngine {
             highlight: '⚡ STEP 5: ⚡TREE を開いて『基礎攻撃力』を +1 強化しよう！',
             accent: '#00f0ff',
             buttonLabel: '▶ ⚡TREE を開く準備へ',
-            canSkipTutorial: true
+            canSkipTutorial: true,
+            demoClip: 'tree'
           });
-          return;
-        }
-
-        if (this.tutPhase === 6 && this.tutWavesCleared >= 2 && !this.tutRandomPrompted) {
+        } else if (this.tutPhase === 6 && this.tutWavesCleared >= 2 && !this.tutRandomPrompted) {
           this.tutRandomPrompted = true;
           this.pendingLevelUps = Math.max(1, this.pendingLevelUps);
-          openTutCut({
+          queueTutCut({
             id: 'tut_phase_6_random',
             speaker: 'ARIA // TACTICAL NAVIGATOR',
             badge: 'TUTORIAL 6/6 // ランダムスキル獲得＆レア度',
@@ -3189,9 +3200,9 @@ export class GameEngine {
             highlight: '★ STEP 6: 光っている ★ RANDOM ボタンを押して好きなスキルを選ぼう！',
             accent: '#ffe047',
             buttonLabel: '▶ 了解！（★ RANDOM を押そう）',
-            canSkipTutorial: true
+            canSkipTutorial: true,
+            demoClip: 'random'
           });
-          return;
         }
       }
     }
@@ -3405,7 +3416,8 @@ export class GameEngine {
         }
 
         const tutWaitForMenu =
-          this.tutActive && (this.tutPhase === 5 || (this.tutPhase === 6 && this.tutRandomPrompted));
+          Boolean(this.tutPendingCut) ||
+          (this.tutActive && (this.tutPhase === 5 || (this.tutPhase === 6 && this.tutRandomPrompted)));
         if (this.routeTransitionTimer <= 0 && !tutWaitForMenu) {
           if (this.depth >= this.nextBossDepth && !hasBoss) {
             this.depth = this.nextBossDepth;
@@ -3748,16 +3760,16 @@ export class GameEngine {
       kind = d > 180 && roll < 0.52 ? 'turret' : 'drone';
     }
 
-    // Tutorial phase HP tuning so targets don't die too fast before demonstrating each mechanic!
+    // Tutorial phase HP tuning so targets stay alive long enough to clearly feel each skill's effect!
     const tutHpMult =
       this.tutActive && this.tutPhase === 1
-        ? 1.4
+        ? 1.8
         : this.tutActive && this.tutPhase === 2
-          ? 1.15
+          ? 2.0
           : this.tutActive && this.tutPhase === 3
-            ? 2.2
+            ? 3.2
             : this.tutActive && this.tutPhase === 4
-              ? 2.1
+              ? 3.0
               : 1.0;
 
     let y = this.groundY - 20;
