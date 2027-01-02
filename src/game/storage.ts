@@ -209,6 +209,7 @@ export function createDefaultSave(): SaveData {
     unlockedFeatures: {
       seen1000mCutscene: false,
       seenTutorial: false,
+      seenMetaTutorial: false,
       gearSystem: false,
       speedX15: false,
       speedX20: false,
@@ -328,6 +329,14 @@ export function loadSaveData(): SaveData {
       typeof parsed.unlockedFeatures?.seenTutorial === 'boolean'
         ? parsed.unlockedFeatures.seenTutorial
         : bestDepthVal >= 1000;
+    const totalGlobalLv = Object.values(parsed.upgrades ?? {}).reduce(
+      (s, v) => s + (typeof v === 'number' ? v : 0),
+      0
+    );
+    const seenMetaTutorial =
+      typeof parsed.unlockedFeatures?.seenMetaTutorial === 'boolean'
+        ? parsed.unlockedFeatures.seenMetaTutorial
+        : totalGlobalLv > 0;
     const gearUnlocked =
       typeof parsed.unlockedFeatures?.gearSystem === 'boolean'
         ? parsed.unlockedFeatures.gearSystem
@@ -388,6 +397,7 @@ export function loadSaveData(): SaveData {
       unlockedFeatures: {
         seen1000mCutscene: seen1000m,
         seenTutorial,
+        seenMetaTutorial,
         gearSystem: gearUnlocked,
         speedX15,
         speedX20,

@@ -10,7 +10,8 @@ export type GameMode =
   | 'gameover'
   | 'upgrades'
   | 'global_upgrades'
-  | 'equipment';
+  | 'equipment'
+  | 'store';
 
 export type RunTreeLine = 'atk' | 'def' | 'tac';
 
@@ -319,6 +320,7 @@ export type ChestRarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
 export interface UnlockedFeatures {
   seen1000mCutscene: boolean; // First 1,000m boss defeat transmission ("deeper bosses await...")
   seenTutorial: boolean; // Completed or skipped 0-1,000m ARIA tactical tutorial
+  seenMetaTutorial: boolean; // Completed or skipped post-first-run meta-upgrade tutorial
   gearSystem: boolean; // Unlocked by obtaining "CIPHER BREAKER" artifact from 2,000m boss!
   speedX15: boolean; // Unlocked free at 1,000m depth!
   speedX20: boolean; // Unlocked free at 3,000m depth or via ★ Special!
@@ -647,7 +649,16 @@ export interface HudSnapshot {
   routeTransitionTimer: number;
   routeSelectTimer: number;
   selectedRouteDraft: RouteId;
-  tutorialHighlight: 'none' | 'skill1' | 'skill2' | 'skill3' | 'tree' | 'tree_atk_buy' | 'random';
+  tutorialHighlight:
+    | 'none'
+    | 'skill1'
+    | 'skill2'
+    | 'skill3'
+    | 'tree'
+    | 'tree_atk_buy'
+    | 'random'
+    | 'meta_nav_upgrade'
+    | 'meta_buy_upgrade';
   activeRouteName: string;
   activeBoss: {
     name: string;

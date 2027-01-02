@@ -191,6 +191,7 @@ export class GameEngine {
   private tutRandomPrompted = false;
   private tutDelayTimer = 0;
   private tutPendingCut: CutsceneData | null = null;
+  private metaTutStep: 'none' | 'nav_upgrade' | 'buy_upgrade' = 'none';
   private exp = 0;
   private expToNext = 30;
   private level = 1;
@@ -567,6 +568,36 @@ export class GameEngine {
   }
 
   public openTitle(): void {
+    if (
+      this.save.totalRuns >= 1 &&
+      !this.save.unlockedFeatures.seenMetaTutorial &&
+      this.metaTutStep === 'none'
+    ) {
+      if (this.save.bits < 30) {
+        this.save.bits += 50;
+        persistSaveData(this.save);
+      }
+      this.postCutsceneMode = 'title';
+      this.activeCutscene = {
+        id: 'meta_tut_intro',
+        badge: 'ARIA // 帰還ブリーフィング',
+        speaker: 'NAVIGATOR: ARIA',
+        title: '永続強化で強くなって再出撃しよう！',
+        bodyLines: [
+          '初回ダイブお疲れさま！戦闘で持ち帰った【◆ CREDIT】は、次のダイブにも引き継がれる永続強化に使えるよ！',
+          '下の固定メニューからいつでも「強化（共通）」「CHARACTER（個別ツリー）」「ストア」を切り替えられるの。',
+          'まずは下部メニューの【強化】を開いて、基礎能力を1つパワーアップしてみよう！'
+        ],
+        highlight: '▶ 次の操作：下部メニューの【強化】タブをタップ！',
+        accent: '#00f0ff',
+        buttonLabel: '強化チュートリアルへ ▶',
+        canSkipTutorial: true
+      };
+      this.mode = 'cutscene';
+      audio.levelUp();
+      this.emitHud();
+      return;
+    }
     this.mode = 'title';
     this.emitHud();
   }
@@ -577,7 +608,22 @@ export class GameEngine {
   }
 
   public openGlobalUpgrades(): void {
+    if (this.metaTutStep === 'nav_upgrade') {
+      this.metaTutStep = 'buy_upgrade';
+    }
     this.mode = 'global_upgrades';
+    this.emitHud();
+  }
+
+  public openStore(): void {
+    this.mode = 'store';
+    this.emitHud();
+  }
+
+  public skipMetaTutorial(): void {
+    this.metaTutStep = 'none';
+    this.save.unlockedFeatures.seenMetaTutorial = true;
+    persistSaveData(this.save);
     this.emitHud();
   }
 
@@ -588,6 +634,8 @@ export class GameEngine {
       this.tutActive = false;
       this.save.unlockedFeatures.seenTutorial = true;
       persistSaveData(this.save);
+    } else if (cid === 'meta_tut_intro') {
+      this.metaTutStep = 'nav_upgrade';
     }
     this.activeCutscene = null;
     this.mode = this.postCutsceneMode;
@@ -598,9 +646,15 @@ export class GameEngine {
 
   public skipTutorial(): void {
     if (this.mode !== 'cutscene') return;
-    this.tutActive = false;
-    this.tutPhase = 7;
-    this.save.unlockedFeatures.seenTutorial = true;
+    const cid = this.activeCutscene?.id;
+    if (cid === 'meta_tut_intro' || cid === 'meta_tut_done') {
+      this.metaTutStep = 'none';
+      this.save.unlockedFeatures.seenMetaTutorial = true;
+    } else {
+      this.tutActive = false;
+      this.tutPhase = 7;
+      this.save.unlockedFeatures.seenTutorial = true;
+    }
     persistSaveData(this.save);
     this.activeCutscene = null;
     this.mode = this.postCutsceneMode;
@@ -1235,6 +1289,30 @@ export class GameEngine {
 
     this.save.bits -= totalCost;
     this.save.upgrades[id] = lv + levelsToBuy;
+    if (this.metaTutStep === 'buy_upgrade') {
+      this.metaTutStep = 'none';
+      this.save.unlockedFeatures.seenMetaTutorial = true;
+      persistSaveData(this.save);
+      this.postCutsceneMode = 'global_upgrades';
+      this.activeCutscene = {
+        id: 'meta_tut_done',
+        badge: 'ARIA // 強化チュートリアル完了！',
+        speaker: 'NAVIGATOR: ARIA',
+        title: '永続パワーアップ成功！',
+        bodyLines: [
+          'バッチリ！これで全キャラクターの基礎ステータスが永久にアップしたよ！',
+          '下部メニューの【CHARACTER】では、キャラごとのスキルツリー育成や、別キャラの解放・スキル付け替えもできるの。',
+          '準備ができたら、中央の大きな【DIVE】ボタンからいつでも再出撃してね！目指せ 1,000m ボス撃破＆2,000m 装備解放！'
+        ],
+        highlight: '★ 下部メニューから自由に育成して、中央の【DIVE】で出撃しよう！',
+        accent: '#39ff14',
+        buttonLabel: '了解！育成を続ける ▶'
+      };
+      this.mode = 'cutscene';
+      audio.levelUp();
+      this.emitHud();
+      return true;
+    }
     persistSaveData(this.save);
     audio.upgradeBuy();
     this.emitHud();
@@ -1244,6 +1322,7 @@ export class GameEngine {
   public resetAllProgress(): void {
     this.save = resetSaveData();
     this.activeChar = this.save.selectedChar;
+    this.metaTutStep = 'none';
     audio.setEnabled(this.save.soundEnabled);
     this.mode = 'title';
     this.emitHud();
@@ -7214,6 +7293,12 @@ export class GameEngine {
       routeSelectTimer: this.routeSelectTimer,
       selectedRouteDraft: this.selectedRouteDraft,
       tutorialHighlight: (() => {
+        if (this.metaTutStep === 'nav_upgrade' && this.mode !== 'playing') {
+          return 'meta_nav_upgrade';
+        }
+        if (this.metaTutStep === 'buy_upgrade' && this.mode === 'global_upgrades') {
+          return 'meta_buy_upgrade';
+        }
         if (!this.tutActive) return 'none';
         if (this.tutPhase === 2) return 'skill1';
         if (this.tutPhase === 3 && !this.tutUsedSkill) return 'skill2';
