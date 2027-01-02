@@ -3393,7 +3393,11 @@ export class GameEngine {
           : e.x <= this.playerX + groundBlockDist
       );
 
-    if (!this.holdMode) {
+    const tutWaitForMenu =
+      Boolean(this.tutPendingCut) ||
+      (this.tutActive && (this.tutPhase === 5 || (this.tutPhase === 6 && this.tutRandomPrompted)));
+
+    if (!this.holdMode && !tutWaitForMenu) {
       if (!isFrontBlocked) {
         const marchScroll = 185 * (this.evadeTimer > 0 ? 1.55 : 1.0);
         this.scrollFar += marchScroll * 0.18 * dt;
@@ -3423,10 +3427,7 @@ export class GameEngine {
           this.showBanner(`ENTERING ${biome.name}`);
         }
 
-        const tutWaitForMenu =
-          Boolean(this.tutPendingCut) ||
-          (this.tutActive && (this.tutPhase === 5 || (this.tutPhase === 6 && this.tutRandomPrompted)));
-        if (this.routeTransitionTimer <= 0 && !tutWaitForMenu) {
+        if (this.routeTransitionTimer <= 0) {
           if (this.depth >= this.nextBossDepth && !hasBoss) {
             this.depth = this.nextBossDepth;
             this.spawnBoss();
@@ -3436,7 +3437,7 @@ export class GameEngine {
           }
         }
       }
-    } else {
+    } else if (this.holdMode && !tutWaitForMenu) {
       // HOLD mode: hold the frontline while enemies keep marching in from the right!
       if (!hasBoss && this.enemies.length < 5) {
         this.holdWaveCooldown -= dt;
