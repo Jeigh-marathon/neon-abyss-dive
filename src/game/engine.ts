@@ -2754,27 +2754,6 @@ export class GameEngine {
       const br = this.getBranchStats('sup', 1);
       mult *= 1.75 + Math.max(0, br.vLv - 1) * 0.04 + br.p1 * 0.04;
     }
-    // PS2 (T5) Counter Reactor: auto shockwave retaliation on hit!
-    const def5Lv = this.getNodeLv('def_5');
-    if (def5Lv > 0 && this.enemies.length > 0) {
-      const counterDmg = Math.round(this.calcAttackDamage() * (1.2 + def5Lv * 0.1));
-      this.shockwaves.push({
-        x: this.playerX,
-        y: this.playerY,
-        radius: 12,
-        maxRadius: 210,
-        color: '#ff4d1a',
-        lineWidth: 4,
-        fillGlow: true,
-        life: 0.28
-      });
-      for (const e of [...this.enemies]) {
-        if (this.mode !== 'playing') break;
-        if (Math.hypot(e.x - this.playerX, e.y - this.playerY) <= 220) {
-          this.damageEnemy(e, counterDmg, true, '#ff4d1a', true);
-        }
-      }
-    }
 
     if (this.activeChar === 'architect' && this.guardTimer > 0) {
       if (this.getStack('ex_titan_guard') > 0) {
