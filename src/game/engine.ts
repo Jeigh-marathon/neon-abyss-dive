@@ -1753,8 +1753,10 @@ export class GameEngine {
   // =========================================================
   public triggerSkill2(): void {
     if (this.mode !== 'playing' || this.skill2Cd > 0) return;
-    if (this.tutActive && this.tutPhase === 3) {
+    if (this.tutActive && this.tutPhase === 3 && !this.tutUsedSkill) {
       this.tutUsedSkill = true;
+      this.triggerScreenFlash('#39ff14', 0.16);
+      this.addFloatingText(this.playerX + 12, this.playerY - 48, '★ 装甲突破! 一気に押し切れ!', '#39ff14', 1.25);
     }
 
     this.skill2Cd = this.getSkill2MaxCd();
@@ -1882,8 +1884,9 @@ export class GameEngine {
   // =========================================================
   public triggerSkill3(): void {
     if (this.mode !== 'playing') return;
-    if (this.tutActive && this.tutPhase === 4) {
+    if (this.tutActive && this.tutPhase === 4 && !this.tutUsedSkill) {
       this.tutUsedSkill = true;
+      this.addFloatingText(this.playerX + 12, this.playerY - 48, '★ EVADE OK! 敵を撃破しよう!', '#ffe047', 1.2);
     }
 
     if (this.activeChar === 'phantom') {
@@ -5590,7 +5593,15 @@ export class GameEngine {
       );
     }
 
-    enemy.hp -= damage;
+    // Tutorial anti-brute-force stoppers: ensures players genuinely experience Skill 2 & Skill 3!
+    if (this.tutActive && this.tutPhase === 3 && !this.tutUsedSkill) {
+      damage = Math.max(1, Math.round(damage * 0.2));
+      enemy.hp = Math.max(Math.ceil(enemy.maxHp * 0.3), enemy.hp - damage);
+    } else if (this.tutActive && this.tutPhase === 4 && !this.tutUsedSkill) {
+      enemy.hp = Math.max(1, enemy.hp - damage);
+    } else {
+      enemy.hp -= damage;
+    }
     enemy.hitFlash = 0.08;
     this.addFloatingText(
       enemy.x + (Math.random() - 0.5) * 16,
@@ -6955,6 +6966,28 @@ export class GameEngine {
       ctx.textAlign = 'center';
       ctx.fillText(this.bannerText, this.width / 2, this.height * 0.26 + 22);
       ctx.restore();
+    } else if (this.tutActive && this.mode === 'playing' && !this.tutPendingCut) {
+      let guideLine = '';
+      if (this.tutPhase === 2) guideLine = '▶ 光っている [スキル1] を押して敵弾を消しつつ攻撃しよう！';
+      else if (this.tutPhase === 3 && !this.tutUsedSkill)
+        guideLine = '▶ 装甲が硬い！光っている [スキル2] で火力を一気に上げよう！';
+      else if (this.tutPhase === 4 && !this.tutUsedSkill)
+        guideLine = '▶ 予兆に合わせて光っている [スキル3] で回避してみよう！';
+      else if (this.tutPhase === 5 && !this.tutUpgradedAtk)
+        guideLine = '▶ 光っている ⚡TREE を開いて「基礎攻撃力」を +1 強化しよう！';
+      else if (this.tutPhase === 6 && this.tutRandomPrompted)
+        guideLine = '▶ 光っている ★ RANDOM を押して好きなスキルを1つ選ぼう！';
+
+      if (guideLine) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(5, 10, 24, 0.82)';
+        ctx.fillRect(0, this.height * 0.25, this.width, 30);
+        ctx.font = `bold 11px 'DotGothic16', sans-serif`;
+        ctx.fillStyle = '#ffe047';
+        ctx.textAlign = 'center';
+        ctx.fillText(guideLine, this.width / 2, this.height * 0.25 + 20);
+        ctx.restore();
+      }
     }
 
     ctx.restore();
