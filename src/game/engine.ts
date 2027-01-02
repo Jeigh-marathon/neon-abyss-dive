@@ -33,6 +33,7 @@ import {
   BIOMES,
   CHAR_RUN_TREE_APTITUDES,
   ELEMENT_META,
+  PROTOCOL_DEFS,
   RUN_TREE_NODES,
   STANDARD_ROUTE,
   calcElementMultiplier,
@@ -181,7 +182,13 @@ export class GameEngine {
   private readonly maxPoise = 100;
   private staggerTimer = 0;
   private poiseRegenDelay = 0;
-  private tutStep = 0;
+  private tutActive = false;
+  private tutPhase = 0;
+  private tutWavesCleared = 0;
+  private tutWaveActive = false;
+  private tutUsedSkill = false;
+  private tutUpgradedAtk = false;
+  private tutRandomPrompted = false;
   private exp = 0;
   private expToNext = 30;
   private level = 1;
@@ -574,7 +581,9 @@ export class GameEngine {
 
   public dismissCutscene(): void {
     if (this.mode !== 'cutscene') return;
-    if (this.activeCutscene?.id === 'tut_5_boss') {
+    const cid = this.activeCutscene?.id;
+    if (cid === 'tut_phase_7_free') {
+      this.tutActive = false;
       this.save.unlockedFeatures.seenTutorial = true;
       persistSaveData(this.save);
     }
@@ -587,6 +596,8 @@ export class GameEngine {
 
   public skipTutorial(): void {
     if (this.mode !== 'cutscene') return;
+    this.tutActive = false;
+    this.tutPhase = 7;
     this.save.unlockedFeatures.seenTutorial = true;
     persistSaveData(this.save);
     this.activeCutscene = null;
@@ -715,6 +726,17 @@ export class GameEngine {
 
   public closeRunTree(): void {
     if (this.mode !== 'run_tree') return;
+    if (this.tutActive && this.tutPhase === 5 && !this.tutUpgradedAtk) {
+      // Gently guide player to upgrade Base ATK +1 first during Phase 5 tutorial
+      audio.hit();
+      return;
+    }
+    if (this.tutActive && this.tutPhase === 5 && this.tutUpgradedAtk) {
+      this.tutPhase = 6;
+      this.tutWavesCleared = 0;
+      this.tutWaveActive = false;
+      this.tutRandomPrompted = false;
+    }
     this.mode = 'playing';
     this.emitHud();
   }
@@ -797,6 +819,9 @@ export class GameEngine {
     this.runTreeLevels[id] = curLv + gained;
     this.runTreeTotalLv += gained;
     this.level = 1 + this.runTreeTotalLv;
+    if (this.tutActive && this.tutPhase === 5 && id === 'rt_atk_base') {
+      this.tutUpgradedAtk = true;
+    }
 
     // Immediate effects for HP & single-attribute elemental/fusion nodes
     if (id === 'rt_def_hp') {
@@ -1270,7 +1295,13 @@ export class GameEngine {
     this.poise = this.maxPoise;
     this.staggerTimer = 0;
     this.poiseRegenDelay = 0;
-    this.tutStep = 0;
+    this.tutActive = !this.save.unlockedFeatures.seenTutorial;
+    this.tutPhase = 0;
+    this.tutWavesCleared = 0;
+    this.tutWaveActive = false;
+    this.tutUsedSkill = false;
+    this.tutUpgradedAtk = false;
+    this.tutRandomPrompted = false;
     this.exp = 0;
     this.expToNext = this.calcNextCheapestRunTreeCost();
     this.level = 1;
@@ -1384,6 +1415,9 @@ export class GameEngine {
   // =========================================================
   public triggerSkill1(): void {
     if (this.mode !== 'playing' || this.skill1Cd > 0) return;
+    if (this.tutActive && this.tutPhase === 2) {
+      this.tutUsedSkill = true;
+    }
 
     this.skill1Cd = this.getSkill1MaxCd();
     this.applySkillCastBonuses();
@@ -1715,6 +1749,9 @@ export class GameEngine {
   // =========================================================
   public triggerSkill2(): void {
     if (this.mode !== 'playing' || this.skill2Cd > 0) return;
+    if (this.tutActive && this.tutPhase === 3) {
+      this.tutUsedSkill = true;
+    }
 
     this.skill2Cd = this.getSkill2MaxCd();
     this.applySkillCastBonuses();
@@ -1841,6 +1878,9 @@ export class GameEngine {
   // =========================================================
   public triggerSkill3(): void {
     if (this.mode !== 'playing') return;
+    if (this.tutActive && this.tutPhase === 4) {
+      this.tutUsedSkill = true;
+    }
 
     if (this.activeChar === 'phantom') {
       // Phantom uses 3-charge stacked Parry: can trigger anytime while charges > 0 without touching ongoing recharge!
@@ -2322,6 +2362,22 @@ export class GameEngine {
       return;
     }
 
+    // Phase 6 Tutorial: offer fixed 3-rarity sample (Common / Uncommon / Rare) so players learn rarities!
+    if (this.tutActive && this.tutPhase === 6) {
+      const fixedIds: ProtocolId[] = ['overclock', 'chain', 'behemoth'];
+      const fixedChoices = fixedIds
+        .map((pid) => PROTOCOL_DEFS.find((d) => d.id === pid))
+        .filter((d): d is ProtocolDef => Boolean(d));
+      if (fixedChoices.length > 0) {
+        this.pendingChoices = fixedChoices;
+        this.pendingRouteAfterProtocol = false;
+        this.mode = 'levelup';
+        audio.levelUp();
+        this.emitHud();
+        return;
+      }
+    }
+
     const picked = rollProtocolChoices(this.activeChar, this.protocolStacks, this.depth, 3);
     if (picked.length > 0) {
       this.pendingChoices = picked;
@@ -2379,6 +2435,30 @@ export class GameEngine {
     this.pendingChoices = [];
     this.pendingRouteAfterProtocol = false;
     audio.upgradeBuy();
+
+    // After picking the Phase 6 fixed 3-rarity random skill, show final ARIA briefing & release into free run!
+    if (this.tutActive && this.tutPhase === 6 && !wasBossReward) {
+      this.tutPhase = 7;
+      this.activeCutscene = {
+        id: 'tut_phase_7_free',
+        speaker: 'ARIA // TACTICAL NAVIGATOR',
+        badge: 'TUTORIAL COMPLETE // 実戦開始',
+        title: '基本操作マスター！このまま 1,000m ボスへ挑め！',
+        bodyLines: [
+          '「素晴らしい！オート攻撃・スキル1〜3・⚡TREE強化・ランダムスキル獲得まで完璧に習得できたな！」',
+          '「ここからは実戦だ！500m以降は黄色いブレイクゲージを持つエリートも出現する。スキル1とジャスト回避でブレイクを狙おう！」',
+          '「このまま深度 1,000m のボスまで突き進め！キツければ MENU から途中帰還（CREDIT+25%）して強化して出直すのもアリだぞ！」'
+        ],
+        highlight: '★ OBJECTIVE: 深度 1,000m のガーディアンに到達・撃破せよ！',
+        accent: '#ffe047',
+        buttonLabel: '▶ 実戦開始！（1,000mへ）'
+      };
+      this.postCutsceneMode = 'playing';
+      this.mode = 'cutscene';
+      this.emitHud();
+      return;
+    }
+
     this.mode = 'playing';
     this.emitHud();
   }
@@ -2766,6 +2846,7 @@ export class GameEngine {
       // Default Skill 1 mastery privilege: superior dedicated CDR up to -42% at Lv.30!
       dedicatedCdrFactor = Math.max(0.58, 1 - this.getDefaultLv('mid') * 0.014);
     }
+    if (this.tutActive && this.tutPhase === 2) return 2.5;
     return Math.max(3.2, base * dedicatedCdrFactor * this.calcSkillCooldownFactor());
   }
 
@@ -2785,6 +2866,7 @@ export class GameEngine {
       // Default Skill 2 mastery privilege: superior dedicated CDR up to -42% at Lv.30!
       dedicatedCdrFactor = Math.max(0.58, 1 - this.getDefaultLv('sup') * 0.014);
     }
+    if (this.tutActive && this.tutPhase === 3) return 4.0;
     return Math.max(6.2, base * dedicatedCdrFactor * this.calcSkillCooldownFactor());
   }
 
@@ -2805,6 +2887,7 @@ export class GameEngine {
       dedicatedCdrFactor = Math.max(0.55, 1 - this.getDefaultLv('bot') * 0.015);
     }
 
+    if (this.tutActive && this.tutPhase === 4) return 1.4;
     const minCd = this.activeChar === 'striker' ? 1.8 : 2.6;
     return Math.max(minCd, base * dedicatedCdrFactor * this.calcSkillCooldownFactor());
   }
@@ -2964,107 +3047,152 @@ export class GameEngine {
     } else if (this.poise < this.maxPoise) {
       this.poise = Math.min(this.maxPoise, this.poise + 14 * dt);
     }
-    // First-time play: 5-step ARIA Operator Cut-in Tutorial up to 1,000m Boss!
-    if (
-      !this.save.unlockedFeatures.seenTutorial &&
-      this.routeTransitionTimer <= 0 &&
-      this.mode === 'playing'
-    ) {
-      let tutCut: CutsceneData | null = null;
-      if (this.depth >= 5 && this.tutStep < 1) {
-        this.tutStep = 1;
-        tutCut = {
-          id: 'tut_1_evade',
-          speaker: 'ARIA // TACTICAL NAVIGATOR',
-          badge: 'TUTORIAL 1/5 // 防御・ジャスト回避の基本',
-          title: '敵の赤・金予兆に合わせて [スキル3] を決めろ！',
-          bodyLines: [
-            '「やあ、ダイバー！ナビゲーターの ARIA だ。深層ダイブの基本を実践で確認しよう！」',
-            '「敵が赤〜金の収束リング予兆を出したら攻撃の合図。直前に [スキル3（回避／パリィ／ガード）] を合わせると『ジャスト成功』になる！」',
-            '「ジャスト成功すればダメージ無効＋『体幹ゲージ』回復＋強力な反撃が発生！小技を顔面受けしすぎて体幹が0になると被ダメ1.5倍の体勢崩れになるから気をつけて！」'
-          ],
-          highlight: '⚡ 対策: 敵の赤・金リング予兆 ▶ 着弾直前に [スキル3] でジャスト処理！',
-          accent: '#00f0ff',
-          buttonLabel: '▶ 了解！（戦闘再開）',
-          canSkipTutorial: true
-        };
-      } else if (this.depth >= 160 && this.tutStep < 2) {
-        this.tutStep = 2;
-        tutCut = {
-          id: 'tut_2_emp_unblockable',
-          speaker: 'ARIA // TACTICAL NAVIGATOR',
-          badge: 'TUTORIAL 2/5 // 攻撃スキル＆EMPで消せない攻撃',
-          title: '弾消しスキルと「消せない攻撃」を見極めろ！',
-          bodyLines: [
-            '「[スキル1]（EMP／居合／スラム）は高威力に加えて、飛んでくる通常弾をまとめて消せる頼もしい切り札だ！」',
-            '「ただし要注意！『狙撃レーザー』『突進』『迫撃砲の着弾爆風』は EMP でも消せない攻撃だ！」',
-            '「赤い射線レーザーや地面の着弾円が見えたら、EMPで消そうとせず必ず [スキル3] で回避・防御しよう！」'
-          ],
-          highlight: '⚠ 重要: 通常弾 ＝ EMPで消去OK ／ レーザー・突進・迫撃砲 ＝ EMP不可 ▶ [スキル3] で捌け！',
-          accent: '#ff4d94',
-          buttonLabel: '▶ 了解！（戦闘再開）',
-          canSkipTutorial: true
-        };
-      } else if (this.depth >= 340 && this.tutStep < 3) {
-        this.tutStep = 3;
-        tutCut = {
-          id: 'tut_3_tree_buff',
-          speaker: 'ARIA // TACTICAL NAVIGATOR',
-          badge: 'TUTORIAL 3/5 // リアルタイム強化＆火力バフ',
-          title: '⚡TREE の「10Lv超強化」と [スキル2] を噛み合わせろ！',
-          bodyLines: [
-            '「敵を倒して貯まった EXP は、戦闘中いつでも ⚡TREE から攻撃・HP・速度などの強化に使えるぞ！」',
-            '「特に基礎攻撃や最大HPは 10Lvごとに『★超強化（×2.0倍）』が発生して一気に火力が跳ね上がる！」',
-            '「強敵とぶつかったら [スキル2]（火力・連射バフ）も惜しまず切って一気に押し切ろう！」'
-          ],
-          highlight: '⚡ コツ: ⚡TREE の『+N』バッジを見て、10Lvの『★超強化』を優先して狙おう！',
-          accent: '#39ff14',
-          buttonLabel: '▶ 了解！（戦闘再開）',
-          canSkipTutorial: true
-        };
-      } else if (this.depth >= 520 && this.tutStep < 4) {
-        this.tutStep = 4;
-        tutCut = {
-          id: 'tut_4_elite_break',
-          speaker: 'ARIA // TACTICAL NAVIGATOR',
-          badge: 'TUTORIAL 4/5 // エリート機体＆ブレイク戦術',
-          title: '黄色いブレイクゲージを割って 1.8倍バースト！',
-          bodyLines: [
-            '「警告！500m以降、高耐久の『エリート機体』が出現し始めるぞ！HPバーの下にある黄色ゲージに注目だ！」',
-            '「黄色ゲージがある間は敵が硬いが、[スキル1] や ジャスト回避／パリィ／ジャストガードを当てると大きく削れる！」',
-            '「割り切ると 3.5秒間の【★ BREAK!（被ダメ1.8倍）】に突入！そこに [スキル2] を合わせて一気に沈めろ！」'
-          ],
-          highlight: '★ 戦術: [スキル1] & ジャスト反撃で黄色ゲージ破壊 ▶ BREAK中に [スキル2] で総攻撃！',
-          accent: '#ffe047',
-          buttonLabel: '▶ 了解！（戦闘再開）',
-          canSkipTutorial: true
-        };
-      } else if (this.depth >= 950 && this.tutStep < 5) {
-        this.tutStep = 5;
-        tutCut = {
-          id: 'tut_5_boss',
-          speaker: 'ARIA // TACTICAL NAVIGATOR',
-          badge: 'TUTORIAL 5/5 // 1,000m ガーディアン戦直前',
-          title: 'まもなく初ボス戦！大技を捌いてブレイクを狙え！',
-          bodyLines: [
-            '「前方 50m に 1,000m ガーディアンの巨大な熱源反応！極太ビームや迫撃砲など、EMPで消せない大技を連発してくるぞ！」',
-            '「焦らず小技は殴り合い、赤・金の強予兆には [スキル3] をしっかり合わせるんだ！」',
-            '「もし厳しいと感じたら MENU から『途中帰還（CREDIT +25%ボーナス）』してキャラ強化してリベンジするのも立派な戦略だ。健闘を祈る！」'
-          ],
-          highlight: '★ 最終確認: 大技は [スキル3] ／ 黄色ゲージ破壊で BREAK 1.8x ／ 限界なら途中帰還(+25%)！',
-          accent: '#ff7b1a',
-          buttonLabel: '▶ ボス戦へ挑む！',
-          canSkipTutorial: true
-        };
-      }
-
-      if (tutCut) {
-        this.activeCutscene = tutCut;
+    // Interactive Hands-On Tutorial Director (First Play 0m -> 1,000m)!
+    if (this.tutActive && this.routeTransitionTimer <= 0 && this.mode === 'playing') {
+      const openTutCut = (cut: CutsceneData): void => {
+        this.activeCutscene = cut;
         this.postCutsceneMode = 'playing';
         this.mode = 'cutscene';
         audio.levelUp();
         this.emitHud();
+      };
+
+      // Phase 0 -> Phase 1: Intro Auto-Fire (2 waves, no enemy attacks)
+      if (this.tutPhase === 0) {
+        this.tutPhase = 1;
+        this.tutWavesCleared = 0;
+        this.tutWaveActive = false;
+        openTutCut({
+          id: 'tut_phase_1_auto',
+          speaker: 'ARIA // TACTICAL NAVIGATOR',
+          badge: 'TUTORIAL 1/6 // オート進行＆自動攻撃',
+          title: 'まずは基本！移動と攻撃はオートで進むぞ',
+          bodyLines: [
+            '「やあ、ダイバー！ナビゲーターの ARIA だ。最初の 1,000m は実戦形式のチュートリアルで進もう！」',
+            '「移動と通常攻撃はオートで行われる。まずは攻撃してこない標的を2ウェーブ倒して、戦闘のテンポを掴んでみよう！」'
+          ],
+          highlight: '⚡ STEP 1: オート攻撃で敵を2ウェーブ撃破しよう',
+          accent: '#00f0ff',
+          buttonLabel: '▶ スタート！',
+          canSkipTutorial: true
+        });
         return;
+      }
+
+      // Detect wave completion in current tutorial phase
+      if (this.tutWaveActive && this.enemies.length === 0) {
+        this.tutWaveActive = false;
+        this.tutWavesCleared += 1;
+
+        if (this.tutPhase === 1 && this.tutWavesCleared >= 2) {
+          this.tutPhase = 2;
+          this.tutWavesCleared = 0;
+          this.tutUsedSkill = false;
+          this.skill1Cd = 0;
+          openTutCut({
+            id: 'tut_phase_2_skill1',
+            speaker: 'ARIA // TACTICAL NAVIGATOR',
+            badge: 'TUTORIAL 2/6 // スキル1（EMP）の弾消し＆範囲攻撃',
+            title: '光っている [スキル1] で敵弾を消しつつ一掃しろ！',
+            bodyLines: [
+              '「次は弾を撃ってくる敵が現れるぞ！ここは練習のため、一時的に通常攻撃を止めて [スキル1] のクールダウンを短縮しておく！」',
+              '「[スキル1]（EMP等）は、敵に大ダメージを与えつつ飛んでくる通常弾をまとめて消せる切り札だ。光っているボタンを押して敵を撃破しよう！」'
+            ],
+            highlight: '⚡ STEP 2: [スキル1] を発動して敵弾を消しつつ敵を倒せ！',
+            accent: '#00f0ff',
+            buttonLabel: '▶ スキル1を試す！',
+            canSkipTutorial: true
+          });
+          return;
+        }
+
+        if (this.tutPhase === 2 && this.tutWavesCleared >= 1) {
+          this.tutPhase = 3;
+          this.tutWavesCleared = 0;
+          this.tutUsedSkill = false;
+          this.skill2Cd = 0;
+          openTutCut({
+            id: 'tut_phase_3_skill2',
+            speaker: 'ARIA // TACTICAL NAVIGATOR',
+            badge: 'TUTORIAL 3/6 // スキル2（火力ブースト）で硬い群れを打破',
+            title: '硬い敵の群れには [スキル2] で一気に火力を上げろ！',
+            bodyLines: [
+              '「見事だ！通常攻撃をオンに戻すぞ。今度は耐久の高い敵が複数体で押し寄せてくる！」',
+              '「そのまま撃ち合うと時間がかかるが、[スキル2]（オーバードライブ／ブラスト系）を発動すれば火力・連射が一気に跳ね上がり、強敵の群れを一瞬で打破できるぞ！」'
+            ],
+            highlight: '⚡ STEP 3: 光っている [スキル2] を発動して硬い敵の群れを一気に撃破しよう！',
+            accent: '#39ff14',
+            buttonLabel: '▶ スキル2を試す！',
+            canSkipTutorial: true
+          });
+          return;
+        }
+
+        if (this.tutPhase === 3 && this.tutWavesCleared >= 1) {
+          this.tutPhase = 4;
+          this.tutWavesCleared = 0;
+          this.tutUsedSkill = false;
+          this.skill3Cd = 0;
+          openTutCut({
+            id: 'tut_phase_4_skill3',
+            speaker: 'ARIA // TACTICAL NAVIGATOR',
+            badge: 'TUTORIAL 4/6 // スキル3（回避・防御）＆消せない攻撃',
+            title: 'レーザーや突進はEMP不可！[スキル3] で回避しろ！',
+            bodyLines: [
+              '「最後は [スキル3（回避／パリィ／ガード）] の実践だ！狙撃レーザーや突進は、スキル1（EMP）では消せない危険な攻撃だぞ！」',
+              '「敵の赤い射線・予兆リングに合わせて [スキル3] を押してみよう！直前で合わせると『ジャスト成功』になり体幹回復＆強力な反撃が炸裂する！」'
+            ],
+            highlight: '⚠ STEP 4: 予兆に合わせて光っている [スキル3] を押して敵を撃破しよう！',
+            accent: '#ffe047',
+            buttonLabel: '▶ スキル3を試す！',
+            canSkipTutorial: true
+          });
+          return;
+        }
+
+        if (this.tutPhase === 4 && this.tutWavesCleared >= 1) {
+          this.tutPhase = 5;
+          this.tutWavesCleared = 0;
+          this.tutUpgradedAtk = false;
+          // Ensure player has comfortable EXP to practice the In-Run Skill Tree!
+          this.exp = Math.max(this.exp, 220);
+          this.expToNext = this.calcNextCheapestRunTreeCost();
+          openTutCut({
+            id: 'tut_phase_5_tree',
+            speaker: 'ARIA // TACTICAL NAVIGATOR',
+            badge: 'TUTORIAL 5/6 // ⚡TREE（リアルタイム強化ツリー）',
+            title: 'EXPを使って ⚡TREE で『基礎攻撃力』を強化しよう！',
+            bodyLines: [
+              '「アクションの基本はバッチリだ！次は敵から獲得した EXP を使って、プレイ中にキャラを強化しよう！」',
+              '「光っている ⚡TREE ボタンを押して、まずは『基礎攻撃力』を +1 強化してみてくれ。残りのEXPは自分の好きなステータスに自由に割り振ってOKだぞ！」'
+            ],
+            highlight: '⚡ STEP 5: ⚡TREE を開いて『基礎攻撃力』を +1 強化しよう！',
+            accent: '#00f0ff',
+            buttonLabel: '▶ ⚡TREE を開く準備へ',
+            canSkipTutorial: true
+          });
+          return;
+        }
+
+        if (this.tutPhase === 6 && this.tutWavesCleared >= 2 && !this.tutRandomPrompted) {
+          this.tutRandomPrompted = true;
+          this.pendingLevelUps = Math.max(1, this.pendingLevelUps);
+          openTutCut({
+            id: 'tut_phase_6_random',
+            speaker: 'ARIA // TACTICAL NAVIGATOR',
+            badge: 'TUTORIAL 6/6 // ランダムスキル獲得＆レア度',
+            title: '★ RANDOM ボタンから好きな強化スキルを1つ選ぼう！',
+            bodyLines: [
+              '「一定EXPが貯まると、特別な『ランダムスキル抽選権』が獲得できるぞ！」',
+              '「スキルには コモン（茶）・アンコモン（銀）・レア（金） などのレア度があり、高レアほど強力だ。今回は特別に3つのレア度を並べておいたから、好きな1つを選んでみよう！」'
+            ],
+            highlight: '★ STEP 6: 光っている ★ RANDOM ボタンを押して好きなスキルを選ぼう！',
+            accent: '#ffe047',
+            buttonLabel: '▶ 了解！（★ RANDOM を押そう）',
+            canSkipTutorial: true
+          });
+          return;
+        }
       }
     }
     if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - rawDt * 28);
@@ -3276,7 +3404,9 @@ export class GameEngine {
           this.showBanner(`ENTERING ${biome.name}`);
         }
 
-        if (this.routeTransitionTimer <= 0) {
+        const tutWaitForMenu =
+          this.tutActive && (this.tutPhase === 5 || (this.tutPhase === 6 && this.tutRandomPrompted));
+        if (this.routeTransitionTimer <= 0 && !tutWaitForMenu) {
           if (this.depth >= this.nextBossDepth && !hasBoss) {
             this.depth = this.nextBossDepth;
             this.spawnBoss();
@@ -3302,7 +3432,8 @@ export class GameEngine {
     }
 
     this.fireMaxInterval = this.calcFireInterval();
-    if (inEncounter) {
+    const disableAutoFire = this.tutActive && this.tutPhase === 2;
+    if (inEncounter && !disableAutoFire) {
       this.fireTimer -= dt;
       if (this.fireTimer <= 0) {
         this.firePlayerWeapon();
@@ -3526,14 +3657,25 @@ export class GameEngine {
   // === WAVE SPAWNING (Continuous incoming squads marching toward the player!) ===
   private spawnEncounterWave(): void {
     const d = this.depth;
+    if (this.tutActive && this.tutPhase >= 1 && this.tutPhase <= 6) {
+      this.tutWaveActive = true;
+    }
     const baseSize =
-      d < 120
-        ? 1 + (Math.random() < 0.45 ? 1 : 0)
-        : d < 250
+      this.tutActive && this.tutPhase === 1
+        ? 2
+        : this.tutActive && this.tutPhase === 2
           ? 2
-          : d < 650
-            ? 2 + (Math.random() < 0.5 ? 1 : 0)
-            : 3;
+          : this.tutActive && this.tutPhase === 3
+            ? 3
+            : this.tutActive && this.tutPhase === 4
+              ? 2
+              : d < 120
+                ? 1 + (Math.random() < 0.45 ? 1 : 0)
+                : d < 250
+                  ? 2
+                  : d < 650
+                    ? 2 + (Math.random() < 0.5 ? 1 : 0)
+                    : 3;
     const extra =
       this.activeRouteDef.extraWaveCount > 0
         ? 1 + (Math.random() < 0.55 ? 1 : 0)
@@ -3593,17 +3735,35 @@ export class GameEngine {
 
     let kind: EnemyKind = 'drone';
     const roll = Math.random();
-    if (isFrontSlot) {
+    if (this.tutActive && this.tutPhase === 2) {
+      // Phase 2 EMP practice: drone enemies firing clearable normal shots!
+      kind = 'drone';
+    } else if (this.tutActive && this.tutPhase === 4) {
+      // Phase 4 Evade practice: snipe drone + dash rusher (unblockable by EMP!)
+      kind = isFrontSlot ? 'rusher' : 'drone';
+    } else if (isFrontSlot) {
       // Close-range shockwave/explosive enemy (shielder) only appears from 1,000m+!
       kind = d >= 1000 && roll < 0.45 ? 'shielder' : 'rusher';
     } else {
       kind = d > 180 && roll < 0.52 ? 'turret' : 'drone';
     }
 
+    // Tutorial phase HP tuning so targets don't die too fast before demonstrating each mechanic!
+    const tutHpMult =
+      this.tutActive && this.tutPhase === 1
+        ? 1.4
+        : this.tutActive && this.tutPhase === 2
+          ? 1.15
+          : this.tutActive && this.tutPhase === 3
+            ? 2.2
+            : this.tutActive && this.tutPhase === 4
+              ? 2.1
+              : 1.0;
+
     let y = this.groundY - 20;
     let width = 34;
     let height = 30;
-    let hp = 48 * hpScale;
+    let hp = 48 * hpScale * tutHpMult;
     let damage = 13 * dmgScale;
     let expValue = 12;
     let bitValue = 4;
@@ -3882,6 +4042,8 @@ export class GameEngine {
       if (e.x > this.width - 14) continue;
 
       if (e.attackState === 'idle') {
+        // Phase 1 Tutorial: targets do NOT attack so player safely observes auto-attack!
+        if (this.tutActive && this.tutPhase === 1) continue;
         e.fireCooldown -= dt * speedMult;
         if (e.fireCooldown <= 0) {
           this.beginEnemyAttack(e);
@@ -3914,7 +4076,20 @@ export class GameEngine {
     let type: EnemyAttackType = 'normal_shot';
     let telegraphDur = 0.6;
 
-    if (e.isBoss) {
+    if (this.tutActive && this.tutPhase === 2) {
+      // Phase 2 EMP practice: strictly normal_shot so EMP clearly erases projectiles!
+      type = 'normal_shot';
+      telegraphDur = 0.45;
+    } else if (this.tutActive && this.tutPhase === 4) {
+      // Phase 4 Evade practice: unblockable snipe laser or dash strike!
+      if (e.kind === 'rusher') {
+        type = 'dash_strike';
+        telegraphDur = 0.72;
+      } else {
+        type = 'snipe_laser';
+        telegraphDur = 0.82;
+      }
+    } else if (e.isBoss) {
       const mod = e.patternIndex % 3;
       if (mod === 0) {
         type = 'boss_beam';
@@ -6982,6 +7157,17 @@ export class GameEngine {
       routeTransitionTimer: this.routeTransitionTimer,
       routeSelectTimer: this.routeSelectTimer,
       selectedRouteDraft: this.selectedRouteDraft,
+      tutorialHighlight: (() => {
+        if (!this.tutActive) return 'none';
+        if (this.tutPhase === 2) return 'skill1';
+        if (this.tutPhase === 3 && !this.tutUsedSkill) return 'skill2';
+        if (this.tutPhase === 4 && !this.tutUsedSkill) return 'skill3';
+        if (this.tutPhase === 5 && !this.tutUpgradedAtk) {
+          return this.mode === 'run_tree' ? 'tree_atk_buy' : 'tree';
+        }
+        if (this.tutPhase === 6 && this.tutRandomPrompted) return 'random';
+        return 'none';
+      })(),
       activeRouteName: routeDisplayName,
       activeBoss: boss
         ? {

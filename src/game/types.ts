@@ -644,6 +644,7 @@ export interface HudSnapshot {
   routeTransitionTimer: number;
   routeSelectTimer: number;
   selectedRouteDraft: RouteId;
+  tutorialHighlight: 'none' | 'skill1' | 'skill2' | 'skill3' | 'tree' | 'tree_atk_buy' | 'random';
   activeRouteName: string;
   activeBoss: {
     name: string;

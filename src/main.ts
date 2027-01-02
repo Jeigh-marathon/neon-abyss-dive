@@ -62,6 +62,7 @@ ui.update(
     routeTransitionTimer: 0,
     routeSelectTimer: 0,
     selectedRouteDraft: 'standard',
+    tutorialHighlight: 'none',
     activeRouteName: 'STANDARD',
     activeBoss: null,
     protocolStacks: {},

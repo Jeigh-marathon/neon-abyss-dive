@@ -216,8 +216,11 @@ export class AppUI {
     if (hud.mode === 'run_tree') {
       if (modeChanged) {
         this.prevRunTreeStats = null;
+        if (hud.tutorialHighlight === 'tree_atk_buy') {
+          this.selectedRunTreeNode = 'rt_atk_base';
+        }
       }
-      const key = `runtree_${this.selectedRunTreeNode}_${hud.exp}_${hud.runTreeTotalLv}_${hud.pendingLevelUps}_${hud.pendingBossRewards}_${JSON.stringify(hud.runTreeLevels)}`;
+      const key = `runtree_${this.selectedRunTreeNode}_${hud.tutorialHighlight}_${hud.exp}_${hud.runTreeTotalLv}_${hud.pendingLevelUps}_${hud.pendingBossRewards}_${JSON.stringify(hud.runTreeLevels)}`;
       if (modeChanged || this.renderedKey !== key) {
         this.renderedMode = 'run_tree';
         this.renderedKey = key;
@@ -2865,6 +2868,8 @@ export class AppUI {
       }
       return { prefix: '', border: fallbackBorder, color: fallbackColor, glow: '' };
     };
+    const tutForceAtkBuy =
+      hud.tutorialHighlight === 'tree_atk_buy' && selNode.id === 'rt_atk_base';
     const msBtn1 = getMsBtnStyle(1, selStyle.border, selStyle.border);
     const msBtn5 = getMsBtnStyle(
       selBulk5.levelsToBuy > 1 ? selBulk5.levelsToBuy : 5,
@@ -3002,12 +3007,12 @@ export class AppUI {
             ${expGaugeHtml}
             <div class="btn-row" style="margin-top: 6px; gap: 6px;">
               <button
-                class="upgrade-buy-btn"
+                class="upgrade-buy-btn ${tutForceAtkBuy ? 'tut-highlight' : ''}"
                 data-rt-buy-count="1"
                 style="flex: 1.25; border-color: ${msBtn1.border}; color: ${msBtn1.color}; ${msBtn1.glow}"
                 ${selCanBuy1 ? '' : 'disabled'}
               >
-                ${selReqLocked ? '未解放' : `${msBtn1.prefix}+1 (${formatNum(selCost1)})`}
+                ${selReqLocked ? '未解放' : `${tutForceAtkBuy ? '👆 ' : ''}${msBtn1.prefix}+1 (${formatNum(selCost1)})`}
               </button>
               <button
                 class="upgrade-buy-btn"
@@ -3025,7 +3030,9 @@ export class AppUI {
               >
                 ${msBtnMax.prefix}+MAX (+${selBulkMax.levelsToBuy})
               </button>
-              <button class="cyber-btn primary" id="btn-runtree-close" style="min-height: 36px; padding: 6px 12px;">▶ 戻る</button>
+              <button class="cyber-btn primary" id="btn-runtree-close" style="min-height: 36px; padding: 6px 12px;" ${hud.tutorialHighlight === 'tree_atk_buy' ? 'disabled' : ''}>
+                ${hud.tutorialHighlight === 'tree_atk_buy' ? '基礎攻撃+1を押して!' : '▶ 戻る'}
+              </button>
             </div>
           </div>
         </div>
@@ -3613,6 +3620,13 @@ export class AppUI {
       hud.skill3MaxCharges,
       this.skill3ChargeBadge
     );
+
+    // Tutorial glowing button highlights!
+    this.skill1Btn?.classList.toggle('tut-highlight', hud.tutorialHighlight === 'skill1');
+    this.skill2Btn?.classList.toggle('tut-highlight', hud.tutorialHighlight === 'skill2');
+    this.skill3Btn?.classList.toggle('tut-highlight', hud.tutorialHighlight === 'skill3');
+    this.runTreeBtn?.classList.toggle('tut-highlight', hud.tutorialHighlight === 'tree');
+    this.levelUpBtn?.classList.toggle('tut-highlight', hud.tutorialHighlight === 'random');
 
     if (this.buffsWrap) {
       const chips: string[] = [];
