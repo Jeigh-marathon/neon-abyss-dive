@@ -451,14 +451,16 @@ export class GameEngine {
     skillPowerMult *= 1 + gear.sklPct / 100;
     if (hex) skillPowerMult *= 1 + hex.bonusPct / 100;
 
-    // Damage Reduction
-    let red =
-      Math.min(0.35, this.save.upgrades.firewall * 0.0007) +
-      Math.min(0.35, d2 * 0.0014) +
-      gear.defPct / 100;
+    // Damage Reduction (Warframe-style multiplicative stack across every source!)
+    const commonCut = Math.min(0.45, this.save.upgrades.firewall * 0.0007);
+    const charCut = Math.min(0.45, d2 * 0.0014);
+    const gearCut = Math.min(0.55, Math.max(0, gear.defPct / 100));
+    let remain = (1 - commonCut) * (1 - charCut) * (1 - gearCut);
     const greed = gear.cursedEffects.get('abyss_greed');
-    if (greed) red *= Math.max(0.2, 1 - greed.demeritSubPct / 100);
-    const damageReduction = 1 - Math.max(0.2, 1 - red);
+    if (greed) {
+      remain = 1 - (1 - remain) * Math.max(0.2, 1 - greed.demeritSubPct / 100);
+    }
+    const damageReduction = 1 - remain;
     const atkBonusPct = Math.max(0, (atk / Math.max(1, charDef.baseAtk) - 1) * 100);
     const hpBonusPct = Math.max(0, (hp / Math.max(1, charDef.baseHp) - 1) * 100);
     const baseRate = 1 / Math.max(0.05, charDef.baseFireInterval);
@@ -2664,18 +2666,25 @@ export class GameEngine {
     const d5 = this.getNodeLv('def_5');
     const gear = this.getGearBonuses();
 
-    let red =
-      Math.min(0.35, this.save.upgrades.firewall * 0.0007) +
-      Math.min(0.35, d2 * 0.0014) +
-      calcRunTreeDamageCut(this.getRunTreeLv('rt_def_cut'), this.getRunTreeApt('def')) +
-      gear.defPct / 100;
-    if (fromEliteOrBoss && d5 > 0) red += Math.min(0.2, d5 * 0.003);
+    // Warframe-style multiplicative DR stack: every source reduces remaining damage independently
+    // so no source ever becomes a dead stat at an artificial cap, yet 100% invulnerability is impossible!
+    const commonCut = Math.min(0.45, this.save.upgrades.firewall * 0.0007);
+    const charCut = Math.min(0.45, d2 * 0.0014);
+    const runCut = calcRunTreeDamageCut(this.getRunTreeLv('rt_def_cut'), this.getRunTreeApt('def'));
+    const gearCut = Math.min(0.55, Math.max(0, gear.defPct / 100));
+    const eliteCut = fromEliteOrBoss && d5 > 0 ? Math.min(0.3, d5 * 0.003) : 0;
+
+    let remain =
+      (1 - commonCut) *
+      (1 - charCut) *
+      (1 - runCut) *
+      (1 - gearCut) *
+      (1 - eliteCut);
+
     const greed = gear.cursedEffects.get('abyss_greed');
     if (greed) {
-      red *= Math.max(0.2, 1 - greed.demeritSubPct / 100);
+      remain = 1 - (1 - remain) * Math.max(0.2, 1 - greed.demeritSubPct / 100);
     }
-
-    let remain = Math.max(0.2, 1 - red);
 
     if (this.activeChar === 'architect' && this.guardTimer > 0) {
       const guardCut =
