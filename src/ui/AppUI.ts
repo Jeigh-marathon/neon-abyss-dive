@@ -2581,7 +2581,7 @@ export class AppUI {
     const msBadgeHtml = isMilestoneNode
       ? `<div style="font-size: 10px; color: ${isNextHundred ? '#ff4d1a' : '#ffe047'};">
           ${curMsMult > 1 ? `★ ブレイク倍率: ×${formatNum(curMsMult)} ｜ ` : ''}
-          ${isNextHundred ? `★★ Lv.${nextTen}で超絶強化 (×4.0倍) まであと ${remTen}Lv!` : `★ Lv.${nextTen}で超強化 (×1.55倍) まであと ${remTen}Lv`}
+          ${isNextHundred ? `★★ Lv.${nextTen}で超絶強化 (×10倍) まであと ${remTen}Lv!` : `★ Lv.${nextTen}で超強化 (×2.0倍) まであと ${remTen}Lv`}
         </div>`
       : '';
 

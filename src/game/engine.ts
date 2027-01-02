@@ -3294,16 +3294,15 @@ export class GameEngine {
     const routeHpMult = route.hpMult;
     const routeDmgMult = route.dmgMult;
 
-    // Staircase depth scaling: gentler slope inside each 1,000m sector + clear step-up per sector!
-    // Allows players who return & upgrade to comfortably breeze through previously conquered sectors.
-    const sectorHpBase = Math.pow(1.62, sector);
-    const sectorDmgBase = Math.pow(1.38, sector);
-    const hpScale = sectorHpBase * (1 + inSectorRatio * 0.42) * routeHpMult;
-    // Slightly gentler base trading damage (0.82x) so players can genuinely trade blows with HP/Shield/Regen!
-    const dmgScale = sectorDmgBase * (1 + inSectorRatio * 0.28) * 0.82 * routeDmgMult;
-    // Layer-based EXP & generous CREDIT scaling so returning from a wall fuels noticeable meta-upgrades!
-    const layerExpScale = 1 + d / 160 + Math.pow(d / 450, 1.5);
-    const layerBitScale = 1 + d / 240 + Math.pow(d / 750, 1.35);
+    // Synchronized Staircase Inflation: each 1,000m sector steps up sharply in HP/ATK/EXP/CREDIT
+    // so numbers inflate thrillingly into 万→億→兆 alongside 10Lv(×2)/100Lv(×10) player milestones,
+    // while keeping trading-blows combat ratios tightly balanced!
+    const sectorHpBase = Math.pow(2.35, sector);
+    const sectorDmgBase = Math.pow(1.9, sector);
+    const hpScale = sectorHpBase * (1 + inSectorRatio * 0.48) * routeHpMult;
+    const dmgScale = sectorDmgBase * (1 + inSectorRatio * 0.32) * 0.82 * routeDmgMult;
+    const layerExpScale = Math.pow(2.1, sector) * (1 + inSectorRatio * 0.65);
+    const layerBitScale = Math.pow(1.85, sector) * (1 + inSectorRatio * 0.55);
 
     const eliteChance = Math.min(
       0.62,
