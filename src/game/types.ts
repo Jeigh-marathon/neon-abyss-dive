@@ -531,6 +531,7 @@ export interface Projectile {
   homing?: boolean;
   splashRadius?: number;
   isSlash?: boolean;
+  heavy?: boolean;
   vfxTier?: number; // 0..3 flashy visual tier!
   life?: number;
   hitIds?: Set<number>;
@@ -598,6 +599,9 @@ export interface HudSnapshot {
   hp: number;
   maxHp: number;
   shield: number;
+  poise: number;
+  maxPoise: number;
+  staggerTimer: number;
   exp: number;
   expToNext: number;
   level: number;

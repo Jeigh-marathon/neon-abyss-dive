@@ -177,6 +177,11 @@ export class GameEngine {
   private hp = 100;
   private maxHp = 100;
   private shield = 0;
+  private poise = 100;
+  private readonly maxPoise = 100;
+  private staggerTimer = 0;
+  private poiseRegenDelay = 0;
+  private tutStep = 0;
   private exp = 0;
   private expToNext = 30;
   private level = 1;
@@ -1247,6 +1252,10 @@ export class GameEngine {
     this.maxHp = this.calcMaxHp();
     this.hp = this.maxHp;
     this.shield = 0;
+    this.poise = this.maxPoise;
+    this.staggerTimer = 0;
+    this.poiseRegenDelay = 0;
+    this.tutStep = 0;
     this.exp = 0;
     this.expToNext = this.calcNextCheapestRunTreeCost();
     this.level = 1;
@@ -1950,8 +1959,10 @@ export class GameEngine {
             this.spawnMultiShockwaves(this.playerX, this.playerY, 150 + br.vfxTier * 40, '#ffd43b', 1 + br.vfxTier);
             this.addFloatingText(this.playerX + 12, this.playerY - 44, 'FLASH COUNTER!!', '#ffd43b', 1.3);
           } else {
-            // Striker Initial Evade: clean core reward (50% Evade CD refund + Break chip; shield/full-CD perks stay on paid Variants!)
+            // Striker Initial Evade: clean core reward (50% Evade CD refund + Break chip + Poise recovery!)
             this.skill3Cd = Math.max(1.15, this.skill3Cd * 0.5);
+            this.poise = Math.min(this.maxPoise, this.poise + 45);
+            this.staggerTimer = 0;
             for (const e of [...this.enemies]) {
               if (e.maxBreak && e.maxBreak > 0) {
                 this.applyBreakDamage(e, Math.round(e.maxBreak * (e.isBoss ? 0.14 : 0.28)));
@@ -2096,7 +2107,9 @@ export class GameEngine {
       this.grantHealingOrShield(Math.round(this.maxHp * 0.18), true);
     }
 
-    // PHANTOM Stacked Parry: sword-focus refunds +1 Parry charge, resets Skill 1, and chunks Break Gauge!
+    // PHANTOM Stacked Parry: sword-focus refunds +1 Parry charge, resets Skill 1, recovers Poise, and chunks Break Gauge!
+    this.poise = Math.min(this.maxPoise, this.poise + 45);
+    this.staggerTimer = 0;
     this.parryCharges = Math.min(this.parryMaxCharges, this.parryCharges + 1);
     if (this.parryCharges >= this.parryMaxCharges) {
       this.skill3Cd = 0;
@@ -2925,6 +2938,30 @@ export class GameEngine {
     if (this.overclockBuff > 0) this.overclockBuff = Math.max(0, this.overclockBuff - simRawDt);
     if (this.reflexBuffTimer > 0) this.reflexBuffTimer = Math.max(0, this.reflexBuffTimer - simRawDt);
     if (this.hitInvuln > 0) this.hitInvuln = Math.max(0, this.hitInvuln - dt);
+    // Player Poise (体幹) regeneration & Stagger recovery
+    if (this.staggerTimer > 0) {
+      this.staggerTimer = Math.max(0, this.staggerTimer - dt);
+      if (this.staggerTimer <= 0) {
+        this.poise = this.maxPoise;
+      }
+    } else if (this.poiseRegenDelay > 0) {
+      this.poiseRegenDelay = Math.max(0, this.poiseRegenDelay - dt);
+    } else if (this.poise < this.maxPoise) {
+      this.poise = Math.min(this.maxPoise, this.poise + 14 * dt);
+    }
+    // First-time play (bestDepth < 1000m) non-blocking 1-line guide banners!
+    if (this.save.bestDepth < 1000 && this.bannerTimer <= 0 && this.routeTransitionTimer <= 0) {
+      if (this.depth >= 5 && this.tutStep < 1) {
+        this.tutStep = 1;
+        this.showBanner('GUIDE // 赤予兆に合わせてスキル3（回避/パリィ/ガード）を狙おう！');
+      } else if (this.depth >= 150 && this.tutStep < 2) {
+        this.tutStep = 2;
+        this.showBanner('GUIDE // EXPが貯まったら ⚡TREE でリアルタイム強化しよう！');
+      } else if (this.depth >= 500 && this.tutStep < 3) {
+        this.tutStep = 3;
+        this.showBanner('GUIDE // ⚠ エリート解禁！黄色ゲージを割って BREAK(1.8x) を狙え！');
+      }
+    }
     if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - rawDt * 28);
     if (this.screenFlashAlpha > 0) {
       this.screenFlashAlpha = Math.max(0, this.screenFlashAlpha - rawDt * 1.4);
@@ -3384,7 +3421,14 @@ export class GameEngine {
   // === WAVE SPAWNING (Continuous incoming squads marching toward the player!) ===
   private spawnEncounterWave(): void {
     const d = this.depth;
-    const baseSize = d < 180 ? 2 : d < 650 ? 2 + (Math.random() < 0.5 ? 1 : 0) : 3;
+    const baseSize =
+      d < 120
+        ? 1 + (Math.random() < 0.45 ? 1 : 0)
+        : d < 250
+          ? 2
+          : d < 650
+            ? 2 + (Math.random() < 0.5 ? 1 : 0)
+            : 3;
     const extra =
       this.activeRouteDef.extraWaveCount > 0
         ? 1 + (Math.random() < 0.55 ? 1 : 0)
@@ -3423,10 +3467,13 @@ export class GameEngine {
     const layerExpScale = Math.pow(2.1, sector) * (1 + inSectorRatio * 0.65);
     const layerBitScale = Math.pow(1.85, sector) * (1 + inSectorRatio * 0.55);
 
-    const eliteChance = Math.min(
-      0.62,
-      (d > 100 ? 0.11 : 0.04) + route.eliteBonus
-    );
+    // 0〜500m: Zero Elites (smooth intro to core combat & tree); 500m+: 6%; 1000m+: 11% + route bonus!
+    const eliteChance =
+      d < 500
+        ? 0
+        : d < 1000
+          ? 0.06
+          : Math.min(0.62, 0.11 + route.eliteBonus);
     const isElite = Math.random() < eliteChance;
     // ~60% of enemies in an elemental sector inherit the route's dominant element (never 100%!)
     const enemyElement: ElementType =
@@ -3531,7 +3578,7 @@ export class GameEngine {
       damage: Math.round(damage),
       expValue: Math.round(expValue * layerExpScale * routeExpMult),
       bitValue: Math.max(1, Math.round(bitValue * layerBitScale * routeBitMult)),
-      fireCooldown: 1.1 + initialDelay,
+      fireCooldown: 0.72 + initialDelay * 0.7,
       phase: Math.random() * Math.PI * 2,
       hitFlash: 0,
       slowTimer: 0,
@@ -3824,11 +3871,11 @@ export class GameEngine {
         life: 0.22
       });
       if (this.pointToSegmentDist(this.playerX, this.playerY, e.x, e.y, endX, endY) < 22) {
-        this.damagePlayer(Math.round(dmg * 1.35), e);
+        this.damagePlayer(Math.round(dmg * 1.4), e, true);
       }
       e.attackState = 'recover';
-      e.stateTimer = 0.6;
-      e.fireCooldown = 1.6;
+      e.stateTimer = 0.45;
+      e.fireCooldown = 1.15;
       return;
     }
 
@@ -3846,11 +3893,11 @@ export class GameEngine {
       });
       this.screenShake = 8;
       if (Math.abs(this.playerY - beamY) < 34) {
-        this.damagePlayer(Math.round(dmg * 1.65), e);
+        this.damagePlayer(Math.round(dmg * 1.65), e, true);
       }
       e.attackState = 'recover';
-      e.stateTimer = 0.75;
-      e.fireCooldown = 1.5;
+      e.stateTimer = 0.55;
+      e.fireCooldown = 1.1;
       return;
     }
 
@@ -3863,11 +3910,11 @@ export class GameEngine {
         progress: 0,
         duration: 0.85,
         radius: 48,
-        damage: Math.round(dmg * 1.3)
+        damage: Math.round(dmg * 1.35)
       });
       e.attackState = 'recover';
-      e.stateTimer = 0.5;
-      e.fireCooldown = 1.7;
+      e.stateTimer = 0.4;
+      e.fireCooldown = 1.2;
       return;
     }
 
@@ -3881,7 +3928,7 @@ export class GameEngine {
           vx: Math.cos(a) * 265,
           vy: Math.sin(a) * 265,
           radius: 5,
-          damage: dmg,
+          damage: Math.max(1, Math.round(dmg * 0.78)),
           fromPlayer: false,
           color: '#ff7b00',
           pierceLeft: 0,
@@ -3889,8 +3936,8 @@ export class GameEngine {
         });
       }
       e.attackState = 'recover';
-      e.stateTimer = 0.5;
-      e.fireCooldown = 1.65;
+      e.stateTimer = 0.38;
+      e.fireCooldown = 1.1;
       return;
     }
 
@@ -3904,7 +3951,7 @@ export class GameEngine {
         life: 0.3
       });
       if (Math.hypot(this.playerX - e.x, this.playerY - e.y) < 155) {
-        this.damagePlayer(Math.round(dmg * 1.2), e);
+        this.damagePlayer(Math.round(dmg * 1.15), e, false);
       }
       const angle = Math.atan2(this.playerY - e.y, this.playerX - e.x);
       this.projectiles.push({
@@ -3913,15 +3960,15 @@ export class GameEngine {
         vx: Math.cos(angle) * 220,
         vy: Math.sin(angle) * 220,
         radius: 7,
-        damage: dmg,
+        damage: Math.max(1, Math.round(dmg * 0.8)),
         fromPlayer: false,
         color: '#00f0ff',
         pierceLeft: 0,
         chainCount: 0
       });
       e.attackState = 'recover';
-      e.stateTimer = 0.6;
-      e.fireCooldown = 1.9;
+      e.stateTimer = 0.45;
+      e.fireCooldown = 1.25;
       return;
     }
 
@@ -3955,8 +4002,8 @@ export class GameEngine {
         });
       }
       e.attackState = 'recover';
-      e.stateTimer = 0.65;
-      e.fireCooldown = 1.45;
+      e.stateTimer = 0.5;
+      e.fireCooldown = 1.1;
       return;
     }
 
@@ -3969,7 +4016,7 @@ export class GameEngine {
         vx: Math.cos(angle) * spd,
         vy: Math.sin(angle) * spd,
         radius: 4.5,
-        damage: Math.round(dmg * 0.85),
+        damage: Math.max(1, Math.round(dmg * 0.78)),
         fromPlayer: false,
         color: '#ff2a85',
         pierceLeft: 0,
@@ -3977,8 +4024,8 @@ export class GameEngine {
       });
     }
     e.attackState = 'recover';
-    e.stateTimer = 0.45;
-    e.fireCooldown = 1.5;
+    e.stateTimer = 0.35;
+    e.fireCooldown = 0.98;
   }
 
   private updateExecutingEnemyAttack(e: Enemy, dt: number, enrageMult: number): void {
@@ -3996,7 +4043,7 @@ export class GameEngine {
         const dmg = Math.round(
           e.damage * (e.isBoss ? 1.5 : 1.25) * enrageMult * weakenFactor
         );
-        this.damagePlayer(dmg, e);
+        this.damagePlayer(dmg, e, true);
         e.attackState = 'recover';
         e.stateTimer = 0.55;
         e.fireCooldown = e.isBoss ? 1.4 : 1.65;
@@ -4033,7 +4080,7 @@ export class GameEngine {
         const removeIdx = this.mortarBombs.indexOf(b);
         if (removeIdx !== -1) this.mortarBombs.splice(removeIdx, 1);
         if (Math.hypot(this.playerX - b.targetX, this.playerY - b.targetY) <= b.radius + 12) {
-          this.damagePlayer(b.damage);
+          this.damagePlayer(b.damage, undefined, true);
         }
       }
     }
@@ -5505,7 +5552,7 @@ export class GameEngine {
     persistSaveData(this.save);
   }
 
-  private damagePlayer(rawDamage: number, attacker?: Enemy): void {
+  private damagePlayer(rawDamage: number, attacker?: Enemy, isHeavy = false): void {
     if (this.mode !== 'playing') return;
     if (this.evadeTimer > 0 || this.hitInvuln > 0) return;
 
@@ -5521,9 +5568,12 @@ export class GameEngine {
     const greed = gear.cursedEffects.get('abyss_greed');
     if (voidCrown) cursedTakenMult *= 1 + voidCrown.demeritSubPct / 100;
     if (greed) cursedTakenMult *= 1 + greed.demeritMainPct / 100;
+    const staggerMult = this.staggerTimer > 0 ? 1.5 : 1.0;
     let finalDmg = Math.max(
       1,
-      Math.round(rawDamage * cursedTakenMult * (1 - this.calcDamageReduction(fromEliteOrBoss)))
+      Math.round(
+        rawDamage * cursedTakenMult * staggerMult * (1 - this.calcDamageReduction(fromEliteOrBoss))
+      )
     );
 
     // Random Accessory trait: thorns electric counter on hit!
@@ -5570,6 +5620,8 @@ export class GameEngine {
     // Paid Variant ① (REVENGE) adds Skill 1 Overcharge CD-1.8s; Paid Variant ② (IMMORTAL) adds Kinetic Absorb Shield!
     if (this.activeChar === 'architect' && this.guardTimer > 0 && this.guardJustWindow > 0) {
       this.guardJustWindow = 0;
+      this.poise = Math.min(this.maxPoise, this.poise + 45);
+      this.staggerTimer = 0;
       this.hitInvuln = 0.36;
       this.slowMoTimer = 0.1;
       this.screenShake = Math.max(this.screenShake, 12);
@@ -5661,6 +5713,20 @@ export class GameEngine {
           });
           this.damageEnemy(t, reflectDmg, false, '#ffd43b');
         }
+      }
+    }
+
+    // Player Poise (体幹) chip on hit: taking repeated hits breaks posture into STAGGER (1.5x dmg taken)!
+    if (this.staggerTimer <= 0) {
+      const basePoiseDmg = isHeavy ? 38 : 15;
+      const guardPoiseMult = this.activeChar === 'architect' && this.guardTimer > 0 ? 0.55 : 1.0;
+      this.poise = Math.max(0, this.poise - Math.round(basePoiseDmg * guardPoiseMult));
+      this.poiseRegenDelay = 1.8;
+      if (this.poise <= 0) {
+        this.staggerTimer = 2.0;
+        this.screenShake = Math.max(this.screenShake, 11);
+        this.triggerScreenFlash('#ff3b5c', 0.16);
+        this.addFloatingText(this.playerX, this.playerY - 46, '⚠ 体勢崩れ! 1.5x DMG', '#ff3b5c', 1.25);
       }
     }
 
@@ -6763,6 +6829,9 @@ export class GameEngine {
       hp: Math.ceil(this.hp),
       maxHp: Math.ceil(this.maxHp),
       shield: Math.ceil(this.shield),
+      poise: Math.ceil(this.poise),
+      maxPoise: this.maxPoise,
+      staggerTimer: this.staggerTimer,
       exp: Math.floor(this.exp),
       expToNext: this.expToNext,
       level: this.level,

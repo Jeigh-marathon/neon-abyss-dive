@@ -157,6 +157,7 @@ export class AppUI {
   private hpFill?: HTMLElement;
   private hpText?: HTMLElement;
   private shieldFill?: HTMLElement;
+  private poiseFill?: HTMLElement;
   private expFill?: HTMLElement;
   private expText?: HTMLElement;
   private depthVal?: HTMLElement;
@@ -3280,6 +3281,12 @@ export class AppUI {
                 <div class="bar-fill shield" id="hud-shield-fill" style="width: 0%"></div>
               </div>
             </div>
+            <div class="bar-row shield-bar-row">
+              <span class="bar-label shield-bar-label" style="color: #ffe047;">体幹</span>
+              <div class="bar-track shield-track">
+                <div class="bar-fill poise" id="hud-poise-fill" style="width: 100%"></div>
+              </div>
+            </div>
             <div class="bar-row">
               <span class="bar-label">EXP</span>
               <div class="bar-track">
@@ -3362,6 +3369,7 @@ export class AppUI {
     this.hpFill = this.root.querySelector('#hud-hp-fill') as HTMLElement;
     this.hpText = this.root.querySelector('#hud-hp-text') as HTMLElement;
     this.shieldFill = this.root.querySelector('#hud-shield-fill') as HTMLElement;
+    this.poiseFill = this.root.querySelector('#hud-poise-fill') as HTMLElement;
     this.expFill = this.root.querySelector('#hud-exp-fill') as HTMLElement;
     this.expText = this.root.querySelector('#hud-exp-text') as HTMLElement;
     this.depthVal = this.root.querySelector('#hud-depth') as HTMLElement;
@@ -3438,6 +3446,18 @@ export class AppUI {
           : `${formatNum(hud.hp)}/${formatNum(hud.maxHp)}`;
     }
     if (this.shieldFill) this.shieldFill.style.width = `${shieldPct}%`;
+    if (this.poiseFill) {
+      const poisePct =
+        hud.staggerTimer > 0
+          ? Math.max(0, Math.min(100, (hud.staggerTimer / 2.0) * 100))
+          : Math.max(0, Math.min(100, (hud.poise / Math.max(1, hud.maxPoise)) * 100));
+      this.poiseFill.style.width = `${poisePct}%`;
+      if (hud.staggerTimer > 0) {
+        this.poiseFill.classList.add('is-staggered');
+      } else {
+        this.poiseFill.classList.remove('is-staggered');
+      }
+    }
     if (this.expFill) this.expFill.style.width = `${expPct}%`;
     if (this.expText) this.expText.textContent = `LV ${hud.level} // EXP ${formatNum(hud.exp)}`;
     if (this.depthVal) {
