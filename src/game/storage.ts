@@ -208,6 +208,7 @@ export function createDefaultSave(): SaveData {
     vfxIntensity: 'full',
     unlockedFeatures: {
       seen1000mCutscene: false,
+      seenTutorial: false,
       gearSystem: false,
       speedX15: false,
       speedX20: false,
@@ -323,6 +324,10 @@ export function loadSaveData(): SaveData {
       typeof parsed.unlockedFeatures?.seen1000mCutscene === 'boolean'
         ? parsed.unlockedFeatures.seen1000mCutscene
         : bestDepthVal >= 1000;
+    const seenTutorial =
+      typeof parsed.unlockedFeatures?.seenTutorial === 'boolean'
+        ? parsed.unlockedFeatures.seenTutorial
+        : bestDepthVal >= 1000;
     const gearUnlocked =
       typeof parsed.unlockedFeatures?.gearSystem === 'boolean'
         ? parsed.unlockedFeatures.gearSystem
@@ -382,6 +387,7 @@ export function loadSaveData(): SaveData {
           : 'full',
       unlockedFeatures: {
         seen1000mCutscene: seen1000m,
+        seenTutorial,
         gearSystem: gearUnlocked,
         speedX15,
         speedX20,

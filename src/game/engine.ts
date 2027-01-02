@@ -574,6 +574,21 @@ export class GameEngine {
 
   public dismissCutscene(): void {
     if (this.mode !== 'cutscene') return;
+    if (this.activeCutscene?.id === 'tut_5_boss') {
+      this.save.unlockedFeatures.seenTutorial = true;
+      persistSaveData(this.save);
+    }
+    this.activeCutscene = null;
+    this.mode = this.postCutsceneMode;
+    this.postCutsceneMode = 'playing';
+    audio.upgradeBuy();
+    this.emitHud();
+  }
+
+  public skipTutorial(): void {
+    if (this.mode !== 'cutscene') return;
+    this.save.unlockedFeatures.seenTutorial = true;
+    persistSaveData(this.save);
     this.activeCutscene = null;
     this.mode = this.postCutsceneMode;
     this.postCutsceneMode = 'playing';
@@ -2949,26 +2964,107 @@ export class GameEngine {
     } else if (this.poise < this.maxPoise) {
       this.poise = Math.min(this.maxPoise, this.poise + 14 * dt);
     }
-    // First-time play (bestDepth < 1000m): 6-step non-blocking tutorial banners up to 1,000m Boss!
-    if (this.save.bestDepth < 1000 && this.bannerTimer <= 0 && this.routeTransitionTimer <= 0) {
+    // First-time play: 5-step ARIA Operator Cut-in Tutorial up to 1,000m Boss!
+    if (
+      !this.save.unlockedFeatures.seenTutorial &&
+      this.routeTransitionTimer <= 0 &&
+      this.mode === 'playing'
+    ) {
+      let tutCut: CutsceneData | null = null;
       if (this.depth >= 5 && this.tutStep < 1) {
         this.tutStep = 1;
-        this.showBanner('GUIDE [1/6] // 赤・金の予兆に合わせて [スキル3: 回避/パリィ/ガード] を押そう！', 4.2);
-      } else if (this.depth >= 120 && this.tutStep < 2) {
+        tutCut = {
+          id: 'tut_1_evade',
+          speaker: 'ARIA // TACTICAL NAVIGATOR',
+          badge: 'TUTORIAL 1/5 // 防御・ジャスト回避の基本',
+          title: '敵の赤・金予兆に合わせて [スキル3] を決めろ！',
+          bodyLines: [
+            '「やあ、ダイバー！ナビゲーターの ARIA だ。深層ダイブの基本を実践で確認しよう！」',
+            '「敵が赤〜金の収束リング予兆を出したら攻撃の合図。直前に [スキル3（回避／パリィ／ガード）] を合わせると『ジャスト成功』になる！」',
+            '「ジャスト成功すればダメージ無効＋『体幹ゲージ』回復＋強力な反撃が発生！小技を顔面受けしすぎて体幹が0になると被ダメ1.5倍の体勢崩れになるから気をつけて！」'
+          ],
+          highlight: '⚡ 対策: 敵の赤・金リング予兆 ▶ 着弾直前に [スキル3] でジャスト処理！',
+          accent: '#00f0ff',
+          buttonLabel: '▶ 了解！（戦闘再開）',
+          canSkipTutorial: true
+        };
+      } else if (this.depth >= 160 && this.tutStep < 2) {
         this.tutStep = 2;
-        this.showBanner('GUIDE [2/6] // 攻撃直前の [スキル3] は「ジャスト成功」！体幹回復＆大反撃！', 4.2);
-      } else if (this.depth >= 260 && this.tutStep < 3) {
+        tutCut = {
+          id: 'tut_2_emp_unblockable',
+          speaker: 'ARIA // TACTICAL NAVIGATOR',
+          badge: 'TUTORIAL 2/5 // 攻撃スキル＆EMPで消せない攻撃',
+          title: '弾消しスキルと「消せない攻撃」を見極めろ！',
+          bodyLines: [
+            '「[スキル1]（EMP／居合／スラム）は高威力に加えて、飛んでくる通常弾をまとめて消せる頼もしい切り札だ！」',
+            '「ただし要注意！『狙撃レーザー』『突進』『迫撃砲の着弾爆風』は EMP でも消せない攻撃だ！」',
+            '「赤い射線レーザーや地面の着弾円が見えたら、EMPで消そうとせず必ず [スキル3] で回避・防御しよう！」'
+          ],
+          highlight: '⚠ 重要: 通常弾 ＝ EMPで消去OK ／ レーザー・突進・迫撃砲 ＝ EMP不可 ▶ [スキル3] で捌け！',
+          accent: '#ff4d94',
+          buttonLabel: '▶ 了解！（戦闘再開）',
+          canSkipTutorial: true
+        };
+      } else if (this.depth >= 340 && this.tutStep < 3) {
         this.tutStep = 3;
-        this.showBanner('GUIDE [3/6] // [スキル1] で大ダメージ＆ブレイク削り！ [スキル2] で火力強化！', 4.2);
-      } else if (this.depth >= 420 && this.tutStep < 4) {
+        tutCut = {
+          id: 'tut_3_tree_buff',
+          speaker: 'ARIA // TACTICAL NAVIGATOR',
+          badge: 'TUTORIAL 3/5 // リアルタイム強化＆火力バフ',
+          title: '⚡TREE の「10Lv超強化」と [スキル2] を噛み合わせろ！',
+          bodyLines: [
+            '「敵を倒して貯まった EXP は、戦闘中いつでも ⚡TREE から攻撃・HP・速度などの強化に使えるぞ！」',
+            '「特に基礎攻撃や最大HPは 10Lvごとに『★超強化（×2.0倍）』が発生して一気に火力が跳ね上がる！」',
+            '「強敵とぶつかったら [スキル2]（火力・連射バフ）も惜しまず切って一気に押し切ろう！」'
+          ],
+          highlight: '⚡ コツ: ⚡TREE の『+N』バッジを見て、10Lvの『★超強化』を優先して狙おう！',
+          accent: '#39ff14',
+          buttonLabel: '▶ 了解！（戦闘再開）',
+          canSkipTutorial: true
+        };
+      } else if (this.depth >= 520 && this.tutStep < 4) {
         this.tutStep = 4;
-        this.showBanner('GUIDE [4/6] // EXPが貯まったら ⚡TREE で攻撃・HPを強化（10Lv毎に超強化！）', 4.2);
-      } else if (this.depth >= 550 && this.tutStep < 5) {
+        tutCut = {
+          id: 'tut_4_elite_break',
+          speaker: 'ARIA // TACTICAL NAVIGATOR',
+          badge: 'TUTORIAL 4/5 // エリート機体＆ブレイク戦術',
+          title: '黄色いブレイクゲージを割って 1.8倍バースト！',
+          bodyLines: [
+            '「警告！500m以降、高耐久の『エリート機体』が出現し始めるぞ！HPバーの下にある黄色ゲージに注目だ！」',
+            '「黄色ゲージがある間は敵が硬いが、[スキル1] や ジャスト回避／パリィ／ジャストガードを当てると大きく削れる！」',
+            '「割り切ると 3.5秒間の【★ BREAK!（被ダメ1.8倍）】に突入！そこに [スキル2] を合わせて一気に沈めろ！」'
+          ],
+          highlight: '★ 戦術: [スキル1] & ジャスト反撃で黄色ゲージ破壊 ▶ BREAK中に [スキル2] で総攻撃！',
+          accent: '#ffe047',
+          buttonLabel: '▶ 了解！（戦闘再開）',
+          canSkipTutorial: true
+        };
+      } else if (this.depth >= 950 && this.tutStep < 5) {
         this.tutStep = 5;
-        this.showBanner('GUIDE [5/6] // ⚠ エリート登場！黄色ゲージを割って BREAK (1.8x) を狙え！', 4.2);
-      } else if (this.depth >= 850 && this.tutStep < 6) {
-        this.tutStep = 6;
-        this.showBanner('GUIDE [6/6] // まもなく1000mボス戦！大技を [スキル3] で捌きBREAK中に叩き込め！', 4.4);
+        tutCut = {
+          id: 'tut_5_boss',
+          speaker: 'ARIA // TACTICAL NAVIGATOR',
+          badge: 'TUTORIAL 5/5 // 1,000m ガーディアン戦直前',
+          title: 'まもなく初ボス戦！大技を捌いてブレイクを狙え！',
+          bodyLines: [
+            '「前方 50m に 1,000m ガーディアンの巨大な熱源反応！極太ビームや迫撃砲など、EMPで消せない大技を連発してくるぞ！」',
+            '「焦らず小技は殴り合い、赤・金の強予兆には [スキル3] をしっかり合わせるんだ！」',
+            '「もし厳しいと感じたら MENU から『途中帰還（CREDIT +25%ボーナス）』してキャラ強化してリベンジするのも立派な戦略だ。健闘を祈る！」'
+          ],
+          highlight: '★ 最終確認: 大技は [スキル3] ／ 黄色ゲージ破壊で BREAK 1.8x ／ 限界なら途中帰還(+25%)！',
+          accent: '#ff7b1a',
+          buttonLabel: '▶ ボス戦へ挑む！',
+          canSkipTutorial: true
+        };
+      }
+
+      if (tutCut) {
+        this.activeCutscene = tutCut;
+        this.postCutsceneMode = 'playing';
+        this.mode = 'cutscene';
+        audio.levelUp();
+        this.emitHud();
+        return;
       }
     }
     if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - rawDt * 28);

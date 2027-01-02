@@ -2448,10 +2448,39 @@ export class AppUI {
       .map((line) => `<p class="cutscene-line">${line}</p>`)
       .join('');
 
+    const operatorHtml = cs.speaker
+      ? `
+        <div class="nav-cutin-header" style="border-color: ${cs.accent};">
+          <div class="nav-avatar-box" style="border-color: ${cs.accent}; box-shadow: 0 0 14px ${cs.accent}66;">
+            <svg viewBox="0 0 64 64" class="nav-avatar-svg" aria-hidden="true">
+              <defs>
+                <linearGradient id="ariaVisor" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#00f0ff" />
+                  <stop offset="100%" stop-color="#d46bff" />
+                </linearGradient>
+              </defs>
+              <rect width="64" height="64" fill="#061224" />
+              <path d="M12 64 C14 48, 22 44, 32 44 C42 44, 50 48, 52 64 Z" fill="#10294a" stroke="${cs.accent}" stroke-width="1.5" />
+              <circle cx="32" cy="27" r="14" fill="#183254" stroke="${cs.accent}" stroke-width="1.5" />
+              <path d="M16 24 C17 11, 25 8, 32 8 C39 8, 47 11, 48 24 L45 19 L32 16 L19 19 Z" fill="#00d4ff" opacity="0.85" />
+              <rect x="20" y="22" width="24" height="9" rx="4" fill="url(#ariaVisor)" stroke="#ffffff" stroke-width="1.2" />
+              <line x1="23" y1="26.5" x2="41" y2="26.5" stroke="#ffffff" stroke-width="1.2" opacity="0.85" />
+              <circle cx="48" cy="30" r="3" fill="${cs.accent}" />
+              <line x1="45" y1="32" x2="36" y2="35" stroke="${cs.accent}" stroke-width="1.5" />
+            </svg>
+          </div>
+          <div class="nav-speaker-meta">
+            <div class="nav-speaker-name" style="color: ${cs.accent};">${cs.speaker}</div>
+            <div class="cutscene-badge" style="color: ${cs.accent}; border-color: ${cs.accent}; margin: 2px 0 0;">${cs.badge}</div>
+          </div>
+        </div>
+      `
+      : `<div class="cutscene-badge" style="color: ${cs.accent}; border-color: ${cs.accent};">${cs.badge}</div>`;
+
     this.root.innerHTML = `
       <div class="overlay-backdrop">
-        <div class="modal-panel cutscene-panel" style="border-color: ${cs.accent}; box-shadow: 0 0 28px ${cs.accent}55;">
-          <div class="cutscene-badge" style="color: ${cs.accent}; border-color: ${cs.accent};">${cs.badge}</div>
+        <div class="modal-panel cutscene-panel ${cs.speaker ? 'nav-cutin-panel' : ''}" style="border-color: ${cs.accent}; box-shadow: 0 0 28px ${cs.accent}55;">
+          ${operatorHtml}
           <div class="cutscene-title" style="color: ${cs.accent};">${cs.title}</div>
           <div class="cutscene-body">${linesHtml}</div>
           ${
@@ -2459,10 +2488,15 @@ export class AppUI {
               ? `<div class="cutscene-highlight" style="border-color: ${cs.accent}; color: ${cs.accent};">${cs.highlight}</div>`
               : ''
           }
-          <div class="btn-row" style="margin-top: 12px;">
-            <button class="cyber-btn primary" id="btn-cutscene-next" style="border-color: ${cs.accent}; color: ${cs.accent};">
+          <div class="btn-row" style="margin-top: 12px; gap: 8px;">
+            <button class="cyber-btn primary" id="btn-cutscene-next" style="flex: 1.6; border-color: ${cs.accent}; color: ${cs.accent};">
               ${cs.buttonLabel}
             </button>
+            ${
+              cs.canSkipTutorial
+                ? `<button class="cyber-btn ghost" id="btn-cutscene-skip" style="flex: 1; font-size: 11px;">スキップ (今後非表示)</button>`
+                : ''
+            }
           </div>
         </div>
       </div>
@@ -2470,6 +2504,9 @@ export class AppUI {
 
     this.root.querySelector('#btn-cutscene-next')?.addEventListener('click', () => {
       this.engine.dismissCutscene();
+    });
+    this.root.querySelector('#btn-cutscene-skip')?.addEventListener('click', () => {
+      this.engine.skipTutorial();
     });
   }
 
