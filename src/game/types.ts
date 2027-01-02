@@ -628,9 +628,15 @@ export interface HudSnapshot {
   gameSpeed: GameSpeed;
   threatLevel: number;
   pendingLevelUps: number;
+  pendingBossRewards: number;
+  randomExp: number;
+  randomExpToNext: number;
   runTreeLevels: Partial<Record<RunTreeNodeId, number>>;
   runTreeTotalLv: number;
   nextRandomSkillAtLv: number;
+  routeTransitionTimer: number;
+  routeSelectTimer: number;
+  selectedRouteDraft: RouteId;
   activeRouteName: string;
   activeBoss: {
     name: string;

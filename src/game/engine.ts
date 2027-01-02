@@ -188,6 +188,14 @@ export class GameEngine {
   private holdMode = false;
   private threatLevel = 0;
   private pendingLevelUps = 0;
+  private pendingBossRewards = 0;
+  private randomExp = 0;
+  private randomExpToNext = 120;
+  private randomSkillRollCount = 0;
+  private routeTransitionTimer = 0;
+  private routeSelectTimer = 0;
+  private selectedRouteDraft: RouteId = 'standard';
+  private routeHudAccum = 0;
   private activeRouteDef: RouteChoiceDef = STANDARD_ROUTE;
   private pendingRouteChoices: RouteChoiceDef[] = rollRouteChoices();
   private immortalCoreUsed = false;
@@ -680,20 +688,6 @@ export class GameEngine {
         (this.protocolStacks.epic_cryo_singularity ?? 0) + gained;
     }
 
-    // Every 10 total in-run tree levels grants a Random Protocol Skill Roll
-    while (this.runTreeTotalLv >= this.nextRandomSkillAtLv) {
-      this.nextRandomSkillAtLv += 10;
-      this.pendingLevelUps += 1;
-      audio.levelUp();
-      this.addFloatingText(
-        this.playerX,
-        this.playerY - 46,
-        '★ RANDOM SKILL READY!',
-        '#ffe047',
-        1.2
-      );
-    }
-
     this.expToNext = this.calcNextCheapestRunTreeCost();
     audio.upgradeBuy();
     this.emitHud();
@@ -1109,6 +1103,14 @@ export class GameEngine {
     this.holdMode = false;
     this.threatLevel = 0;
     this.pendingLevelUps = 0;
+    this.pendingBossRewards = 0;
+    this.randomExp = 0;
+    this.randomExpToNext = 120;
+    this.randomSkillRollCount = 0;
+    this.routeTransitionTimer = 0;
+    this.routeSelectTimer = 0;
+    this.selectedRouteDraft = 'standard';
+    this.routeHudAccum = 0;
     this.activeRouteDef = STANDARD_ROUTE;
     this.pendingRouteChoices = rollRouteChoices();
     this.immortalCoreUsed = false;
@@ -2155,7 +2157,31 @@ export class GameEngine {
   }
 
   public openPendingProtocol(): void {
-    if (this.mode !== 'playing' || this.pendingLevelUps <= 0) return;
+    if (this.mode !== 'playing') return;
+
+    // Prioritize Major Boss Relic rolls if any are pending!
+    if (this.pendingBossRewards > 0) {
+      const bossRelics = rollBossRelicChoices(this.protocolStacks, 3);
+      if (bossRelics.length > 0) {
+        this.pendingBossRewards -= 1;
+        this.pendingChoices = bossRelics;
+        this.pendingRouteAfterProtocol = false;
+        this.mode = 'boss_reward';
+        audio.levelUp();
+        this.emitHud();
+        return;
+      }
+      // All boss relics maxed -> convert into bonus CREDIT + normal roll fallback
+      const bonusBits = this.pendingBossRewards * 500;
+      this.runBits += bonusBits;
+      this.pendingBossRewards = 0;
+      this.addFloatingText(this.playerX, this.playerY - 42, `RELIC MAX! +${bonusBits} CR`, '#ffd43b', 1.2);
+    }
+
+    if (this.pendingLevelUps <= 0) {
+      this.emitHud();
+      return;
+    }
 
     const picked = rollProtocolChoices(this.activeChar, this.protocolStacks, this.depth, 3);
     if (picked.length > 0) {
@@ -2177,24 +2203,21 @@ export class GameEngine {
 
   public dismissEmptyProtocol(): void {
     if (this.mode !== 'levelup' && this.mode !== 'boss_reward') return;
-    const goRoute = this.mode === 'boss_reward' || this.pendingRouteAfterProtocol;
     this.pendingChoices = [];
     this.pendingRouteAfterProtocol = false;
-    this.mode = goRoute ? 'route' : 'playing';
+    this.mode = 'playing';
     this.emitHud();
   }
 
   public selectProtocol(id: ProtocolId): void {
     if (this.mode !== 'levelup' && this.mode !== 'boss_reward') return;
     const wasBossReward = this.mode === 'boss_reward';
-    const goRouteAfter = wasBossReward || this.pendingRouteAfterProtocol;
+    if (!wasBossReward && this.pendingLevelUps > 0) {
+      this.pendingLevelUps -= 1;
+    }
 
     const current = this.getStack(id);
     this.protocolStacks[id] = current + 1;
-
-    if (!goRouteAfter) {
-      this.pendingLevelUps = Math.max(0, this.pendingLevelUps - 1);
-    }
 
     if (id === 'repair') {
       const prevMax = this.maxHp;
@@ -2217,14 +2240,21 @@ export class GameEngine {
     this.pendingChoices = [];
     this.pendingRouteAfterProtocol = false;
     audio.upgradeBuy();
-
-    if (goRouteAfter) {
-      this.pendingRouteChoices = rollRouteChoices();
-      this.mode = 'route';
-    } else {
-      this.mode = 'playing';
-    }
+    this.mode = 'playing';
     this.emitHud();
+  }
+
+  public setRouteDraft(id: RouteId): void {
+    if (this.mode !== 'route') return;
+    if (!this.pendingRouteChoices.some((r) => r.id === id)) return;
+    this.selectedRouteDraft = id;
+    audio.hit();
+    this.emitHud();
+  }
+
+  public confirmRouteSelection(): void {
+    if (this.mode !== 'route') return;
+    this.selectRoute(this.selectedRouteDraft);
   }
 
   public selectRoute(id: RouteId): void {
@@ -2232,6 +2262,7 @@ export class GameEngine {
     const picked =
       this.pendingRouteChoices.find((r) => r.id === id) ?? STANDARD_ROUTE;
     this.activeRouteDef = picked;
+    this.routeSelectTimer = 0;
     this.threatLevel = Math.max(0, this.threatLevel - 1.5);
 
     if (picked.id === 'standard') {
@@ -2648,7 +2679,34 @@ export class GameEngine {
       this.scrollFar += idleSpeed * 0.3 * rawDt;
       this.scrollNear += idleSpeed * 0.7 * rawDt;
       this.scrollFloor += idleSpeed * 1.4 * rawDt;
+
+      // 10-second live countdown during Route Selection (auto-confirms currently selected route!)
+      if (this.mode === 'route' && this.routeSelectTimer > 0) {
+        this.routeSelectTimer = Math.max(0, this.routeSelectTimer - rawDt);
+        this.routeHudAccum += rawDt;
+        if (this.routeSelectTimer <= 0) {
+          this.confirmRouteSelection();
+        } else if (this.routeHudAccum >= 0.1) {
+          this.routeHudAccum = 0;
+          this.emitHud();
+        }
+      }
       return;
+    }
+
+    // 3-second real-time countdown before transitioning into Route Selection after boss defeat!
+    if (this.routeTransitionTimer > 0) {
+      this.routeTransitionTimer = Math.max(0, this.routeTransitionTimer - rawDt);
+      if (this.routeTransitionTimer <= 0) {
+        this.pendingRouteChoices = rollRouteChoices();
+        this.selectedRouteDraft = 'standard';
+        this.routeSelectTimer = 10.0;
+        this.routeHudAccum = 0;
+        this.mode = 'route';
+        audio.levelUp();
+        this.emitHud();
+        return;
+      }
     }
 
     // Apply user-chosen Game Speed multiplier to the entire combat simulation!
@@ -2960,12 +3018,14 @@ export class GameEngine {
           this.showBanner(`ENTERING ${biome.name}`);
         }
 
-        if (this.depth >= this.nextBossDepth && !hasBoss) {
-          this.depth = this.nextBossDepth;
-          this.spawnBoss();
-        } else if (this.depth >= this.nextWaveDepth && !hasBoss && this.enemies.length < 6) {
-          this.spawnEncounterWave();
-          this.nextWaveDepth = this.depth + 42 + Math.random() * 22;
+        if (this.routeTransitionTimer <= 0) {
+          if (this.depth >= this.nextBossDepth && !hasBoss) {
+            this.depth = this.nextBossDepth;
+            this.spawnBoss();
+          } else if (this.depth >= this.nextWaveDepth && !hasBoss && this.enemies.length < 6) {
+            this.spawnEncounterWave();
+            this.nextWaveDepth = this.depth + 42 + Math.random() * 22;
+          }
         }
       }
     } else {
@@ -5088,7 +5148,26 @@ export class GameEngine {
       const expMult =
         1 +
         calcRunTreeMilestoneStat(this.getRunTreeLv('rt_tac_eco'), 0.035, this.getRunTreeApt('tac'));
-      this.exp += Math.round(enemy.expValue * expMult);
+      const gainedExp = Math.round(enemy.expValue * expMult);
+      this.exp += gainedExp;
+      // Independent EXP gauge for earning Random Protocol Skill rolls (traditional roguelite pacing!)
+      this.randomExp += gainedExp;
+      while (this.randomExp >= this.randomExpToNext) {
+        this.randomExp -= this.randomExpToNext;
+        this.randomSkillRollCount += 1;
+        this.randomExpToNext = Math.floor(
+          120 * Math.pow(1.32, this.randomSkillRollCount) + this.randomSkillRollCount * 55
+        );
+        this.pendingLevelUps += 1;
+        audio.levelUp();
+        this.addFloatingText(
+          this.playerX,
+          this.playerY - 46,
+          '★ RANDOM SKILL READY!',
+          '#ffe047',
+          1.2
+        );
+      }
       audio.enemyDown();
       this.spawnBurst(enemy.x, enemy.y, enemy.isBoss ? '#ffd43b' : '#ff2a85', enemy.isBoss ? 28 : 12);
 
@@ -5224,31 +5303,13 @@ export class GameEngine {
           this.addFloatingText(
             enemy.x,
             enemy.y - 26,
-            `★ MAJOR BOSS DOWN! +${coreDrop}★`,
+            `★ MAJOR BOSS DOWN! +${coreDrop}★ / RELIC READY!`,
             '#ffd43b',
             1.4
           );
-
-          const bossRelics = rollBossRelicChoices(this.protocolStacks, 3);
-          if (bossRelics.length > 0) {
-            this.pendingChoices = bossRelics;
-            this.pendingRouteAfterProtocol = true;
-            this.mode = 'boss_reward';
-          } else {
-            // Fallback if all boss relics are maxed: offer normal protocol or go straight to route!
-            const fallback = rollProtocolChoices(this.activeChar, this.protocolStacks, this.depth, 3);
-            if (fallback.length > 0) {
-              this.pendingChoices = fallback;
-              this.pendingRouteAfterProtocol = true;
-              this.mode = 'levelup';
-            } else {
-              this.runBits += 500 * majorIdx;
-              this.pendingChoices = [];
-              this.pendingRouteAfterProtocol = false;
-              this.pendingRouteChoices = rollRouteChoices();
-              this.mode = 'route';
-            }
-          }
+          // Non-blocking: grant Boss Relic roll right + start 3s countdown to Route Selection!
+          this.pendingBossRewards += 1;
+          this.routeTransitionTimer = 3.0;
         } else {
           // 1,000m / 2,000m / 3,000m+ MID-BOSS progression & cutscenes!
           const coreDrop = 1 + Math.floor(this.bossCount / 5);
@@ -5303,33 +5364,19 @@ export class GameEngine {
           this.addFloatingText(
             enemy.x,
             enemy.y - 24,
-            `MID-BOSS DOWN! +${coreDrop}★`,
+            `MID-BOSS DOWN! +${coreDrop}★ / SKILL READY!`,
             '#00f0ff',
             1.25
           );
 
-          const midChoices = rollProtocolChoices(this.activeChar, this.protocolStacks, this.depth, 3);
-          let nextMode: GameMode = 'route';
-          if (midChoices.length > 0) {
-            this.pendingChoices = midChoices;
-            this.pendingRouteAfterProtocol = true;
-            nextMode = 'levelup';
-          } else {
-            const bonusCr = 150 * this.bossCount;
-            this.runBits += bonusCr;
-            this.addFloatingText(this.playerX, this.playerY - 40, `ALL MAX! +${bonusCr} CR`, '#ffd43b', 1.15);
-            this.pendingChoices = [];
-            this.pendingRouteAfterProtocol = false;
-            this.pendingRouteChoices = rollRouteChoices();
-            nextMode = 'route';
-          }
+          // Non-blocking: grant Random Skill roll right + start 3s countdown to Route Selection!
+          this.pendingLevelUps += 1;
+          this.routeTransitionTimer = 3.0;
 
           if (triggeredCutscene) {
             this.activeCutscene = triggeredCutscene;
-            this.postCutsceneMode = nextMode;
+            this.postCutsceneMode = 'playing';
             this.mode = 'cutscene';
-          } else {
-            this.mode = nextMode;
           }
         }
         this.emitHud();
@@ -6400,7 +6447,28 @@ export class GameEngine {
       ctx.restore();
     }
 
-    if (this.bannerTimer > 0 && this.mode === 'playing') {
+    if (this.routeTransitionTimer > 0 && this.mode === 'playing') {
+      const sec = Math.ceil(this.routeTransitionTimer);
+      ctx.save();
+      ctx.fillStyle = 'rgba(5, 10, 24, 0.86)';
+      ctx.fillRect(0, this.height * 0.24, this.width, 54);
+      ctx.strokeStyle = '#ffe047';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, this.height * 0.24);
+      ctx.lineTo(this.width, this.height * 0.24);
+      ctx.moveTo(0, this.height * 0.24 + 54);
+      ctx.lineTo(this.width, this.height * 0.24 + 54);
+      ctx.stroke();
+      ctx.font = `bold 13px 'Press Start 2P', 'DotGothic16', monospace`;
+      ctx.fillStyle = '#ffe047';
+      ctx.textAlign = 'center';
+      ctx.fillText(`SECTOR CLEAR! ルート分岐まで ${sec}...`, this.width / 2, this.height * 0.24 + 24);
+      ctx.font = `11px 'DotGothic16', sans-serif`;
+      ctx.fillStyle = '#9af9ff';
+      ctx.fillText('NEXT SECTOR BRANCH INCOMING', this.width / 2, this.height * 0.24 + 44);
+      ctx.restore();
+    } else if (this.bannerTimer > 0 && this.mode === 'playing') {
       ctx.save();
       ctx.globalAlpha = Math.min(1, this.bannerTimer);
       ctx.fillStyle = 'rgba(5, 10, 24, 0.78)';
@@ -6612,9 +6680,15 @@ export class GameEngine {
       gameSpeed: this.gameSpeed,
       threatLevel: this.threatLevel,
       pendingLevelUps: this.pendingLevelUps,
+      pendingBossRewards: this.pendingBossRewards,
+      randomExp: Math.floor(this.randomExp),
+      randomExpToNext: this.randomExpToNext,
       runTreeLevels: { ...this.runTreeLevels },
       runTreeTotalLv: this.runTreeTotalLv,
       nextRandomSkillAtLv: this.nextRandomSkillAtLv,
+      routeTransitionTimer: this.routeTransitionTimer,
+      routeSelectTimer: this.routeSelectTimer,
+      selectedRouteDraft: this.selectedRouteDraft,
       activeRouteName: routeDisplayName,
       activeBoss: boss
         ? {

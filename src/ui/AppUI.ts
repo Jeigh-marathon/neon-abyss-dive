@@ -300,11 +300,21 @@ export class AppUI {
     }
 
     if (hud.mode === 'route') {
-      const key = `route_${hud.nextBossDepth}`;
+      const key = `route_${hud.nextBossDepth}_${hud.selectedRouteDraft}`;
       if (modeChanged || this.renderedKey !== key) {
         this.renderedMode = 'route';
         this.renderedKey = key;
         this.renderRouteChoice(hud);
+      } else {
+        // Patch 10-second countdown smoothly without rebuilding DOM!
+        const timerText = this.root.querySelector('#route-timer-text') as HTMLElement | null;
+        const timerFill = this.root.querySelector('#route-timer-fill') as HTMLElement | null;
+        if (timerText) {
+          timerText.textContent = `自動進行まで ${Math.max(0, hud.routeSelectTimer).toFixed(1)}s`;
+        }
+        if (timerFill) {
+          timerFill.style.width = `${Math.max(0, Math.min(100, (hud.routeSelectTimer / 10) * 100))}%`;
+        }
       }
       return;
     }
@@ -2296,8 +2306,12 @@ export class AppUI {
   }
 
   private renderRouteChoice(hud: HudSnapshot): void {
+    const selectedId = hud.selectedRouteDraft;
+    const selectedRoute =
+      hud.pendingRoutes.find((r) => r.id === selectedId) ?? hud.pendingRoutes[0];
     const cardsHtml = hud.pendingRoutes
       .map((route) => {
+        const isSel = route.id === selectedId;
         const elMeta = ELEMENT_META[route.dominantElement];
         const weakMeta = elMeta.weakTo ? ELEMENT_META[elMeta.weakTo] : null;
         const elemLine =
@@ -2314,8 +2328,12 @@ export class AppUI {
           .map((c) => `<span class="kit-chip" style="border-color: ${route.accent}; color: ${route.accent};">${c}</span>`)
           .join(' ');
         return `
-          <button class="choice-card" data-route="${route.id}" style="border-color: ${route.accent};">
-            <span class="choice-tag" style="color: ${route.accent};">[${route.tag}]</span>
+          <button
+            class="choice-card ${isSel ? 'is-selected' : ''}"
+            data-route="${route.id}"
+            style="border-color: ${route.accent}; ${isSel ? `box-shadow: 0 0 20px ${route.accent}88; background: rgba(16, 28, 56, 0.96);` : 'opacity: 0.78;'}"
+          >
+            <span class="choice-tag" style="color: ${route.accent};">${isSel ? '★ 選択中 // ' : ''}[${route.tag}]</span>
             <span class="choice-title">${route.dominantElement !== 'none' ? `${elMeta.icon} ` : ''}${route.name}</span>
             ${elemLine}
             <div style="display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 4px;">${bonusHtml}</div>
@@ -2325,6 +2343,8 @@ export class AppUI {
       })
       .join('');
 
+    const pct = Math.max(0, Math.min(100, (hud.routeSelectTimer / 10) * 100));
+
     this.root.innerHTML = `
       <div class="overlay-backdrop">
         <div class="modal-panel gold">
@@ -2332,9 +2352,23 @@ export class AppUI {
             NEXT SECTOR BRANCH
           </div>
           <div class="hint-text" style="margin-top: 4px;">
-            次の1000m区間（${hud.nextBossDepth}m ${hud.nextBossDepth % 10000 === 0 ? '★大ボス' : '中ボス'}まで）の進行ルートを選択してください
+            次の1000m区間（${hud.nextBossDepth}m ${hud.nextBossDepth % 10000 === 0 ? '★大ボス' : '中ボス'}まで）の進路を選択（時間切れ時は選択中のルートへ自動進行）
+          </div>
+          <div style="margin: 8px 0 10px;">
+            <div style="display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 3px;">
+              <span style="color: var(--cyan);">選択中: ${selectedRoute?.name ?? '通常進行ルート'}</span>
+              <strong id="route-timer-text" style="color: var(--gold);">自動進行まで ${Math.max(0, hud.routeSelectTimer).toFixed(1)}s</strong>
+            </div>
+            <div class="bar-track" style="height: 6px;">
+              <div id="route-timer-fill" style="height: 100%; width: ${pct}%; background: linear-gradient(90deg, #ff9f1c, #ffe047); transition: width 0.1s linear;"></div>
+            </div>
           </div>
           <div class="choice-grid">${cardsHtml}</div>
+          <div class="btn-row" style="margin-top: 12px;">
+            <button class="cyber-btn primary" id="btn-route-confirm" style="width: 100%; border-color: ${selectedRoute?.accent ?? 'var(--cyan)'}; color: ${selectedRoute?.accent ?? 'var(--cyan)'};">
+              ▶ 「${selectedRoute?.name ?? '通常進行ルート'}」へ進む
+            </button>
+          </div>
         </div>
       </div>
     `;
@@ -2342,8 +2376,11 @@ export class AppUI {
     this.root.querySelectorAll<HTMLButtonElement>('[data-route]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.dataset.route as RouteId;
-        this.engine.selectRoute(id);
+        this.engine.setRouteDraft(id);
       });
+    });
+    this.root.querySelector('#btn-route-confirm')?.addEventListener('click', () => {
+      this.engine.confirmRouteSelection();
     });
   }
 
@@ -2356,7 +2393,8 @@ export class AppUI {
     }
 
     const charDef = getCharacterDef(hud.characterId);
-    const remainToRandom = Math.max(0, hud.nextRandomSkillAtLv - hud.runTreeTotalLv);
+    const remainRandomExp = Math.max(0, hud.randomExpToNext - hud.randomExp);
+    const totalPendingRolls = hud.pendingBossRewards + hud.pendingLevelUps;
 
     // Visual root-branching SVG coordinates (W=660, H=430):
     // Top CORE splits into 3 roots (ATK / DEF / TAC),
@@ -2554,14 +2592,14 @@ export class AppUI {
             <div>
               <div class="pixel-num" style="color: var(--cyan); font-size: 12px;">IN-RUN ELEMENTAL TREE // ${charDef.name}</div>
               <div style="font-size: 10px; color: var(--text-dim);">
-                総Lv.${hud.runTreeTotalLv} · あと <strong style="color: var(--gold);">${remainToRandom}Lv</strong> でランダムスキル獲得！（10Lv毎超強化／100Lv毎超絶強化）
+                総Lv.${hud.runTreeTotalLv} · 次のランダムスキル抽選まであと <strong style="color: var(--gold);">${formatNum(remainRandomExp)} EXP</strong>（10Lv毎超強化／100Lv毎超絶強化）
               </div>
             </div>
             <div style="display: flex; gap: 6px; align-items: center;">
               <div class="bit-badge" style="color: var(--lime);">EXP ${formatNum(hud.exp)}</div>
               ${
-                hud.pendingLevelUps > 0
-                  ? `<button class="icon-btn" id="btn-rt-open-random" style="border-color: var(--gold); color: var(--gold);">★ RANDOM (+${hud.pendingLevelUps})</button>`
+                totalPendingRolls > 0
+                  ? `<button class="icon-btn" id="btn-rt-open-random" style="border-color: var(--gold); color: var(--gold);">★ ${hud.pendingBossRewards > 0 ? 'RELIC' : 'RANDOM'} (+${totalPendingRolls})</button>`
                   : ''
               }
             </div>
@@ -3061,7 +3099,10 @@ export class AppUI {
   private patchPlayingHud(hud: HudSnapshot, _save: SaveData): void {
     const hpPct = Math.max(0, Math.min(100, (hud.hp / Math.max(1, hud.maxHp)) * 100));
     const shieldPct = Math.max(0, Math.min(100, (hud.shield / Math.max(1, hud.maxHp)) * 100));
-    const expPct = Math.max(0, Math.min(100, (hud.exp / Math.max(1, hud.expToNext)) * 100));
+    const expPct = Math.max(
+      0,
+      Math.min(100, (hud.randomExp / Math.max(1, hud.randomExpToNext)) * 100)
+    );
 
     if (this.hpFill) this.hpFill.style.width = `${hpPct}%`;
     if (this.hpText) {
@@ -3097,9 +3138,13 @@ export class AppUI {
     }
 
     if (this.levelUpBtn) {
-      if (hud.pendingLevelUps > 0) {
+      const totalRolls = hud.pendingBossRewards + hud.pendingLevelUps;
+      if (totalRolls > 0) {
         this.levelUpBtn.style.display = 'inline-flex';
-        this.levelUpBtn.textContent = `★ RANDOM (+${hud.pendingLevelUps})`;
+        this.levelUpBtn.textContent =
+          hud.pendingBossRewards > 0
+            ? `★ BOSS RELIC (+${totalRolls})`
+            : `★ RANDOM (+${totalRolls})`;
       } else {
         this.levelUpBtn.style.display = 'none';
       }
