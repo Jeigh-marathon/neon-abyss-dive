@@ -134,6 +134,14 @@ export class AppUI {
   private equipStatFilters = new Set<GearStatKey>();
   private equipFilterLogic: 'and' | 'or' = 'and';
   private selectedRunTreeNode: RunTreeNodeId = 'rt_atk_base';
+  private prevRunTreeStats: {
+    atk: number;
+    hp: number;
+    crit: number;
+    cdmg: number;
+    spd: number;
+    dr: number;
+  } | null = null;
 
   // Cached playing HUD elements
   private hpFill?: HTMLElement;
@@ -195,7 +203,10 @@ export class AppUI {
     }
 
     if (hud.mode === 'run_tree') {
-      const key = `runtree_${this.selectedRunTreeNode}_${hud.exp}_${hud.runTreeTotalLv}_${hud.pendingLevelUps}_${JSON.stringify(hud.runTreeLevels)}`;
+      if (modeChanged) {
+        this.prevRunTreeStats = null;
+      }
+      const key = `runtree_${this.selectedRunTreeNode}_${hud.exp}_${hud.runTreeTotalLv}_${hud.pendingLevelUps}_${hud.pendingBossRewards}_${JSON.stringify(hud.runTreeLevels)}`;
       if (modeChanged || this.renderedKey !== key) {
         this.renderedMode = 'run_tree';
         this.renderedKey = key;
@@ -2668,6 +2679,70 @@ export class AppUI {
     );
     const msBtnMax = getMsBtnStyle(selBulkMax.levelsToBuy, 'var(--lime)', 'var(--lime)');
 
+    const ls = hud.liveStats;
+    const curStats = {
+      atk: ls ? ls.attackDamage : 0,
+      hp: hud.maxHp,
+      crit: ls ? Math.round(ls.critChance * 1000) / 10 : 0,
+      cdmg: ls ? Math.round(ls.critMult * 100) / 100 : 1,
+      spd: ls ? Math.round((1 / Math.max(0.05, ls.fireInterval)) * 10) / 10 : 0,
+      dr: ls ? Math.round(ls.damageReduction * 1000) / 10 : 0
+    };
+    const prevS = this.prevRunTreeStats;
+    const atkGain = prevS && curStats.atk > prevS.atk ? curStats.atk - prevS.atk : 0;
+    const hpGain = prevS && curStats.hp > prevS.hp ? curStats.hp - prevS.hp : 0;
+    const critGain = prevS && curStats.crit > prevS.crit ? +(curStats.crit - prevS.crit).toFixed(1) : 0;
+    const cdmgGain = prevS && curStats.cdmg > prevS.cdmg ? +(curStats.cdmg - prevS.cdmg).toFixed(2) : 0;
+    const spdGain = prevS && curStats.spd > prevS.spd ? +(curStats.spd - prevS.spd).toFixed(1) : 0;
+    const drGain = prevS && curStats.dr > prevS.dr ? +(curStats.dr - prevS.dr).toFixed(1) : 0;
+    this.prevRunTreeStats = curStats;
+
+    const liveStripHtml = `
+      <div class="runtree-live-strip">
+        <div class="rt-live-cell ${atkGain > 0 ? 'stat-pop' : ''}"><span>ATK</span><strong>${formatNum(curStats.atk)}${atkGain > 0 ? `<em class="rt-delta">+${formatNum(atkGain)}</em>` : ''}</strong></div>
+        <div class="rt-live-cell ${hpGain > 0 ? 'stat-pop' : ''}"><span>HP</span><strong>${formatNum(curStats.hp)}${hpGain > 0 ? `<em class="rt-delta">+${formatNum(hpGain)}</em>` : ''}</strong></div>
+        <div class="rt-live-cell ${critGain > 0 || cdmgGain > 0 ? 'stat-pop' : ''}"><span>会心</span><strong>${curStats.crit.toFixed(1)}%/×${curStats.cdmg.toFixed(2)}${critGain > 0 ? `<em class="rt-delta">+${critGain}%</em>` : cdmgGain > 0 ? `<em class="rt-delta">+${cdmgGain}</em>` : ''}</strong></div>
+        <div class="rt-live-cell ${spdGain > 0 ? 'stat-pop' : ''}"><span>速度</span><strong>${curStats.spd.toFixed(1)}/s${spdGain > 0 ? `<em class="rt-delta">+${spdGain}</em>` : ''}</strong></div>
+        <div class="rt-live-cell ${drGain > 0 ? 'stat-pop' : ''}"><span>軽減</span><strong>${curStats.dr.toFixed(1)}%${drGain > 0 ? `<em class="rt-delta">+${drGain}%</em>` : ''}</strong></div>
+      </div>
+    `;
+
+    // EXP Consumption Preview Gauge against current EXP!
+    let expGaugeHtml = '';
+    if (!selReqLocked) {
+      if (hud.exp >= selCost1 && hud.exp > 0) {
+        const spendPct = Math.min(100, (selCost1 / hud.exp) * 100);
+        const remainPct = Math.max(0, 100 - spendPct);
+        const remainExpAfter = Math.max(0, hud.exp - selCost1);
+        expGaugeHtml = `
+          <div class="rt-exp-gauge-wrap">
+            <div class="rt-exp-gauge-head">
+              <span>消費プレビュー (+1): <strong style="color: #ffe047;">-${formatNum(selCost1)} EXP (${spendPct.toFixed(0)}%)</strong></span>
+              <span style="color: var(--lime);">残高: ${formatNum(remainExpAfter)} EXP</span>
+            </div>
+            <div class="rt-exp-gauge-track">
+              <div class="rt-exp-gauge-remain" style="width: ${remainPct.toFixed(1)}%;"></div>
+              <div class="rt-exp-gauge-spend" style="left: ${remainPct.toFixed(1)}%; width: ${spendPct.toFixed(1)}%;"></div>
+            </div>
+          </div>
+        `;
+      } else {
+        const chargePct = Math.min(100, (hud.exp / Math.max(1, selCost1)) * 100);
+        const lackExp = Math.max(0, selCost1 - hud.exp);
+        expGaugeHtml = `
+          <div class="rt-exp-gauge-wrap">
+            <div class="rt-exp-gauge-head">
+              <span style="color: #ff7b6b;">EXP不足: あと <strong>${formatNum(lackExp)} EXP</strong> (${chargePct.toFixed(0)}%)</span>
+              <span style="color: var(--text-dim);">必要: ${formatNum(selCost1)} EXP</span>
+            </div>
+            <div class="rt-exp-gauge-track">
+              <div class="rt-exp-gauge-lack" style="width: ${chargePct.toFixed(1)}%;"></div>
+            </div>
+          </div>
+        `;
+      }
+    }
+
     this.root.innerHTML = `
       <div class="overlay-backdrop top-aligned">
         <div class="modal-panel wide-modal runtree-visual-modal">
@@ -2675,7 +2750,7 @@ export class AppUI {
             <div>
               <div class="pixel-num" style="color: var(--cyan); font-size: 12px;">IN-RUN ELEMENTAL TREE // ${charDef.name}</div>
               <div style="font-size: 10px; color: var(--text-dim);">
-                総Lv.${hud.runTreeTotalLv} · 次のランダムスキル抽選まであと <strong style="color: var(--gold);">${formatNum(remainRandomExp)} EXP</strong>（10Lv毎超強化／100Lv毎超絶強化）
+                総Lv.${hud.runTreeTotalLv} · 次のランダムスキル抽選まであと <strong style="color: var(--gold);">${formatNum(remainRandomExp)} EXP</strong>
               </div>
             </div>
             <div style="display: flex; gap: 6px; align-items: center;">
@@ -2687,6 +2762,7 @@ export class AppUI {
               }
             </div>
           </div>
+          ${liveStripHtml}
 
           <div class="runtree-canvas-scroll">
             <div class="runtree-canvas-board">
@@ -2719,6 +2795,7 @@ export class AppUI {
                   : `<span style="color: var(--lime);">今回伸び幅: ${selNode.formatDelta(selCurLv, selApt.mult)} ▶ 次Lv合計: ${selNode.formatTotal(selCurLv + 1, selApt.mult)}</span>`
               }
             </div>
+            ${expGaugeHtml}
             <div class="btn-row" style="margin-top: 6px; gap: 6px;">
               <button
                 class="upgrade-buy-btn"

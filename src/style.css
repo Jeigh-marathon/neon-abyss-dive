@@ -2406,6 +2406,111 @@ body,
   gap: 8px;
 }
 
+.runtree-live-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px 6px;
+  background: rgba(4, 10, 24, 0.9);
+  border: 1px solid rgba(0, 240, 255, 0.25);
+  border-radius: 5px;
+}
+
+.rt-live-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 3px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.rt-live-cell span {
+  font-size: 8.5px;
+  color: var(--text-dim);
+  line-height: 1.1;
+}
+
+.rt-live-cell strong {
+  font-size: 10.5px;
+  color: var(--text-main);
+  white-space: nowrap;
+  line-height: 1.25;
+}
+
+.rt-live-cell.stat-pop {
+  background: rgba(57, 255, 20, 0.16);
+  box-shadow: 0 0 10px rgba(57, 255, 20, 0.45);
+  animation: rtStatPop 0.45s ease-out;
+}
+
+@keyframes rtStatPop {
+  0% { transform: scale(1.1); }
+  100% { transform: scale(1); }
+}
+
+.rt-delta {
+  font-style: normal;
+  color: var(--lime);
+  font-size: 9px;
+  margin-left: 2px;
+}
+
+.rt-exp-gauge-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 2px;
+}
+
+.rt-exp-gauge-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10px;
+  color: var(--text-dim);
+}
+
+.rt-exp-gauge-track {
+  position: relative;
+  height: 7px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.rt-exp-gauge-remain {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(90deg, #1ad96f, #39ff14);
+}
+
+.rt-exp-gauge-spend {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: repeating-linear-gradient(
+    -45deg,
+    #ffe047,
+    #ffe047 5px,
+    #ff7b1a 5px,
+    #ff7b1a 10px
+  );
+  box-shadow: 0 0 8px rgba(255, 224, 71, 0.8);
+}
+
+.rt-exp-gauge-lack {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(90deg, #ff3b5c, #ff9f1c);
+}
+
 .boss-break-track {
   height: 5px;
   margin-top: 3px;

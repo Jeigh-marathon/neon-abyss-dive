@@ -6704,7 +6704,7 @@ export class GameEngine {
       activeCutscene: this.activeCutscene,
       lastRun: this.lastRun,
       liveStats:
-        this.mode === 'paused'
+        this.mode === 'paused' || this.mode === 'run_tree'
           ? (() => {
               const crit = this.calcCritStats();
               return {
