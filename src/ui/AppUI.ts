@@ -135,6 +135,7 @@ export class AppUI {
   private equipStatFilters = new Set<GearStatKey>();
   private equipFilterLogic: 'and' | 'or' = 'and';
   private selectedRunTreeNode: RunTreeNodeId = 'rt_atk_base';
+  private tutPickedAtkNode = false;
   private demoClipRafId = 0;
   private prevRunTreeStats: {
     atk: number;
@@ -223,10 +224,11 @@ export class AppUI {
       if (modeChanged) {
         this.prevRunTreeStats = null;
         if (hud.tutorialHighlight === 'tree_atk_buy') {
-          this.selectedRunTreeNode = 'rt_atk_base';
+          this.tutPickedAtkNode = false;
+          this.selectedRunTreeNode = 'rt_def_hp';
         }
       }
-      const key = `runtree_${this.selectedRunTreeNode}_${hud.tutorialHighlight}_${hud.exp}_${hud.runTreeTotalLv}_${hud.pendingLevelUps}_${hud.pendingBossRewards}_${JSON.stringify(hud.runTreeLevels)}`;
+      const key = `runtree_${this.selectedRunTreeNode}_${this.tutPickedAtkNode}_${hud.tutorialHighlight}_${hud.exp}_${hud.runTreeTotalLv}_${hud.pendingLevelUps}_${hud.pendingBossRewards}_${JSON.stringify(hud.runTreeLevels)}`;
       if (modeChanged || this.renderedKey !== key) {
         this.renderedMode = 'run_tree';
         this.renderedKey = key;
@@ -2986,6 +2988,9 @@ export class AppUI {
       }
     }
 
+    const tutNeedPickAtk =
+      hud.tutorialHighlight === 'tree_atk_buy' && !this.tutPickedAtkNode;
+
     const nodeBtnsHtml = RUN_TREE_NODES.map((node) => {
       const pos = nodePos[node.id];
       const curLv = hud.runTreeLevels[node.id] ?? 0;
@@ -3034,15 +3039,17 @@ export class AppUI {
         buyBadgeHtml = `<span class="${badgeCls}">${prefix}+${buyableCount}</span>`;
       }
 
+      const isTutNode = tutNeedPickAtk && node.id === 'rt_atk_base';
+
       return `
         <button
-          class="runtree-root-node ${stateCls} ${fusionCls} ${isSelected ? 'is-selected' : ''}"
+          class="runtree-root-node ${stateCls} ${fusionCls} ${isSelected ? 'is-selected' : ''} ${isTutNode ? 'tut-highlight' : ''}"
           style="left: ${xPct}%; top: ${yPct}%; border-color: ${rStyle.border}; box-shadow: 0 0 ${isSelected ? '18px' : '10px'} ${rStyle.glow};"
           data-sel-runtree="${node.id}"
           title="${node.name}"
         >
           ${buyBadgeHtml}
-          <span class="rt-node-name" style="color: ${rStyle.border};">${shortLabels[node.id]}</span>
+          <span class="rt-node-name" style="color: ${rStyle.border};">${isTutNode ? '👆' : ''}${shortLabels[node.id]}</span>
           <span class="rt-node-lv">${lvLabel}</span>
         </button>
       `;
@@ -3110,7 +3117,9 @@ export class AppUI {
       return { prefix: '', border: fallbackBorder, color: fallbackColor, glow: '' };
     };
     const tutForceAtkBuy =
-      hud.tutorialHighlight === 'tree_atk_buy' && selNode.id === 'rt_atk_base';
+      hud.tutorialHighlight === 'tree_atk_buy' &&
+      this.tutPickedAtkNode &&
+      selNode.id === 'rt_atk_base';
     const msBtn1 = getMsBtnStyle(1, selStyle.border, selStyle.border);
     const msBtn5 = getMsBtnStyle(
       selBulk5.levelsToBuy > 1 ? selBulk5.levelsToBuy : 5,
@@ -3240,9 +3249,11 @@ export class AppUI {
             ${msBadgeHtml}
             <div class="runtree-stat-next">
               ${
-                selReqLocked
-                  ? `<span style="color: #ff9f1c;">🔒 解放条件: ${selReqText}</span>`
-                  : `<span style="color: var(--lime);">今回伸び幅: ${selNode.formatDelta(selCurLv, selApt.mult)} ▶ 次Lv合計: ${selNode.formatTotal(selCurLv + 1, selApt.mult)}</span>`
+                tutNeedPickAtk
+                  ? `<span style="color: #ffe047; font-weight: 800;">👆 まずは上のツリーで光っている「基礎攻撃」ノードをタップしよう！</span>`
+                  : selReqLocked
+                    ? `<span style="color: #ff9f1c;">🔒 解放条件: ${selReqText}</span>`
+                    : `<span style="color: var(--lime);">今回伸び幅: ${selNode.formatDelta(selCurLv, selApt.mult)} ▶ 次Lv合計: ${selNode.formatTotal(selCurLv + 1, selApt.mult)}</span>`
               }
             </div>
             ${expGaugeHtml}
@@ -3251,7 +3262,7 @@ export class AppUI {
                 class="upgrade-buy-btn ${tutForceAtkBuy ? 'tut-highlight' : ''}"
                 data-rt-buy-count="1"
                 style="flex: 1.25; border-color: ${msBtn1.border}; color: ${msBtn1.color}; ${msBtn1.glow}"
-                ${selCanBuy1 ? '' : 'disabled'}
+                ${selCanBuy1 && !tutNeedPickAtk ? '' : 'disabled'}
               >
                 ${selReqLocked ? '未解放' : `${tutForceAtkBuy ? '👆 ' : ''}${msBtn1.prefix}+1 (${formatNum(selCost1)})`}
               </button>
@@ -3259,7 +3270,7 @@ export class AppUI {
                 class="upgrade-buy-btn"
                 data-rt-buy-count="5"
                 style="flex: 1.1; border-color: ${msBtn5.border}; color: ${msBtn5.color}; ${msBtn5.glow}"
-                ${selReqLocked || selBulk5.levelsToBuy < 2 ? 'disabled' : ''}
+                ${selReqLocked || tutNeedPickAtk || selBulk5.levelsToBuy < 2 ? 'disabled' : ''}
               >
                 ${msBtn5.prefix}+${selBulk5.levelsToBuy > 1 ? selBulk5.levelsToBuy : 5} (${selBulk5.levelsToBuy > 1 ? formatNum(selBulk5.totalCost) : '-'})
               </button>
@@ -3267,12 +3278,12 @@ export class AppUI {
                 class="upgrade-buy-btn"
                 data-rt-buy-count="999"
                 style="flex: 1.1; border-color: ${msBtnMax.border}; color: ${msBtnMax.color}; ${msBtnMax.glow}"
-                ${selReqLocked || selBulkMax.levelsToBuy === 0 ? 'disabled' : ''}
+                ${selReqLocked || tutNeedPickAtk || selBulkMax.levelsToBuy === 0 ? 'disabled' : ''}
               >
                 ${msBtnMax.prefix}+MAX (+${selBulkMax.levelsToBuy})
               </button>
               <button class="cyber-btn primary" id="btn-runtree-close" style="min-height: 36px; padding: 6px 12px;" ${hud.tutorialHighlight === 'tree_atk_buy' ? 'disabled' : ''}>
-                ${hud.tutorialHighlight === 'tree_atk_buy' ? '基礎攻撃+1を押して!' : '▶ 戻る'}
+                ${tutNeedPickAtk ? '基礎攻撃を選択!' : hud.tutorialHighlight === 'tree_atk_buy' ? '基礎攻撃+1を押して!' : '▶ 戻る'}
               </button>
             </div>
           </div>
@@ -3304,6 +3315,10 @@ export class AppUI {
     this.root.querySelectorAll<HTMLButtonElement>('[data-sel-runtree]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.dataset.selRuntree as RunTreeNodeId;
+        if (hud.tutorialHighlight === 'tree_atk_buy' && !this.tutPickedAtkNode) {
+          if (id !== 'rt_atk_base') return;
+          this.tutPickedAtkNode = true;
+        }
         this.selectedRunTreeNode = id;
         this.renderedKey = '';
         this.renderRunTree(hud);
