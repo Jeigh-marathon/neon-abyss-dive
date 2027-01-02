@@ -67,7 +67,7 @@ import {
   getUpgradeCost,
   isRunTreeNodeUnlocked
 } from '../game/constants';
-import { formatNum } from '../game/format';
+import { formatNum, formatPct } from '../game/format';
 import type { GameEngine } from '../game/engine';
 import { getCharacterSprites, getSpriteDataUrl } from '../game/sprites';
 import {
@@ -1263,12 +1263,36 @@ export class AppUI {
 
     const charLiveStripHtml = `
       <div class="runtree-live-strip char-live-strip">
-        <div class="rt-live-cell ${charTgt === 'atk' ? 'is-target-stat' : ''} ${dAtk > 0 ? 'stat-pop' : ''}"><span>${charTgt === 'atk' ? '▲ ' : ''}ATK</span><strong>${formatNum(curCS.atk)}${dAtk > 0 ? `<em class="rt-delta">+${formatNum(dAtk)}</em>` : ''}</strong></div>
-        <div class="rt-live-cell ${charTgt === 'hp' ? 'is-target-stat' : ''} ${dHp > 0 ? 'stat-pop' : ''}"><span>${charTgt === 'hp' ? '▲ ' : ''}HP</span><strong>${formatNum(curCS.hp)}${dHp > 0 ? `<em class="rt-delta">+${formatNum(dHp)}</em>` : ''}</strong></div>
-        <div class="rt-live-cell ${charTgt === 'crit' ? 'is-target-stat' : ''} ${dCrit > 0 || dCdmg > 0 ? 'stat-pop' : ''}"><span>${charTgt === 'crit' ? '▲ ' : ''}会心</span><strong>${curCS.crit.toFixed(1)}%/×${curCS.cdmg.toFixed(2)}${dCrit > 0 ? `<em class="rt-delta">+${dCrit}%</em>` : dCdmg > 0 ? `<em class="rt-delta">+${dCdmg}</em>` : ''}</strong></div>
-        <div class="rt-live-cell ${charTgt === 'spd' ? 'is-target-stat' : ''} ${dSpd > 0 ? 'stat-pop' : ''}"><span>${charTgt === 'spd' ? '▲ ' : ''}速度</span><strong>${curCS.spd.toFixed(1)}/s${dSpd > 0 ? `<em class="rt-delta">+${dSpd}</em>` : ''}</strong></div>
-        <div class="rt-live-cell ${charTgt === 'skl' ? 'is-target-stat' : ''} ${dSkl > 0 ? 'stat-pop' : ''}"><span>${charTgt === 'skl' ? '▲ ' : ''}スキル</span><strong>×${curCS.skl.toFixed(2)}${dSkl > 0 ? `<em class="rt-delta">+${dSkl}</em>` : ''}</strong></div>
-        <div class="rt-live-cell ${charTgt === 'dr' ? 'is-target-stat' : ''} ${dDr > 0 ? 'stat-pop' : ''}"><span>${charTgt === 'dr' ? '▲ ' : ''}軽減</span><strong>${curCS.dr.toFixed(1)}%${dDr > 0 ? `<em class="rt-delta">+${dDr}%</em>` : ''}</strong></div>
+        <div class="rt-live-cell ${charTgt === 'atk' ? 'is-target-stat' : ''} ${dAtk > 0 ? 'stat-pop' : ''}">
+          <span>${charTgt === 'atk' ? '▲ ' : ''}ATK</span>
+          <strong>${formatNum(curCS.atk)}${dAtk > 0 ? `<em class="rt-delta">+${formatNum(dAtk)}</em>` : ''}</strong>
+          <small class="rt-pct-sub">+${formatPct(ps.atkBonusPct)}</small>
+        </div>
+        <div class="rt-live-cell ${charTgt === 'hp' ? 'is-target-stat' : ''} ${dHp > 0 ? 'stat-pop' : ''}">
+          <span>${charTgt === 'hp' ? '▲ ' : ''}HP</span>
+          <strong>${formatNum(curCS.hp)}${dHp > 0 ? `<em class="rt-delta">+${formatNum(dHp)}</em>` : ''}</strong>
+          <small class="rt-pct-sub">+${formatPct(ps.hpBonusPct)}</small>
+        </div>
+        <div class="rt-live-cell ${charTgt === 'crit' ? 'is-target-stat' : ''} ${dCrit > 0 || dCdmg > 0 ? 'stat-pop' : ''}">
+          <span>${charTgt === 'crit' ? '▲ ' : ''}会心</span>
+          <strong>${curCS.crit.toFixed(1)}%/×${curCS.cdmg.toFixed(2)}${dCrit > 0 ? `<em class="rt-delta">+${dCrit}%</em>` : dCdmg > 0 ? `<em class="rt-delta">+${dCdmg}</em>` : ''}</strong>
+          <small class="rt-pct-sub">+${Math.max(0, curCS.crit - 5).toFixed(1)}% / +${Math.max(0, (curCS.cdmg - 1.6) * 100).toFixed(0)}%</small>
+        </div>
+        <div class="rt-live-cell ${charTgt === 'spd' ? 'is-target-stat' : ''} ${dSpd > 0 ? 'stat-pop' : ''}">
+          <span>${charTgt === 'spd' ? '▲ ' : ''}速度</span>
+          <strong>${curCS.spd.toFixed(1)}/s${dSpd > 0 ? `<em class="rt-delta">+${dSpd}</em>` : ''}</strong>
+          <small class="rt-pct-sub">+${formatPct(ps.spdBonusPct)}</small>
+        </div>
+        <div class="rt-live-cell ${charTgt === 'skl' ? 'is-target-stat' : ''} ${dSkl > 0 ? 'stat-pop' : ''}">
+          <span>${charTgt === 'skl' ? '▲ ' : ''}スキル</span>
+          <strong>×${curCS.skl.toFixed(2)}${dSkl > 0 ? `<em class="rt-delta">+${dSkl}</em>` : ''}</strong>
+          <small class="rt-pct-sub">+${formatPct(ps.sklBonusPct)}</small>
+        </div>
+        <div class="rt-live-cell ${charTgt === 'dr' ? 'is-target-stat' : ''} ${dDr > 0 ? 'stat-pop' : ''}">
+          <span>${charTgt === 'dr' ? '▲ ' : ''}軽減</span>
+          <strong>${curCS.dr.toFixed(1)}%${dDr > 0 ? `<em class="rt-delta">+${dDr}%</em>` : ''}</strong>
+          <small class="rt-pct-sub">計${curCS.dr.toFixed(1)}%</small>
+        </div>
       </div>
     `;
 

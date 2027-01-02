@@ -2475,6 +2475,14 @@ body,
   margin-left: 2px;
 }
 
+.rt-pct-sub {
+  font-size: 8.5px;
+  color: #8ee8ff;
+  opacity: 0.88;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
 .rt-exp-gauge-wrap {
   display: flex;
   flex-direction: column;

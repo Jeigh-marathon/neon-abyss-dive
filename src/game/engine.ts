@@ -372,11 +372,15 @@ export class GameEngine {
 
   public getCharacterPreviewStats(charId: CharacterId): {
     atk: number;
+    atkBonusPct: number;
     hp: number;
+    hpBonusPct: number;
     critChance: number;
     critMult: number;
     fireRate: number;
+    spdBonusPct: number;
     skillPowerMult: number;
+    sklBonusPct: number;
     damageReduction: number;
   } {
     const charDef = getCharacterDef(charId);
@@ -455,8 +459,25 @@ export class GameEngine {
     const greed = gear.cursedEffects.get('abyss_greed');
     if (greed) red *= Math.max(0.2, 1 - greed.demeritSubPct / 100);
     const damageReduction = 1 - Math.max(0.2, 1 - red);
+    const atkBonusPct = Math.max(0, (atk / Math.max(1, charDef.baseAtk) - 1) * 100);
+    const hpBonusPct = Math.max(0, (hp / Math.max(1, charDef.baseHp) - 1) * 100);
+    const baseRate = 1 / Math.max(0.05, charDef.baseFireInterval);
+    const spdBonusPct = Math.max(0, (fireRate / baseRate - 1) * 100);
+    const sklBonusPct = Math.max(0, (skillPowerMult - 1) * 100);
 
-    return { atk, hp, critChance, critMult, fireRate, skillPowerMult, damageReduction };
+    return {
+      atk,
+      atkBonusPct,
+      hp,
+      hpBonusPct,
+      critChance,
+      critMult,
+      fireRate,
+      spdBonusPct,
+      skillPowerMult,
+      sklBonusPct,
+      damageReduction
+    };
   }
 
   public getSave(): SaveData {
