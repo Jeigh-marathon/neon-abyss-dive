@@ -1681,6 +1681,51 @@ export class AppUI {
     return `<div class="stat-graph-grid">${barsHtml}</div>`;
   }
 
+  private buildCostGaugeHtml(
+    available: number,
+    cost: number,
+    unit: string,
+    isMax = false,
+    lockedText?: string
+  ): string {
+    if (lockedText) {
+      return `<div class="insp-track-gauge"><span style="font-size: 10px; color: var(--text-dim);">${lockedText}</span></div>`;
+    }
+    if (isMax) {
+      return `<div class="insp-track-gauge"><span style="font-size: 10px; color: var(--gold);">★ MAX強化済み</span></div>`;
+    }
+    if (available >= cost && available > 0) {
+      const spendPct = Math.min(100, (cost / available) * 100);
+      const remainPct = Math.max(0, 100 - spendPct);
+      const remainAfter = Math.max(0, available - cost);
+      return `
+        <div class="insp-track-gauge">
+          <div class="rt-exp-gauge-head">
+            <span>必要 (+1): <strong style="color: #ffe047;">${unit}${formatNum(cost)} (${spendPct.toFixed(0)}%)</strong></span>
+            <span style="color: var(--lime);">残高: ${unit}${formatNum(remainAfter)}</span>
+          </div>
+          <div class="rt-exp-gauge-track">
+            <div class="rt-exp-gauge-remain" style="width: ${remainPct.toFixed(1)}%;"></div>
+            <div class="rt-exp-gauge-spend" style="left: ${remainPct.toFixed(1)}%; width: ${spendPct.toFixed(1)}%;"></div>
+          </div>
+        </div>
+      `;
+    }
+    const chargePct = Math.min(100, (available / Math.max(1, cost)) * 100);
+    const lack = Math.max(0, cost - available);
+    return `
+      <div class="insp-track-gauge">
+        <div class="rt-exp-gauge-head">
+          <span style="color: #ff7b6b;">不足: あと <strong>${unit}${formatNum(lack)}</strong> (${chargePct.toFixed(0)}%)</span>
+          <span style="color: var(--text-dim);">必要: ${unit}${formatNum(cost)}</span>
+        </div>
+        <div class="rt-exp-gauge-track">
+          <div class="rt-exp-gauge-lack" style="width: ${chargePct.toFixed(1)}%;"></div>
+        </div>
+      </div>
+    `;
+  }
+
   private buildNodeInspectorHtml(save: SaveData): string {
     const charDef = getCharacterDef(this.viewingChar);
     const isCharUnlocked = save.unlockedChars.includes(this.viewingChar);
@@ -1743,6 +1788,13 @@ export class AppUI {
           <div class="insp-track-stat" style="color: #9af9ff;">装備中の通常攻撃: ${priName}</div>
           <div class="insp-track-graph">${this.buildStatGraphHtml(save, 'top', tree.equippedVariants.top)}</div>
           <div class="insp-track-desc">${charDef.description}</div>
+          ${
+            !isCharUnlocked
+              ? this.buildCostGaugeHtml(save.bits, charDef.unlockCost, '◆')
+              : readyLine
+                ? this.buildCostGaugeHtml(save.cores, getLinePrestigeCoreCost(getLinePrestige(tree, readyLine)), '★')
+                : this.buildCostGaugeHtml(0, 0, '◆', false, 'ノードを選択して強化・装備切替を行えます')
+          }
           <div class="insp-track-action">${coreActionHtml}</div>
         </div>
       `;
@@ -1793,6 +1845,7 @@ export class AppUI {
           </div>
           <div class="insp-track-graph">${this.buildStatGraphHtml(save, slot, 0)}</div>
           <div class="insp-track-desc">${desc}</div>
+          ${this.buildCostGaugeHtml(save.cores, cost1Core, '★', isMax)}
           <div class="insp-track-action">
             <div class="bulk-btn-row">
               <button
@@ -1895,6 +1948,13 @@ export class AppUI {
             <div class="step-bonus-line fixed-step-box">★ 効果 / 解放: ${def.stepBonusDesc}</div>
           </div>
           <div class="insp-track-desc">${def.description}</div>
+          ${
+            !unlocked && parentDef
+              ? this.buildCostGaugeHtml(0, 0, '◆', false, `🔒 解放条件: ${parentDef.name} Lv.${def.reqParentLevel}`)
+              : lineReadyForPs
+                ? this.buildCostGaugeHtml(save.cores, psCoreCost, '★')
+                : this.buildCostGaugeHtml(save.bits, cost1, '◆', isMax)
+          }
           <div class="insp-track-action">
             ${
               !unlocked && parentDef
@@ -1985,6 +2045,11 @@ export class AppUI {
           </div>
           <div class="insp-track-graph">${this.buildStatGraphHtml(save, vDef.slot, vDef.variantNum)}</div>
           <div class="insp-track-desc">${vDef.description}</div>
+          ${
+            !unlocked
+              ? this.buildCostGaugeHtml(save.cores, vDef.unlockCoreCost, '★')
+              : this.buildCostGaugeHtml(save.cores, cost1Core, '★', isMax)
+          }
           <div class="insp-track-action">
             ${
               !unlocked
@@ -2079,6 +2144,13 @@ export class AppUI {
         </div>
         <div class="insp-track-graph">${this.buildStatGraphHtml(save, uDef.slot, uDef.variantNum)}</div>
         <div class="insp-track-desc">${uDef.description} ✨ ${uDef.vfxNote}</div>
+        ${
+          !tree.unlockedVariants.includes(uDef.parentVariantId) || parentVarLv < uDef.reqVariantLevel
+            ? this.buildCostGaugeHtml(0, 0, '★', false, `🔒 要: ${parentVar.name} Lv.${uDef.reqVariantLevel}`)
+            : !avail && parentUpg
+              ? this.buildCostGaugeHtml(0, 0, '★', false, `🔒 要: ${parentUpg.name} Lv.${uDef.reqParentLevel}`)
+              : this.buildCostGaugeHtml(save.cores, cost1Core, '★', isMax)
+        }
         <div class="insp-track-action">
           ${
             !tree.unlockedVariants.includes(uDef.parentVariantId) || parentVarLv < uDef.reqVariantLevel

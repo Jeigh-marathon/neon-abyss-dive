@@ -1676,11 +1676,11 @@ body,
   margin-left: 2px;
 }
 
-/* === Fixed 6-Track Inspector Layout (Zero vertical shift when switching nodes!) === */
+/* === Fixed 7-Track Inspector Layout (Zero vertical shift when switching nodes!) === */
 .tree-shell-inspector-pane {
-  flex: 0 0 248px;
-  height: 248px;
-  max-height: 248px;
+  flex: 0 0 268px;
+  height: 268px;
+  max-height: 268px;
   overflow: hidden;
 }
 
@@ -1688,9 +1688,18 @@ body,
   height: 100%;
   box-sizing: border-box;
   display: grid;
-  grid-template-rows: 28px 34px 18px 46px 46px 36px;
+  grid-template-rows: 26px 34px 18px 44px 38px 24px 36px;
   gap: 4px;
   padding: 8px 10px;
+  overflow: hidden;
+}
+
+.insp-track-gauge {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
   overflow: hidden;
 }
 
