@@ -2585,6 +2585,41 @@ export class AppUI {
         </div>`
       : '';
 
+    const getMsBtnStyle = (
+      buyCount: number,
+      fallbackBorder: string,
+      fallbackColor: string
+    ): { prefix: string; border: string; color: string; glow: string } => {
+      if (!isMilestoneNode || selReqLocked || buyCount <= 0) {
+        return { prefix: '', border: fallbackBorder, color: fallbackColor, glow: '' };
+      }
+      const targetLv = selCurLv + buyCount;
+      if (Math.floor(targetLv / 100) > Math.floor(selCurLv / 100)) {
+        return {
+          prefix: '★★超絶強化 ',
+          border: '#ff4d1a',
+          color: '#ff946b',
+          glow: 'box-shadow: 0 0 14px rgba(255, 77, 26, 0.72);'
+        };
+      }
+      if (Math.floor(targetLv / 10) > Math.floor(selCurLv / 10)) {
+        return {
+          prefix: '★超強化 ',
+          border: '#ffe047',
+          color: '#ffe047',
+          glow: 'box-shadow: 0 0 12px rgba(255, 224, 71, 0.62);'
+        };
+      }
+      return { prefix: '', border: fallbackBorder, color: fallbackColor, glow: '' };
+    };
+    const msBtn1 = getMsBtnStyle(1, selStyle.border, selStyle.border);
+    const msBtn5 = getMsBtnStyle(
+      selBulk5.levelsToBuy > 1 ? selBulk5.levelsToBuy : 5,
+      selStyle.border,
+      selStyle.border
+    );
+    const msBtnMax = getMsBtnStyle(selBulkMax.levelsToBuy, 'var(--lime)', 'var(--lime)');
+
     this.root.innerHTML = `
       <div class="overlay-backdrop top-aligned">
         <div class="modal-panel wide-modal runtree-visual-modal">
@@ -2640,26 +2675,26 @@ export class AppUI {
               <button
                 class="upgrade-buy-btn"
                 data-rt-buy-count="1"
-                style="flex: 1.2; border-color: ${selStyle.border}; color: ${selStyle.border};"
+                style="flex: 1.25; border-color: ${msBtn1.border}; color: ${msBtn1.color}; ${msBtn1.glow}"
                 ${selCanBuy1 ? '' : 'disabled'}
               >
-                ${selReqLocked ? '未解放' : `+1 (${formatNum(selCost1)} EXP)`}
+                ${selReqLocked ? '未解放' : `${msBtn1.prefix}+1 (${formatNum(selCost1)})`}
               </button>
               <button
                 class="upgrade-buy-btn"
                 data-rt-buy-count="5"
-                style="flex: 1; border-color: ${selStyle.border}; color: ${selStyle.border};"
+                style="flex: 1.1; border-color: ${msBtn5.border}; color: ${msBtn5.color}; ${msBtn5.glow}"
                 ${selReqLocked || selBulk5.levelsToBuy < 2 ? 'disabled' : ''}
               >
-                +${selBulk5.levelsToBuy > 1 ? selBulk5.levelsToBuy : 5} (${selBulk5.levelsToBuy > 1 ? formatNum(selBulk5.totalCost) : '-'})
+                ${msBtn5.prefix}+${selBulk5.levelsToBuy > 1 ? selBulk5.levelsToBuy : 5} (${selBulk5.levelsToBuy > 1 ? formatNum(selBulk5.totalCost) : '-'})
               </button>
               <button
                 class="upgrade-buy-btn"
                 data-rt-buy-count="999"
-                style="flex: 1; border-color: var(--lime); color: var(--lime);"
+                style="flex: 1.1; border-color: ${msBtnMax.border}; color: ${msBtnMax.color}; ${msBtnMax.glow}"
                 ${selReqLocked || selBulkMax.levelsToBuy === 0 ? 'disabled' : ''}
               >
-                +MAX (+${selBulkMax.levelsToBuy})
+                ${msBtnMax.prefix}+MAX (+${selBulkMax.levelsToBuy})
               </button>
               <button class="cyber-btn primary" id="btn-runtree-close" style="min-height: 36px; padding: 6px 12px;">▶ 戻る</button>
             </div>
