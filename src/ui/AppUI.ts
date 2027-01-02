@@ -314,7 +314,7 @@ export class AppUI {
       const chestKey = CHEST_RARITIES.map(
         (r) => `${save.chests[r] ?? 0}:${this.engine.getSpecialChestRemainingToday(r)}`
       ).join(',');
-      const key = `store_${hud.tutorialHighlight}_${save.bits}_${save.cores}_${save.platinum}_${save.unlockedFeatures.gearSystem}_${save.unlockedFeatures.speedX15}_${save.unlockedFeatures.speedX20}_${save.unlockedFeatures.speedX30}_${chestKey}_${save.lastAdChestDate ?? ''}_${gachaIds}_${save.activeEventMode}`;
+      const key = `store_${hud.tutorialHighlight}_${save.selectedChar}_${save.bits}_${save.cores}_${save.platinum}_${save.unlockedFeatures.gearSystem}_${save.unlockedFeatures.speedX15}_${save.unlockedFeatures.speedX20}_${save.unlockedFeatures.speedX30}_${chestKey}_${save.lastAdChestDate ?? ''}_${gachaIds}_${save.activeEventMode}`;
       if (modeChanged || this.renderedKey !== key) {
         this.renderedMode = 'store';
         this.renderedKey = key;
@@ -439,7 +439,7 @@ export class AppUI {
           <span class="bnav-lbl">CHARACTER</span>
         </button>
         <div class="bottom-nav-dive-slot">
-          <button class="bottom-nav-dive" id="nav-btn-dive" title="DIVE START (${getCharacterDef(save.selectedChar).name})">
+          <button class="bottom-nav-dive" data-char="${save.selectedChar}" id="nav-btn-dive" title="DIVE START (${getCharacterDef(save.selectedChar).name})">
             <span class="bnav-dive-main">DIVE</span>
             <span class="bnav-dive-sub">${getCharacterDef(save.selectedChar).name}</span>
           </button>
