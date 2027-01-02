@@ -2517,13 +2517,35 @@ export class AppUI {
       }
     }
 
+    const isCoreMilestoneNode = (id: RunTreeNodeId): boolean =>
+      id === 'rt_atk_base' ||
+      id === 'rt_def_hp' ||
+      id === 'rt_def_regen' ||
+      id === 'rt_def_barrier';
+
+    // Map each parent node -> lowest still-unmet child unlock level so the map shows e.g. "14/20" at a glance!
+    const nextUnlockReqByNode = new Map<RunTreeNodeId, number>();
+    for (const child of RUN_TREE_NODES) {
+      for (const req of child.requires) {
+        const parentLv = hud.runTreeLevels[req.id] ?? 0;
+        if (parentLv < req.lv) {
+          const prev = nextUnlockReqByNode.get(req.id);
+          if (prev === undefined || req.lv < prev) {
+            nextUnlockReqByNode.set(req.id, req.lv);
+          }
+        }
+      }
+    }
+
     const nodeBtnsHtml = RUN_TREE_NODES.map((node) => {
       const pos = nodePos[node.id];
       const curLv = hud.runTreeLevels[node.id] ?? 0;
       const unlocked = isRunTreeNodeUnlocked(hud.runTreeLevels, node);
       const reqLocked = !unlocked;
-      const cost = getRunTreeNodeCost(node, curLv);
-      const canBuy = unlocked && hud.exp >= cost;
+      const buyableCount = unlocked
+        ? calcRunTreeNodeBulk(node, curLv, hud.exp, 999).levelsToBuy
+        : 0;
+      const canBuy = buyableCount > 0;
       const isSelected = this.selectedRunTreeNode === node.id;
       const rStyle = this.getRarityStyle(node.rarity);
 
@@ -2538,6 +2560,31 @@ export class AppUI {
             : 'is-avail';
       const fusionCls = node.rarity === 'legendary' ? 'is-fusion-node' : '';
 
+      const nextChildReq = nextUnlockReqByNode.get(node.id);
+      const lvLabel = reqLocked
+        ? '🔒'
+        : nextChildReq !== undefined
+          ? `${curLv}/${nextChildReq}`
+          : `Lv.${curLv}`;
+
+      let buyBadgeHtml = '';
+      if (buyableCount > 0) {
+        const isMs = isCoreMilestoneNode(node.id);
+        const reachLv = curLv + buyableCount;
+        const hitsHundred = isMs && Math.floor(reachLv / 100) > Math.floor(curLv / 100);
+        const hitsTen = isMs && Math.floor(reachLv / 10) > Math.floor(curLv / 10);
+        const hitsUnlock = nextChildReq !== undefined && reachLv >= nextChildReq;
+        const badgeCls = hitsHundred
+          ? 'rt-buy-badge is-hyper'
+          : hitsTen
+            ? 'rt-buy-badge is-super'
+            : hitsUnlock
+              ? 'rt-buy-badge is-unlock'
+              : 'rt-buy-badge';
+        const prefix = hitsHundred ? '★★' : hitsTen ? '★' : hitsUnlock ? '🔓' : '';
+        buyBadgeHtml = `<span class="${badgeCls}">${prefix}+${buyableCount}</span>`;
+      }
+
       return `
         <button
           class="runtree-root-node ${stateCls} ${fusionCls} ${isSelected ? 'is-selected' : ''}"
@@ -2545,8 +2592,9 @@ export class AppUI {
           data-sel-runtree="${node.id}"
           title="${node.name}"
         >
+          ${buyBadgeHtml}
           <span class="rt-node-name" style="color: ${rStyle.border};">${shortLabels[node.id]}</span>
-          <span class="rt-node-lv">${reqLocked ? '🔒' : `Lv.${curLv}`}</span>
+          <span class="rt-node-lv">${lvLabel}</span>
         </button>
       `;
     }).join('');
