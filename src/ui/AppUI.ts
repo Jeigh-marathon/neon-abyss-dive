@@ -2697,13 +2697,23 @@ export class AppUI {
     const drGain = prevS && curStats.dr > prevS.dr ? +(curStats.dr - prevS.dr).toFixed(1) : 0;
     this.prevRunTreeStats = curStats;
 
+    const targetStatMap: Partial<Record<RunTreeNodeId, 'atk' | 'hp' | 'crit' | 'spd' | 'dr'>> = {
+      rt_atk_base: 'atk',
+      rt_atk_crit: 'crit',
+      rt_atk_cdmg: 'crit',
+      rt_def_hp: 'hp',
+      rt_def_cut: 'dr',
+      rt_tac_spd: 'spd'
+    };
+    const tgtStat = targetStatMap[selNode.id];
+
     const liveStripHtml = `
       <div class="runtree-live-strip">
-        <div class="rt-live-cell ${atkGain > 0 ? 'stat-pop' : ''}"><span>ATK</span><strong>${formatNum(curStats.atk)}${atkGain > 0 ? `<em class="rt-delta">+${formatNum(atkGain)}</em>` : ''}</strong></div>
-        <div class="rt-live-cell ${hpGain > 0 ? 'stat-pop' : ''}"><span>HP</span><strong>${formatNum(curStats.hp)}${hpGain > 0 ? `<em class="rt-delta">+${formatNum(hpGain)}</em>` : ''}</strong></div>
-        <div class="rt-live-cell ${critGain > 0 || cdmgGain > 0 ? 'stat-pop' : ''}"><span>会心</span><strong>${curStats.crit.toFixed(1)}%/×${curStats.cdmg.toFixed(2)}${critGain > 0 ? `<em class="rt-delta">+${critGain}%</em>` : cdmgGain > 0 ? `<em class="rt-delta">+${cdmgGain}</em>` : ''}</strong></div>
-        <div class="rt-live-cell ${spdGain > 0 ? 'stat-pop' : ''}"><span>速度</span><strong>${curStats.spd.toFixed(1)}/s${spdGain > 0 ? `<em class="rt-delta">+${spdGain}</em>` : ''}</strong></div>
-        <div class="rt-live-cell ${drGain > 0 ? 'stat-pop' : ''}"><span>軽減</span><strong>${curStats.dr.toFixed(1)}%${drGain > 0 ? `<em class="rt-delta">+${drGain}%</em>` : ''}</strong></div>
+        <div class="rt-live-cell ${tgtStat === 'atk' ? 'is-target-stat' : ''} ${atkGain > 0 ? 'stat-pop' : ''}"><span>${tgtStat === 'atk' ? '▲ ' : ''}ATK</span><strong>${formatNum(curStats.atk)}${atkGain > 0 ? `<em class="rt-delta">+${formatNum(atkGain)}</em>` : ''}</strong></div>
+        <div class="rt-live-cell ${tgtStat === 'hp' ? 'is-target-stat' : ''} ${hpGain > 0 ? 'stat-pop' : ''}"><span>${tgtStat === 'hp' ? '▲ ' : ''}HP</span><strong>${formatNum(curStats.hp)}${hpGain > 0 ? `<em class="rt-delta">+${formatNum(hpGain)}</em>` : ''}</strong></div>
+        <div class="rt-live-cell ${tgtStat === 'crit' ? 'is-target-stat' : ''} ${critGain > 0 || cdmgGain > 0 ? 'stat-pop' : ''}"><span>${tgtStat === 'crit' ? '▲ ' : ''}会心</span><strong>${curStats.crit.toFixed(1)}%/×${curStats.cdmg.toFixed(2)}${critGain > 0 ? `<em class="rt-delta">+${critGain}%</em>` : cdmgGain > 0 ? `<em class="rt-delta">+${cdmgGain}</em>` : ''}</strong></div>
+        <div class="rt-live-cell ${tgtStat === 'spd' ? 'is-target-stat' : ''} ${spdGain > 0 ? 'stat-pop' : ''}"><span>${tgtStat === 'spd' ? '▲ ' : ''}速度</span><strong>${curStats.spd.toFixed(1)}/s${spdGain > 0 ? `<em class="rt-delta">+${spdGain}</em>` : ''}</strong></div>
+        <div class="rt-live-cell ${tgtStat === 'dr' ? 'is-target-stat' : ''} ${drGain > 0 ? 'stat-pop' : ''}"><span>${tgtStat === 'dr' ? '▲ ' : ''}軽減</span><strong>${curStats.dr.toFixed(1)}%${drGain > 0 ? `<em class="rt-delta">+${drGain}%</em>` : ''}</strong></div>
       </div>
     `;
 
