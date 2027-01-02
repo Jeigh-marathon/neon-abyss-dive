@@ -3209,6 +3209,11 @@ export class GameEngine {
         }
       }
     }
+    // Tutorial safety net (Phases 1-6): auto-repair HP steadily so players never die while learning!
+    if (this.tutActive && this.tutPhase < 7 && this.hp < this.maxHp) {
+      this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.15 * dt);
+    }
+
     if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - rawDt * 28);
     if (this.screenFlashAlpha > 0) {
       this.screenFlashAlpha = Math.max(0, this.screenFlashAlpha - rawDt * 1.4);
@@ -6053,6 +6058,11 @@ export class GameEngine {
     }
 
     this.hp = Math.max(0, this.hp - finalDmg);
+    // Tutorial immortality floor: ARIA emergency repair prevents death during Phases 1-6!
+    if (this.tutActive && this.tutPhase < 7 && this.hp < Math.round(this.maxHp * 0.3)) {
+      this.hp = Math.round(this.maxHp * 0.65);
+      this.addFloatingText(this.playerX, this.playerY - 46, 'ARIA 緊急修復!', '#39ff14', 1.15);
+    }
     this.hitInvuln = 0.42;
     this.screenShake = this.guardTimer > 0 ? 4 : 9;
     audio.playerHit();
