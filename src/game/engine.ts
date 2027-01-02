@@ -2089,8 +2089,7 @@ export class GameEngine {
       }
     }
     if (asDirectShield) {
-      const shdEff =
-        1 + calcRunTreeMilestoneStat(this.getRunTreeLv('rt_def_shd'), 0.04, this.getRunTreeApt('def'));
+      const shdEff = 1 + this.getRunTreeLv('rt_def_shd') * 0.02 * this.getRunTreeApt('def');
       this.shield = Math.min(this.calcMaxShield(), this.shield + Math.round(finalAmt * shdEff));
       return;
     }
@@ -2421,9 +2420,7 @@ export class GameEngine {
     }
 
     chance += a2 * 0.0016 + this.getRunTreeLv('rt_atk_crit') * 0.006 * this.getRunTreeApt('atk');
-    mult +=
-      a3 * 0.012 +
-      calcRunTreeMilestoneStat(this.getRunTreeLv('rt_atk_cdmg'), 0.04, this.getRunTreeApt('atk'));
+    mult += a3 * 0.012 + this.getRunTreeLv('rt_atk_cdmg') * 0.035 * this.getRunTreeApt('atk');
 
     chance += this.getStack('crit') * 0.05;
     mult += this.getStack('crit') * 0.15;
@@ -2469,7 +2466,7 @@ export class GameEngine {
       s1 * 0.011 +
       s3 * 0.008 +
       s5 * 0.018 +
-      calcRunTreeMilestoneStat(this.getRunTreeLv('rt_tac_skl'), 0.035, this.getRunTreeApt('tac'));
+      this.getRunTreeLv('rt_tac_skl') * 0.03 * this.getRunTreeApt('tac');
     if (s6 > 0) mult *= 1 + s6 * 0.022;
 
     mult *= 1 + this.getStack('emp_boost') * 0.32;
@@ -4410,14 +4407,14 @@ export class GameEngine {
     }
     const chain = this.getStack('chain') + (vfxTier >= 2 ? 1 : 0);
     if (chain > 0) {
-      this.triggerChainLightning(target, Math.round(dmg * 0.6), chain);
+      this.triggerChainLightning(target, Math.max(1, Math.round(dmg * 0.2)), chain);
     }
     const atg = this.getStack('atg_missile');
     if (atg > 0 && Math.random() < 0.14) {
       this.spawnHomingMissile(
         this.playerX + 10,
         this.playerY - 18,
-        Math.round(this.calcAttackDamage() * (1.8 + atg * 0.75)),
+        Math.round(this.calcAttackDamage() * (1.15 + atg * 0.35)),
         '#39ff14',
         vfxTier
       );
@@ -4775,7 +4772,7 @@ export class GameEngine {
 
     const behemoth = this.getStack('behemoth');
     if (behemoth > 0) {
-      const blastDmg = Math.max(4, Math.round(dmg * (0.3 + behemoth * 0.15)));
+      const blastDmg = Math.max(2, Math.round(dmg * (0.18 + behemoth * 0.08)));
       this.shockwaves.push({
         x: target.x,
         y: target.y,
@@ -4804,17 +4801,17 @@ export class GameEngine {
     }
 
     if (p.chainCount > 0) {
-      this.triggerChainLightning(target, Math.round(dmg * 0.78), p.chainCount);
+      this.triggerChainLightning(target, Math.max(1, Math.round(dmg * 0.22)), p.chainCount);
     } else {
       const accChainPct = this.getGearBonuses().accessoryTraits.acc_chain ?? 0;
       if (accChainPct > 0 && Math.random() < accChainPct / 100) {
-        this.triggerChainLightning(target, Math.round(dmg * 0.65), 1);
+        this.triggerChainLightning(target, Math.max(1, Math.round(dmg * 0.22)), 1);
       }
     }
 
     const atg = this.getStack('atg_missile');
     if (atg > 0 && !p.homing && Math.random() < 0.14) {
-      const mDmg = Math.round(this.calcAttackDamage() * (1.8 + atg * 0.75));
+      const mDmg = Math.round(this.calcAttackDamage() * (1.15 + atg * 0.35));
       this.spawnHomingMissile(this.playerX + 10, this.playerY - 18, mDmg, '#39ff14', tier);
     }
 
@@ -4836,11 +4833,11 @@ export class GameEngine {
       this.damageEnemy(target, flurryDmg, true, '#ff4d1a', true);
     }
 
-    // RARE ICE (氷結弾): Slow + Cryo bonus damage
+    // RARE ICE (氷結弾): Slow + Cryo bonus damage (balanced 6% + 3.5%/Lv)
     const frostLv = this.getRunTreeLv('rt_tac_frost');
     if (frostLv > 0 && !p.homing) {
       target.slowTimer = Math.max(target.slowTimer, 2.0);
-      const frostDmg = Math.max(2, Math.round(dmg * frostLv * 0.14));
+      const frostDmg = Math.max(1, Math.round(dmg * (0.06 + (frostLv - 1) * 0.035)));
       this.spawnBurst(target.x, target.y, '#7ef9ff', 3);
       this.damageEnemy(target, frostDmg, false, '#7ef9ff', true, ['ice']);
     }
@@ -5145,9 +5142,7 @@ export class GameEngine {
       this.enemies.splice(idx, 1);
       this.runKills += 1;
       this.runBits += enemy.bitValue;
-      const expMult =
-        1 +
-        calcRunTreeMilestoneStat(this.getRunTreeLv('rt_tac_eco'), 0.035, this.getRunTreeApt('tac'));
+      const expMult = 1 + this.getRunTreeLv('rt_tac_eco') * 0.025 * this.getRunTreeApt('tac');
       const gainedExp = Math.round(enemy.expValue * expMult);
       this.exp += gainedExp;
       // Independent EXP gauge for earning Random Protocol Skill rolls (traditional roguelite pacing!)

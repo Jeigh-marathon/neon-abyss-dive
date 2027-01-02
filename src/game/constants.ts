@@ -40,12 +40,13 @@ export const CHAR_RUN_TREE_APTITUDES: Record<CharacterId, Record<RunTreeLine, Ch
   }
 };
 
-// Every 10 levels = ★ Super Boost (×2.2), every 100 levels = ★★ Hyper Boost (×10)!
+// Every 10 levels = ★ Super Boost (×1.55), every 100 levels = ★★ Hyper Boost (×4.0)!
+// Applied strictly to core scaling pillars (ATK, HP, Flat Regen, Kill Barrier) so ATK/HP/Sustain stay in sync!
 export function getRunTreeMilestoneMult(lv: number): number {
   if (lv <= 0) return 1;
   const tens = Math.floor(lv / 10);
   const hundreds = Math.floor(lv / 100);
-  return Math.pow(2.2, tens) * Math.pow(10, hundreds);
+  return Math.pow(1.55, tens) * Math.pow(4.0, hundreds);
 }
 
 export function calcRunTreeMilestoneStat(lv: number, perLv: number, aptMult: number): number {
@@ -135,9 +136,8 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     linearCost: 24,
     quadCost: 2.2,
     perLvLabel: '会心ダメ',
-    formatTotal: (lv, m) => `会心ダメージ +${formatPct(calcRunTreeMilestoneStat(lv, 4.0, m))}`,
-    formatDelta: (lv, m) =>
-      `+${formatPct(calcRunTreeMilestoneStat(lv + 1, 4.0, m) - calcRunTreeMilestoneStat(lv, 4.0, m))}`
+    formatTotal: (lv, m) => `会心ダメージ +${formatPct(lv * 3.5 * m)}`,
+    formatDelta: (_lv, m) => `+${(3.5 * m).toFixed(1)}%`
   },
   {
     id: 'rt_atk_flame',
@@ -254,9 +254,8 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     linearCost: 24,
     quadCost: 2.2,
     perLvLabel: 'シールド効率',
-    formatTotal: (lv, m) => `シールド獲得効率 +${formatPct(calcRunTreeMilestoneStat(lv, 4.0, m))}`,
-    formatDelta: (lv, m) =>
-      `+${formatPct(calcRunTreeMilestoneStat(lv + 1, 4.0, m) - calcRunTreeMilestoneStat(lv, 4.0, m))}`
+    formatTotal: (lv, m) => `シールド獲得効率 +${formatPct(lv * 2.0 * m)}`,
+    formatDelta: (_lv, m) => `+${(2.0 * m).toFixed(1)}%`
   },
   {
     id: 'rt_def_barrier',
@@ -326,9 +325,8 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     linearCost: 24,
     quadCost: 2.2,
     perLvLabel: 'スキル威力',
-    formatTotal: (lv, m) => `全スキル威力 +${formatPct(calcRunTreeMilestoneStat(lv, 3.5, m))}`,
-    formatDelta: (lv, m) =>
-      `+${formatPct(calcRunTreeMilestoneStat(lv + 1, 3.5, m) - calcRunTreeMilestoneStat(lv, 3.5, m))}`
+    formatTotal: (lv, m) => `全スキル威力 +${formatPct(lv * 3.0 * m)}`,
+    formatDelta: (_lv, m) => `+${(3.0 * m).toFixed(1)}%`
   },
   {
     id: 'rt_tac_frost',
@@ -342,8 +340,8 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     linearCost: 170,
     quadCost: 45,
     perLvLabel: '氷結破砕',
-    formatTotal: (lv) => `氷結：命中減速＆凍結破砕ダメ +${lv * 14}%（複合後も継承）`,
-    formatDelta: () => `氷破砕 +14%`
+    formatTotal: (lv) => `氷結：命中減速＆氷追撃 +${(lv > 0 ? 6 + (lv - 1) * 3.5 : 0).toFixed(1)}%（複合後も継承）`,
+    formatDelta: (lv) => (lv === 0 ? `氷追撃 +6.0%` : `氷追撃 +3.5%`)
   },
   {
     id: 'rt_tac_zero',
@@ -372,9 +370,8 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     linearCost: 24,
     quadCost: 2.2,
     perLvLabel: 'EXP効率',
-    formatTotal: (lv, m) => `EXP獲得量 +${formatPct(calcRunTreeMilestoneStat(lv, 3.5, m))}`,
-    formatDelta: (lv, m) =>
-      `+${formatPct(calcRunTreeMilestoneStat(lv + 1, 3.5, m) - calcRunTreeMilestoneStat(lv, 3.5, m))}`
+    formatTotal: (lv, m) => `EXP獲得量 +${formatPct(lv * 2.5 * m)}`,
+    formatDelta: (_lv, m) => `+${(2.5 * m).toFixed(1)}%`
   },
   {
     id: 'rt_tac_gale',
@@ -657,7 +654,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     tag: 'UNCOMMON // MISSILE',
     name: 'AtG プラズマミサイル',
     shortName: '追尾ミサイル',
-    description: '攻撃命中時14%の確率で攻撃力250%の追尾ミサイルを発射！（Lvで威力上昇・確率固定）',
+    description: '攻撃命中時14%の確率で攻撃力150%の追尾ミサイルを発射！（Lvで威力上昇・確率固定）',
     maxStacks: 6
   },
   {
@@ -666,7 +663,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     tag: 'UNCOMMON // ARC',
     name: 'ウクレレ・アーク回路',
     shortName: '電撃連鎖',
-    description: '攻撃命中時、周囲の敵へ80%威力の電撃が連鎖する（連鎖数 +1）',
+    description: '攻撃命中時、周囲の敵へ最終ダメージの22%の電撃が連鎖する（連鎖数 +1）',
     maxStacks: 5
   },
   {
@@ -713,7 +710,7 @@ export const PROTOCOL_DEFS: ProtocolDef[] = [
     tag: 'RARE // LEGENDARY',
     name: 'ブリリアント・ベヒーモス',
     shortName: '全攻撃爆裂',
-    description: '【レア】すべての通常攻撃が命中時に爆発を起こし、周囲へ+45%の追撃ダメージ！',
+    description: '【レア】すべての通常攻撃が命中時に爆発を起こし、周囲へ+26%の追撃ダメージ！',
     maxStacks: 3
   },
   {

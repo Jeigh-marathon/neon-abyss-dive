@@ -2570,10 +2570,10 @@ export class AppUI {
       })
       .join(' ＋ ');
     const isMilestoneNode =
-      selNode.id !== 'rt_atk_crit' &&
-      selNode.id !== 'rt_def_cut' &&
-      selNode.id !== 'rt_tac_spd' &&
-      selNode.tier <= 3;
+      selNode.id === 'rt_atk_base' ||
+      selNode.id === 'rt_def_hp' ||
+      selNode.id === 'rt_def_regen' ||
+      selNode.id === 'rt_def_barrier';
     const nextTen = (Math.floor(selCurLv / 10) + 1) * 10;
     const remTen = nextTen - selCurLv;
     const isNextHundred = nextTen % 100 === 0;
@@ -2581,7 +2581,7 @@ export class AppUI {
     const msBadgeHtml = isMilestoneNode
       ? `<div style="font-size: 10px; color: ${isNextHundred ? '#ff4d1a' : '#ffe047'};">
           ${curMsMult > 1 ? `★ ブレイク倍率: ×${formatNum(curMsMult)} ｜ ` : ''}
-          ${isNextHundred ? `★★ Lv.${nextTen}で超絶強化 (×10倍) まであと ${remTen}Lv!` : `★ Lv.${nextTen}で超強化 (×2.2倍) まであと ${remTen}Lv`}
+          ${isNextHundred ? `★★ Lv.${nextTen}で超絶強化 (×4.0倍) まであと ${remTen}Lv!` : `★ Lv.${nextTen}で超強化 (×1.55倍) まであと ${remTen}Lv`}
         </div>`
       : '';
 
