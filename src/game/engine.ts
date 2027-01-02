@@ -370,6 +370,95 @@ export class GameEngine {
     cancelAnimationFrame(this.rafId);
   }
 
+  public getCharacterPreviewStats(charId: CharacterId): {
+    atk: number;
+    hp: number;
+    critChance: number;
+    critMult: number;
+    fireRate: number;
+    skillPowerMult: number;
+    damageReduction: number;
+  } {
+    const charDef = getCharacterDef(charId);
+    const tree = this.save.charTrees[charId];
+    const gear = this.getGearBonuses(charId);
+    const lv = (id: CreditNodeId): number => getEffectiveCreditLevel(tree, id);
+
+    const a1 = lv('atk_1');
+    const a2 = lv('atk_2');
+    const a3 = lv('atk_3');
+    const a5 = lv('atk_5');
+    const a6 = lv('atk_6');
+    const s1 = lv('skl_1');
+    const s2 = lv('skl_2');
+    const s3 = lv('skl_3');
+    const s5 = lv('skl_5');
+    const s6 = lv('skl_6');
+    const d1 = lv('def_1');
+    const d2 = lv('def_2');
+    const d6 = lv('def_6');
+
+    // HP
+    const hpBase = charDef.baseHp + Math.floor(this.save.upgrades.hull * 1.2) + d1 * 10;
+    let hpMult = 1 + d1 * 0.0055;
+    if (d6 > 0) hpMult *= 1 + d6 * 0.02;
+    hpMult *= 1 + gear.hpPct / 100;
+    const voidCrown = gear.cursedEffects.get('void_crown');
+    if (voidCrown) hpMult *= Math.max(0.25, 1 - voidCrown.demeritMainPct / 100);
+    const hp = Math.max(30, Math.round(hpBase * hpMult));
+
+    // ATK
+    const atkFlat = charDef.baseAtk + this.save.upgrades.output * 0.24 + Math.floor(a1 * 0.5);
+    let atkMult = 1 + a1 * 0.01;
+    if (a6 > 0) atkMult *= 1 + a6 * 0.02;
+    atkMult *= 1 + gear.atkPct / 100;
+    if (voidCrown) atkMult *= 1 + voidCrown.bonusPct / 100;
+    const atk = Math.max(1, Math.round(atkFlat * atkMult));
+
+    // Crit
+    let critChance = 0.05 + a2 * 0.0016 + gear.critPct / 100;
+    let critMult = 1.6 + a3 * 0.012;
+    if (gear.accessoryTraits.acc_crit_dmg) critMult += gear.accessoryTraits.acc_crit_dmg / 100;
+    const pact = gear.cursedEffects.get('blood_pact');
+    if (pact) critMult += pact.bonusPct / 100;
+    critChance = Math.min(1.0, critChance);
+
+    // Fire Rate
+    const topVar = tree.equippedVariants.top;
+    let baseInterval = charDef.baseFireInterval;
+    if (topVar === 1) {
+      baseInterval = charId === 'architect' ? 3.2 : charId === 'phantom' ? 2.6 : 3.0;
+    } else if (topVar === 2) {
+      baseInterval = charId === 'architect' ? 0.23 : charId === 'phantom' ? 0.21 : 0.3;
+    }
+    let spdMult =
+      1 + this.save.upgrades.clock * 0.0016 + s2 * 0.0045 + a5 * 0.009;
+    if (topVar === 0) spdMult *= 1 + (tree.defaultLevels.top ?? 0) * 0.02;
+    spdMult *= 1 + gear.spdPct / 100;
+    const hex = gear.cursedEffects.get('overload_hex');
+    if (hex) spdMult *= 1 + (hex.bonusPct * 0.65) / 100;
+    const minCap = topVar === 1 ? 0.72 : 0.068;
+    const interval = Math.max(minCap, baseInterval / spdMult);
+    const fireRate = 1 / Math.max(0.05, interval);
+
+    // Skill Power
+    let skillPowerMult = 1 + s1 * 0.011 + s3 * 0.008 + s5 * 0.018;
+    if (s6 > 0) skillPowerMult *= 1 + s6 * 0.022;
+    skillPowerMult *= 1 + gear.sklPct / 100;
+    if (hex) skillPowerMult *= 1 + hex.bonusPct / 100;
+
+    // Damage Reduction
+    let red =
+      Math.min(0.35, this.save.upgrades.firewall * 0.0007) +
+      Math.min(0.35, d2 * 0.0014) +
+      gear.defPct / 100;
+    const greed = gear.cursedEffects.get('abyss_greed');
+    if (greed) red *= Math.max(0.2, 1 - greed.demeritSubPct / 100);
+    const damageReduction = 1 - Math.max(0.2, 1 - red);
+
+    return { atk, hp, critChance, critMult, fireRate, skillPowerMult, damageReduction };
+  }
+
   public getSave(): SaveData {
     return this.save;
   }

@@ -142,6 +142,16 @@ export class AppUI {
     spd: number;
     dr: number;
   } | null = null;
+  private prevCharTreeStats: {
+    charId: CharacterId;
+    atk: number;
+    hp: number;
+    crit: number;
+    cdmg: number;
+    spd: number;
+    skl: number;
+    dr: number;
+  } | null = null;
 
   // Cached playing HUD elements
   private hpFill?: HTMLElement;
@@ -230,6 +240,7 @@ export class AppUI {
     if (hud.mode === 'upgrades') {
       if (modeChanged) {
         this.needsCenterTree = true;
+        this.prevCharTreeStats = null;
       }
       const selKey =
         this.selectedNode.kind === 'core'
@@ -1213,18 +1224,67 @@ export class AppUI {
       `;
     }).join('');
 
+    const ps = this.engine.getCharacterPreviewStats(this.viewingChar);
+    const curCS = {
+      charId: this.viewingChar,
+      atk: ps.atk,
+      hp: ps.hp,
+      crit: Math.round(ps.critChance * 1000) / 10,
+      cdmg: Math.round(ps.critMult * 100) / 100,
+      spd: Math.round(ps.fireRate * 10) / 10,
+      skl: Math.round(ps.skillPowerMult * 100) / 100,
+      dr: Math.round(ps.damageReduction * 1000) / 10
+    };
+    const prevCS =
+      this.prevCharTreeStats && this.prevCharTreeStats.charId === this.viewingChar
+        ? this.prevCharTreeStats
+        : null;
+    const dAtk = prevCS && curCS.atk > prevCS.atk ? curCS.atk - prevCS.atk : 0;
+    const dHp = prevCS && curCS.hp > prevCS.hp ? curCS.hp - prevCS.hp : 0;
+    const dCrit = prevCS && curCS.crit > prevCS.crit ? +(curCS.crit - prevCS.crit).toFixed(1) : 0;
+    const dCdmg = prevCS && curCS.cdmg > prevCS.cdmg ? +(curCS.cdmg - prevCS.cdmg).toFixed(2) : 0;
+    const dSpd = prevCS && curCS.spd > prevCS.spd ? +(curCS.spd - prevCS.spd).toFixed(1) : 0;
+    const dSkl = prevCS && curCS.skl > prevCS.skl ? +(curCS.skl - prevCS.skl).toFixed(2) : 0;
+    const dDr = prevCS && curCS.dr > prevCS.dr ? +(curCS.dr - prevCS.dr).toFixed(1) : 0;
+    this.prevCharTreeStats = curCS;
+
+    let charTgt: 'atk' | 'hp' | 'crit' | 'spd' | 'skl' | 'dr' | null = null;
+    if (this.selectedNode.kind === 'credit') {
+      const cid = this.selectedNode.id;
+      if (cid === 'atk_1' || cid === 'atk_4' || cid === 'atk_6') charTgt = 'atk';
+      else if (cid === 'atk_2' || cid === 'atk_3') charTgt = 'crit';
+      else if (cid === 'atk_5' || cid === 'skl_2') charTgt = 'spd';
+      else if (cid === 'skl_1' || cid === 'skl_3' || cid === 'skl_5' || cid === 'skl_6') charTgt = 'skl';
+      else if (cid === 'def_1' || cid === 'def_6') charTgt = 'hp';
+      else if (cid === 'def_2') charTgt = 'dr';
+    } else if (this.selectedNode.kind === 'default_slot' && this.selectedNode.slot === 'top') {
+      charTgt = 'spd';
+    }
+
+    const charLiveStripHtml = `
+      <div class="runtree-live-strip char-live-strip">
+        <div class="rt-live-cell ${charTgt === 'atk' ? 'is-target-stat' : ''} ${dAtk > 0 ? 'stat-pop' : ''}"><span>${charTgt === 'atk' ? '▲ ' : ''}ATK</span><strong>${formatNum(curCS.atk)}${dAtk > 0 ? `<em class="rt-delta">+${formatNum(dAtk)}</em>` : ''}</strong></div>
+        <div class="rt-live-cell ${charTgt === 'hp' ? 'is-target-stat' : ''} ${dHp > 0 ? 'stat-pop' : ''}"><span>${charTgt === 'hp' ? '▲ ' : ''}HP</span><strong>${formatNum(curCS.hp)}${dHp > 0 ? `<em class="rt-delta">+${formatNum(dHp)}</em>` : ''}</strong></div>
+        <div class="rt-live-cell ${charTgt === 'crit' ? 'is-target-stat' : ''} ${dCrit > 0 || dCdmg > 0 ? 'stat-pop' : ''}"><span>${charTgt === 'crit' ? '▲ ' : ''}会心</span><strong>${curCS.crit.toFixed(1)}%/×${curCS.cdmg.toFixed(2)}${dCrit > 0 ? `<em class="rt-delta">+${dCrit}%</em>` : dCdmg > 0 ? `<em class="rt-delta">+${dCdmg}</em>` : ''}</strong></div>
+        <div class="rt-live-cell ${charTgt === 'spd' ? 'is-target-stat' : ''} ${dSpd > 0 ? 'stat-pop' : ''}"><span>${charTgt === 'spd' ? '▲ ' : ''}速度</span><strong>${curCS.spd.toFixed(1)}/s${dSpd > 0 ? `<em class="rt-delta">+${dSpd}</em>` : ''}</strong></div>
+        <div class="rt-live-cell ${charTgt === 'skl' ? 'is-target-stat' : ''} ${dSkl > 0 ? 'stat-pop' : ''}"><span>${charTgt === 'skl' ? '▲ ' : ''}スキル</span><strong>×${curCS.skl.toFixed(2)}${dSkl > 0 ? `<em class="rt-delta">+${dSkl}</em>` : ''}</strong></div>
+        <div class="rt-live-cell ${charTgt === 'dr' ? 'is-target-stat' : ''} ${dDr > 0 ? 'stat-pop' : ''}"><span>${charTgt === 'dr' ? '▲ ' : ''}軽減</span><strong>${curCS.dr.toFixed(1)}%${dDr > 0 ? `<em class="rt-delta">+${dDr}%</em>` : ''}</strong></div>
+      </div>
+    `;
+
     this.root.innerHTML = `
       <div class="tree-fullscreen-shell interactive">
         <div class="tree-shell-header">
           <div class="tree-header-top">
             <div class="pixel-num" style="color: var(--gold); font-size: 11px;">CHARACTER SKILL TREE</div>
             <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
-              <span class="bit-badge">◆ ${save.bits}</span>
+              <span class="bit-badge">◆ ${formatNum(save.bits)}</span>
               <span class="bit-badge" style="color: #ff9f1c;">★ ${save.cores}</span>
               <span class="bit-badge" style="color: #7ef9ff;">❖ ${save.platinum}</span>
             </div>
           </div>
           <div class="char-tabs-row compact">${charTabsHtml}</div>
+          ${charLiveStripHtml}
         </div>
 
         <div class="tree-shell-canvas-pane">

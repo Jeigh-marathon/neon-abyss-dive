@@ -2416,6 +2416,11 @@ body,
   border-radius: 5px;
 }
 
+.runtree-live-strip.char-live-strip {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin-top: 4px;
+}
+
 .rt-live-cell {
   display: flex;
   flex-direction: column;
