@@ -35,6 +35,7 @@ import {
   ROUTE_CHOICES,
   RUN_TREE_NODES,
   calcRunTreeDamageCut,
+  calcRunTreeMilestoneStat,
   calcRunTreeNodeBulk,
   calcUpgradeBulk,
   getBiomeForDepth,
@@ -46,6 +47,7 @@ import {
   rollProtocolChoices
 } from './constants';
 import { drawSprite, getCharacterSprites } from './sprites';
+import { formatNum } from './format';
 import {
   MAX_GEAR_PRESETS_LIMIT,
   getPresetExpandCoreCost,
@@ -1827,13 +1829,11 @@ export class GameEngine {
             this.spawnMultiShockwaves(this.playerX, this.playerY, 150 + br.vfxTier * 40, '#ffd43b', 1 + br.vfxTier);
             this.addFloatingText(this.playerX + 12, this.playerY - 44, 'FLASH COUNTER!!', '#ffd43b', 1.3);
           } else {
-            // Reward well-timed Just Evade with 50% evade CD refund (strict floor 1.15s) + 20% EMP CD refund + Shield + Break!
+            // Striker Initial Evade: clean core reward (50% Evade CD refund + Break chip; shield/full-CD perks stay on paid Variants!)
             this.skill3Cd = Math.max(1.15, this.skill3Cd * 0.5);
-            this.skill1Cd = Math.max(0, this.skill1Cd * 0.8);
-            this.grantHealingOrShield(Math.round(this.maxHp * 0.08), true);
             for (const e of [...this.enemies]) {
               if (e.maxBreak && e.maxBreak > 0) {
-                this.applyBreakDamage(e, Math.round(e.maxBreak * (e.isBoss ? 0.16 : 0.32)));
+                this.applyBreakDamage(e, Math.round(e.maxBreak * (e.isBoss ? 0.14 : 0.28)));
               }
             }
             this.spawnMultiShockwaves(this.playerX, this.playerY, 125 + br.vfxTier * 20, '#ffd43b', 1 + Math.min(2, br.vfxTier));
@@ -1869,11 +1869,13 @@ export class GameEngine {
       const br2 = botVar === 2 ? this.getBranchStats('bot', 2) : null;
       const bonusDur = br2 ? br2.p1 * 0.08 : botVar === 0 ? defBotLv * 0.04 : 0;
       this.guardTimer =
-        (botVar === 1 ? 1.9 : botVar === 2 ? 4.6 + bonusDur : 3.4 + bonusDur) + exGuard * 0.8;
+        (botVar === 1 ? 1.9 : botVar === 2 ? 4.2 + bonusDur : 2.6 + bonusDur) + exGuard * 0.8;
       this.guardJustWindow = 0.45;
       this.guardRegenTimer = 0.5;
-      const shieldPct = botVar === 0 ? 0.12 + defBotLv * 0.003 : 0.14;
-      this.grantHealingOrShield(Math.round(this.maxHp * shieldPct), true);
+      // Paid Variants grant opening barrier; initial Guard relies on crisp Just Guard timing!
+      if (botVar !== 0) {
+        this.grantHealingOrShield(Math.round(this.maxHp * 0.12), true);
+      }
       audio.overdrive();
       const vfx =
         botVar === 1
@@ -1885,7 +1887,7 @@ export class GameEngine {
       this.addFloatingText(
         this.playerX,
         this.playerY - 38,
-        botVar === 1 ? 'REVENGE 90%!' : botVar === 2 ? 'IMMORTAL 80%!' : 'IRON GUARD 75%!',
+        botVar === 1 ? 'REVENGE 70%!' : botVar === 2 ? 'IMMORTAL 65%!' : 'IRON GUARD 50%!',
         '#ffd43b',
         1.15
       );
@@ -1973,8 +1975,7 @@ export class GameEngine {
       this.grantHealingOrShield(Math.round(this.maxHp * 0.18), true);
     }
 
-    // PHANTOM Stacked Parry: success refunds +1 Parry charge, +8% HP shield, and chunks enemy Break Gauge!
-    this.grantHealingOrShield(Math.round(this.maxHp * 0.08), true);
+    // PHANTOM Stacked Parry: sword-focus refunds +1 Parry charge, resets Skill 1, and chunks Break Gauge!
     this.parryCharges = Math.min(this.parryMaxCharges, this.parryCharges + 1);
     if (this.parryCharges >= this.parryMaxCharges) {
       this.skill3Cd = 0;
@@ -2079,7 +2080,8 @@ export class GameEngine {
       }
     }
     if (asDirectShield) {
-      const shdEff = 1 + this.getRunTreeLv('rt_def_shd') * 0.04 * this.getRunTreeApt('def');
+      const shdEff =
+        1 + calcRunTreeMilestoneStat(this.getRunTreeLv('rt_def_shd'), 0.04, this.getRunTreeApt('def'));
       this.shield = Math.min(this.calcMaxShield(), this.shield + Math.round(finalAmt * shdEff));
       return;
     }
@@ -2250,7 +2252,10 @@ export class GameEngine {
     const d6 = this.getNodeLv('def_6');
 
     const flatBase = charDef.baseHp + Math.floor(this.save.upgrades.hull * 1.2) + d1 * 10;
-    let mult = 1 + d1 * 0.0055 + this.getRunTreeLv('rt_def_hp') * 0.03 * this.getRunTreeApt('def');
+    let mult =
+      1 +
+      d1 * 0.0055 +
+      calcRunTreeMilestoneStat(this.getRunTreeLv('rt_def_hp'), 0.03, this.getRunTreeApt('def'));
     if (d6 > 0) mult *= 1 + d6 * 0.02;
     mult *= 1 + this.getStack('repair') * 0.15;
     mult *= 1 + this.getStack('boss_guardian_heart') * 0.35;
@@ -2279,7 +2284,10 @@ export class GameEngine {
     const s4 = this.getNodeLv('skl_4');
 
     const flat = charDef.baseAtk + this.save.upgrades.output * 0.24 + Math.floor(a1 * 0.5);
-    let mult = 1 + a1 * 0.01 + this.getRunTreeLv('rt_atk_base') * 0.025 * this.getRunTreeApt('atk');
+    let mult =
+      1 +
+      a1 * 0.01 +
+      calcRunTreeMilestoneStat(this.getRunTreeLv('rt_atk_base'), 0.025, this.getRunTreeApt('atk'));
     if (a6 > 0) mult *= 1 + a6 * 0.02;
     if (this.skillRecycleBuffTimer > 0 && s4 > 0) {
       mult *= 1 + s4 * 0.014;
@@ -2373,7 +2381,9 @@ export class GameEngine {
     }
 
     chance += a2 * 0.0016 + this.getRunTreeLv('rt_atk_crit') * 0.006 * this.getRunTreeApt('atk');
-    mult += a3 * 0.012 + this.getRunTreeLv('rt_atk_cdmg') * 0.04 * this.getRunTreeApt('atk');
+    mult +=
+      a3 * 0.012 +
+      calcRunTreeMilestoneStat(this.getRunTreeLv('rt_atk_cdmg'), 0.04, this.getRunTreeApt('atk'));
 
     chance += this.getStack('crit') * 0.05;
     mult += this.getStack('crit') * 0.15;
@@ -2419,7 +2429,7 @@ export class GameEngine {
       s1 * 0.011 +
       s3 * 0.008 +
       s5 * 0.018 +
-      this.getRunTreeLv('rt_tac_skl') * 0.035 * this.getRunTreeApt('tac');
+      calcRunTreeMilestoneStat(this.getRunTreeLv('rt_tac_skl'), 0.035, this.getRunTreeApt('tac'));
     if (s6 > 0) mult *= 1 + s6 * 0.022;
 
     mult *= 1 + this.getStack('emp_boost') * 0.32;
@@ -2523,10 +2533,10 @@ export class GameEngine {
     if (this.activeChar === 'architect' && this.guardTimer > 0) {
       const guardCut =
         this.guardVariantActive === 1
-          ? 0.9
+          ? 0.7
           : this.guardVariantActive === 2
-            ? 0.8
-            : 0.75;
+            ? 0.65
+            : 0.5;
       remain *= 1 - guardCut;
     }
 
@@ -2752,9 +2762,14 @@ export class GameEngine {
         this.regenAccum = 0;
         const pctHeal =
           def3Lv > 0 ? Math.round(this.maxHp * Math.min(0.05, def3Lv * 0.0002)) : 0;
-        // Flat HP regen (fair across all characters!)
+        // Flat HP regen with 10/100-level milestone scaling (fair across all characters!)
         const flatHeal =
-          runRegenLv > 0 ? Math.max(1, Math.round(runRegenLv * 1.5 * this.getRunTreeApt('def'))) : 0;
+          runRegenLv > 0
+            ? Math.max(
+                1,
+                Math.round(calcRunTreeMilestoneStat(runRegenLv, 1.5, this.getRunTreeApt('def')))
+              )
+            : 0;
         const totalHeal = pctHeal + flatHeal;
         if (totalHeal > 0) {
           if (this.hp < this.maxHp) {
@@ -2810,8 +2825,8 @@ export class GameEngine {
           this.repairHoTTimer = 0.5;
           const pct =
             this.skill2VariantActive === 2
-              ? 0.036 + this.getBranchStats('sup', 2).p1 * 0.002
-              : 0.03 + this.getDefaultLv('sup') * 0.001;
+              ? 0.028 + this.getBranchStats('sup', 2).p1 * 0.0015
+              : 0.0175 + this.getDefaultLv('sup') * 0.0006;
           this.grantHealingOrShield(Math.max(2, Math.round(this.maxHp * pct)), false);
         }
       } else if (this.enemies.length > 0) {
@@ -5032,7 +5047,7 @@ export class GameEngine {
     this.addFloatingText(
       enemy.x + (Math.random() - 0.5) * 16,
       enemy.y - enemy.height * 0.45,
-      `${damage}`,
+      formatNum(damage),
       customColor ?? (isCrit ? '#ffd43b' : '#ffffff'),
       isCrit ? 1.2 : 0.95
     );
@@ -5042,7 +5057,9 @@ export class GameEngine {
       this.enemies.splice(idx, 1);
       this.runKills += 1;
       this.runBits += enemy.bitValue;
-      const expMult = 1 + this.getRunTreeLv('rt_tac_eco') * 0.035 * this.getRunTreeApt('tac');
+      const expMult =
+        1 +
+        calcRunTreeMilestoneStat(this.getRunTreeLv('rt_tac_eco'), 0.035, this.getRunTreeApt('tac'));
       this.exp += Math.round(enemy.expValue * expMult);
       audio.enemyDown();
       this.spawnBurst(enemy.x, enemy.y, enemy.isBoss ? '#ffd43b' : '#ff2a85', enemy.isBoss ? 28 : 12);
@@ -5050,7 +5067,8 @@ export class GameEngine {
       const topaz = this.getStack('topaz_barrier');
       const barrierLv = this.getRunTreeLv('rt_def_barrier');
       const killShield =
-        topaz * 6 + Math.round(barrierLv * 4 * this.getRunTreeApt('def'));
+        topaz * 6 +
+        Math.round(calcRunTreeMilestoneStat(barrierLv, 4, this.getRunTreeApt('def')));
       if (killShield > 0) {
         this.grantHealingOrShield(killShield, true);
       }
@@ -5358,8 +5376,8 @@ export class GameEngine {
       }
     }
 
-    // TITAN JUST GUARD: Blocking within 0.45s of Guard activation negates ALL damage,
-    // restores +12% HP shield, cuts Skill 1 CD, and unleashes a massive Break Counter!
+    // TITAN JUST GUARD: Blocking within 0.45s negates ALL damage + Shockwave Big Break!
+    // Paid Variant ① (REVENGE) adds Skill 1 Overcharge CD-1.8s; Paid Variant ② (IMMORTAL) adds Kinetic Absorb Shield!
     if (this.activeChar === 'architect' && this.guardTimer > 0 && this.guardJustWindow > 0) {
       this.guardJustWindow = 0;
       this.hitInvuln = 0.36;
@@ -5367,8 +5385,14 @@ export class GameEngine {
       this.screenShake = Math.max(this.screenShake, 12);
       this.triggerScreenFlash('#ffd43b', 0.16);
       audio.parrySuccess();
-      this.grantHealingOrShield(Math.round(this.maxHp * 0.12), true);
-      this.skill1Cd = Math.max(0, this.skill1Cd - 1.5);
+      let label = '★ JUST GUARD! BREAK++';
+      if (this.guardVariantActive === 2) {
+        this.grantHealingOrShield(Math.round(this.maxHp * 0.14), true);
+        label = '★ ABSORB GUARD! +SHD';
+      } else if (this.guardVariantActive === 1) {
+        this.skill1Cd = Math.max(0, this.skill1Cd - 1.8);
+        label = '★ OVERCHARGE GUARD!';
+      }
       this.shockwaves.push({
         x: this.playerX + 16,
         y: this.playerY,
@@ -5379,7 +5403,7 @@ export class GameEngine {
         fillGlow: true,
         life: 0.3
       });
-      const justDmg = Math.round(this.calcAttackDamage() * 4.5 * this.calcSkillPowerMultiplier());
+      const justDmg = Math.round(this.calcAttackDamage() * 4.2 * this.calcSkillPowerMultiplier());
       for (const e of [...this.enemies]) {
         if (Math.hypot(e.x - this.playerX, e.y - this.playerY) <= 260) {
           this.damageEnemy(e, justDmg, true, '#ffd43b');
@@ -5388,7 +5412,7 @@ export class GameEngine {
           }
         }
       }
-      this.addFloatingText(this.playerX + 14, this.playerY - 42, '★ JUST GUARD! BREAK++', '#ffd43b', 1.3);
+      this.addFloatingText(this.playerX + 14, this.playerY - 42, label, '#ffd43b', 1.3);
       this.emitHud();
       return;
     }

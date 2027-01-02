@@ -717,7 +717,7 @@ export const CHARACTERS: CharacterDef[] = [
     skill3Desc:
       '敵の攻撃を0ダメージで受け流す標準パリィ。[初期]ノードをLv.30まで極めると専用CTが最大-45%短縮され、ほぼ切れ目なくパリィを張れる達人仕様へ化ける！',
     baseHp: 135,
-    baseAtk: 15,
+    baseAtk: 24,
     baseFireInterval: 0.34,
     skill1Cd: 10.5,
     skill2Cd: 17.0,
@@ -955,11 +955,11 @@ export const CHARACTERS: CharacterDef[] = [
     skill2: { code: 'REPAIR', name: 'ナノリペア（初期）', sub: 'HP回復+再生', colorClass: 'skill-overdrive' },
     skill2Desc:
       'HPを即時大回復しさらに継続再生する標準回復スキル。[初期]ノードを極めると回復量大幅UP＆専用CT最大-42%短縮の不沈耐久へ！',
-    skill3: { code: 'GUARD', name: 'アイアンガード（初期）', sub: '75%軽減+反射', colorClass: 'dash' },
+    skill3: { code: 'GUARD', name: 'アイアンガード（初期）', sub: '50%軽減+JG', colorClass: 'dash' },
     skill3Desc:
-      '75%ダメージカット＆反射の標準防御陣。[初期]ノードをLv.30まで極めれば専用CTが-45%短縮され、ほぼ常時ダメージカットを維持する不沈要塞へ到達可能！',
+      '50%ダメージカットの標準防御陣。発動0.45秒以内のジャストガード成功でダメージ完全無効＋衝撃波大ブレイク！',
     baseHp: 190,
-    baseAtk: 8,
+    baseAtk: 10,
     baseFireInterval: 0.54,
     skill1Cd: 12.0,
     skill2Cd: 16.5,

@@ -1,3 +1,4 @@
+import { formatNum, formatPct } from './format';
 import type {
   BiomeDef,
   CharacterId,
@@ -38,6 +39,19 @@ export const CHAR_RUN_TREE_APTITUDES: Record<CharacterId, Record<RunTreeLine, Ch
   }
 };
 
+// Every 10 levels = ★ Super Boost (×2.2), every 100 levels = ★★ Hyper Boost (×10)!
+export function getRunTreeMilestoneMult(lv: number): number {
+  if (lv <= 0) return 1;
+  const tens = Math.floor(lv / 10);
+  const hundreds = Math.floor(lv / 100);
+  return Math.pow(2.2, tens) * Math.pow(10, hundreds);
+}
+
+export function calcRunTreeMilestoneStat(lv: number, perLv: number, aptMult: number): number {
+  if (lv <= 0) return 0;
+  return lv * perLv * aptMult * getRunTreeMilestoneMult(lv);
+}
+
 export function calcRunTreeDamageCut(lv: number, aptMult: number): number {
   if (lv <= 0) return 0;
   // Asymptotic curve approaching 45% max so unlimited levels always give a gain safely
@@ -59,8 +73,9 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     linearCost: 11,
     quadCost: 1.0,
     perLvLabel: '攻撃力',
-    formatTotal: (lv, m) => `基礎攻撃力 +${(lv * 2.5 * m).toFixed(1)}%`,
-    formatDelta: (_lv, m) => `+${(2.5 * m).toFixed(1)}%`
+    formatTotal: (lv, m) => `基礎攻撃力 +${formatPct(calcRunTreeMilestoneStat(lv, 2.5, m))}`,
+    formatDelta: (lv, m) =>
+      `+${formatPct(calcRunTreeMilestoneStat(lv + 1, 2.5, m) - calcRunTreeMilestoneStat(lv, 2.5, m))}`
   },
   // Left straight branch: 会心率 → 雷RARE → 雷EPIC (固有特性: 伝播数 & 伝播ダメージ)
   {
@@ -119,8 +134,9 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     linearCost: 24,
     quadCost: 2.2,
     perLvLabel: '会心ダメ',
-    formatTotal: (lv, m) => `会心ダメージ +${(lv * 4.0 * m).toFixed(1)}%`,
-    formatDelta: (_lv, m) => `+${(4.0 * m).toFixed(1)}%`
+    formatTotal: (lv, m) => `会心ダメージ +${formatPct(calcRunTreeMilestoneStat(lv, 4.0, m))}`,
+    formatDelta: (lv, m) =>
+      `+${formatPct(calcRunTreeMilestoneStat(lv + 1, 4.0, m) - calcRunTreeMilestoneStat(lv, 4.0, m))}`
   },
   {
     id: 'rt_atk_flame',
@@ -189,8 +205,9 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     linearCost: 11,
     quadCost: 1.0,
     perLvLabel: '最大HP',
-    formatTotal: (lv, m) => `最大HP +${(lv * 3.0 * m).toFixed(1)}%`,
-    formatDelta: (_lv, m) => `+${(3.0 * m).toFixed(1)}%`
+    formatTotal: (lv, m) => `最大HP +${formatPct(calcRunTreeMilestoneStat(lv, 3.0, m))}`,
+    formatDelta: (lv, m) =>
+      `+${formatPct(calcRunTreeMilestoneStat(lv + 1, 3.0, m) - calcRunTreeMilestoneStat(lv, 3.0, m))}`
   },
   // Left straight branch: ダメ軽減 → 固定値HPリジェネ
   {
@@ -220,8 +237,9 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     linearCost: 140,
     quadCost: 36,
     perLvLabel: '毎秒固定回復',
-    formatTotal: (lv, m) => `毎秒固定HP回復 +${(lv * 3.0 * m).toFixed(1)} HP/s（全キャラ平等）`,
-    formatDelta: (_lv, m) => `+${(3.0 * m).toFixed(1)} HP/s`
+    formatTotal: (lv, m) => `毎秒固定HP回復 +${formatNum(calcRunTreeMilestoneStat(lv, 3.0, m))} HP/s（全キャラ平等）`,
+    formatDelta: (lv, m) =>
+      `+${formatNum(calcRunTreeMilestoneStat(lv + 1, 3.0, m) - calcRunTreeMilestoneStat(lv, 3.0, m))} HP/s`
   },
   // Right straight branch: シールド効率 → 撃破障壁
   {
@@ -235,8 +253,9 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     linearCost: 24,
     quadCost: 2.2,
     perLvLabel: 'シールド効率',
-    formatTotal: (lv, m) => `シールド獲得効率 +${(lv * 4.0 * m).toFixed(1)}%`,
-    formatDelta: (_lv, m) => `+${(4.0 * m).toFixed(1)}%`
+    formatTotal: (lv, m) => `シールド獲得効率 +${formatPct(calcRunTreeMilestoneStat(lv, 4.0, m))}`,
+    formatDelta: (lv, m) =>
+      `+${formatPct(calcRunTreeMilestoneStat(lv + 1, 4.0, m) - calcRunTreeMilestoneStat(lv, 4.0, m))}`
   },
   {
     id: 'rt_def_barrier',
@@ -250,8 +269,9 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     linearCost: 140,
     quadCost: 36,
     perLvLabel: '撃破障壁',
-    formatTotal: (lv, m) => `敵撃破時シールド +${Math.round(lv * 4 * m)}（複合後も継承）`,
-    formatDelta: (_lv, m) => `+${Math.round(4 * m)} 障壁`
+    formatTotal: (lv, m) => `敵撃破時シールド +${formatNum(calcRunTreeMilestoneStat(lv, 4.0, m))}（複合後も継承）`,
+    formatDelta: (lv, m) =>
+      `+${formatNum(calcRunTreeMilestoneStat(lv + 1, 4.0, m) - calcRunTreeMilestoneStat(lv, 4.0, m))} 障壁`
   },
   // Convergence: LEGENDARY (不滅の聖域 - 余剰再生の障壁変換 & 定期聖域パルス ※自動蘇生はランダム限定)
   {
@@ -305,8 +325,9 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     linearCost: 24,
     quadCost: 2.2,
     perLvLabel: 'スキル威力',
-    formatTotal: (lv, m) => `全スキル威力 +${(lv * 3.5 * m).toFixed(1)}%`,
-    formatDelta: (_lv, m) => `+${(3.5 * m).toFixed(1)}%`
+    formatTotal: (lv, m) => `全スキル威力 +${formatPct(calcRunTreeMilestoneStat(lv, 3.5, m))}`,
+    formatDelta: (lv, m) =>
+      `+${formatPct(calcRunTreeMilestoneStat(lv + 1, 3.5, m) - calcRunTreeMilestoneStat(lv, 3.5, m))}`
   },
   {
     id: 'rt_tac_frost',
@@ -350,8 +371,9 @@ export const RUN_TREE_NODES: RunTreeNodeDef[] = [
     linearCost: 24,
     quadCost: 2.2,
     perLvLabel: 'EXP効率',
-    formatTotal: (lv, m) => `EXP獲得量 +${(lv * 3.5 * m).toFixed(1)}%`,
-    formatDelta: (_lv, m) => `+${(3.5 * m).toFixed(1)}%`
+    formatTotal: (lv, m) => `EXP獲得量 +${formatPct(calcRunTreeMilestoneStat(lv, 3.5, m))}`,
+    formatDelta: (lv, m) =>
+      `+${formatPct(calcRunTreeMilestoneStat(lv + 1, 3.5, m) - calcRunTreeMilestoneStat(lv, 3.5, m))}`
   },
   {
     id: 'rt_tac_gale',
@@ -432,9 +454,13 @@ export function getRunTreeLinePoints(
 }
 
 export function getRunTreeNodeCost(def: RunTreeNodeDef, currentLv: number): number {
-  return Math.floor(
-    def.baseExpCost + currentLv * def.linearCost + currentLv * currentLv * def.quadCost
-  );
+  const base =
+    def.baseExpCost + currentLv * def.linearCost + currentLv * currentLv * def.quadCost;
+  // Cost steps up cleanly at every 10-level Super Boost and 100-level Hyper Boost!
+  const tens = Math.floor(currentLv / 10);
+  const hundreds = Math.floor(currentLv / 100);
+  const tierStep = Math.pow(1.65, tens) * Math.pow(4.0, hundreds);
+  return Math.floor(base * tierStep);
 }
 
 export function calcRunTreeNodeBulk(

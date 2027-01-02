@@ -60,11 +60,13 @@ import {
   calcRunTreeNodeBulk,
   calcUpgradeBulk,
   getRunTreeLinePoints,
+  getRunTreeMilestoneMult,
   getRunTreeNodeCost,
   getRunTreeNodeDef,
   getUpgradeCost,
   isRunTreeNodeUnlocked
 } from '../game/constants';
+import { formatNum } from '../game/format';
 import type { GameEngine } from '../game/engine';
 import { getCharacterSprites, getSpriteDataUrl } from '../game/sprites';
 import {
@@ -2511,6 +2513,21 @@ export class AppUI {
         return `${pDef.name} Lv.${pLv}/${r.lv}`;
       })
       .join(' ＋ ');
+    const isMilestoneNode =
+      selNode.id !== 'rt_atk_crit' &&
+      selNode.id !== 'rt_def_cut' &&
+      selNode.id !== 'rt_tac_spd' &&
+      selNode.tier <= 3;
+    const nextTen = (Math.floor(selCurLv / 10) + 1) * 10;
+    const remTen = nextTen - selCurLv;
+    const isNextHundred = nextTen % 100 === 0;
+    const curMsMult = getRunTreeMilestoneMult(selCurLv);
+    const msBadgeHtml = isMilestoneNode
+      ? `<div style="font-size: 10px; color: ${isNextHundred ? '#ff4d1a' : '#ffe047'};">
+          ${curMsMult > 1 ? `★ ブレイク倍率: ×${formatNum(curMsMult)} ｜ ` : ''}
+          ${isNextHundred ? `★★ Lv.${nextTen}で超絶強化 (×10倍) まであと ${remTen}Lv!` : `★ Lv.${nextTen}で超強化 (×2.2倍) まであと ${remTen}Lv`}
+        </div>`
+      : '';
 
     this.root.innerHTML = `
       <div class="overlay-backdrop top-aligned">
@@ -2519,11 +2536,11 @@ export class AppUI {
             <div>
               <div class="pixel-num" style="color: var(--cyan); font-size: 12px;">IN-RUN ELEMENTAL TREE // ${charDef.name}</div>
               <div style="font-size: 10px; color: var(--text-dim);">
-                総Lv.${hud.runTreeTotalLv} · あと <strong style="color: var(--gold);">${remainToRandom}Lv</strong> でランダムスキル獲得！（4元素進化→複合合流）
+                総Lv.${hud.runTreeTotalLv} · あと <strong style="color: var(--gold);">${remainToRandom}Lv</strong> でランダムスキル獲得！（10Lv毎超強化／100Lv毎超絶強化）
               </div>
             </div>
             <div style="display: flex; gap: 6px; align-items: center;">
-              <div class="bit-badge" style="color: var(--lime);">EXP ${hud.exp}</div>
+              <div class="bit-badge" style="color: var(--lime);">EXP ${formatNum(hud.exp)}</div>
               ${
                 hud.pendingLevelUps > 0
                   ? `<button class="icon-btn" id="btn-rt-open-random" style="border-color: var(--gold); color: var(--gold);">★ RANDOM (+${hud.pendingLevelUps})</button>`
@@ -2539,7 +2556,7 @@ export class AppUI {
               </svg>
               <div class="runtree-core-hub" style="left: 50%; top: ${((corePos.y / H) * 100).toFixed(2)}%;">
                 <span>${charDef.name} CORE</span>
-                <span style="color: var(--lime);">EXP ${hud.exp}</span>
+                <span style="color: var(--lime);">EXP ${formatNum(hud.exp)}</span>
               </div>
               ${branchCaptionsHtml.join('')}
               ${nodeBtnsHtml}
@@ -2555,6 +2572,7 @@ export class AppUI {
               <span class="upgrade-lv" style="color: ${selStyle.border};">LV ${selCurLv} (∞)</span>
             </div>
             <div class="runtree-stat-now">現在合計: ${selNode.formatTotal(selCurLv, selApt.mult)}</div>
+            ${msBadgeHtml}
             <div class="runtree-stat-next">
               ${
                 selReqLocked
@@ -2569,7 +2587,7 @@ export class AppUI {
                 style="flex: 1.2; border-color: ${selStyle.border}; color: ${selStyle.border};"
                 ${selCanBuy1 ? '' : 'disabled'}
               >
-                ${selReqLocked ? '未解放' : `+1 (${selCost1} EXP)`}
+                ${selReqLocked ? '未解放' : `+1 (${formatNum(selCost1)} EXP)`}
               </button>
               <button
                 class="upgrade-buy-btn"
@@ -2577,7 +2595,7 @@ export class AppUI {
                 style="flex: 1; border-color: ${selStyle.border}; color: ${selStyle.border};"
                 ${selReqLocked || selBulk5.levelsToBuy < 2 ? 'disabled' : ''}
               >
-                +${selBulk5.levelsToBuy > 1 ? selBulk5.levelsToBuy : 5} (${selBulk5.levelsToBuy > 1 ? selBulk5.totalCost : '-'})
+                +${selBulk5.levelsToBuy > 1 ? selBulk5.levelsToBuy : 5} (${selBulk5.levelsToBuy > 1 ? formatNum(selBulk5.totalCost) : '-'})
               </button>
               <button
                 class="upgrade-buy-btn"
@@ -2711,8 +2729,8 @@ export class AppUI {
           <div class="pause-section">
             <div class="pause-sec-title">CURRENT STATUS // 現在ステータス</div>
             <div class="pause-stat-grid">
-              <div class="pause-stat-cell"><span>HP / 盾</span><strong>${hud.hp}/${hud.maxHp}${hud.shield > 0 ? ` (+${hud.shield})` : ''}</strong></div>
-              <div class="pause-stat-cell"><span>実効ATK</span><strong>${ls ? ls.attackDamage : '-'}</strong></div>
+              <div class="pause-stat-cell"><span>HP / 盾</span><strong>${formatNum(hud.hp)}/${formatNum(hud.maxHp)}${hud.shield > 0 ? ` (+${formatNum(hud.shield)})` : ''}</strong></div>
+              <div class="pause-stat-cell"><span>実効ATK</span><strong>${ls ? formatNum(ls.attackDamage) : '-'}</strong></div>
               <div class="pause-stat-cell"><span>攻撃間隔</span><strong>${ls ? `${ls.fireInterval.toFixed(2)}s (${(1 / Math.max(0.05, ls.fireInterval)).toFixed(1)}/s)` : '-'}</strong></div>
               <div class="pause-stat-cell"><span>会心率 / 倍率</span><strong>${ls ? `${Math.round(ls.critChance * 100)}% / x${ls.critMult.toFixed(2)}` : '-'}</strong></div>
               <div class="pause-stat-cell"><span>スキル威力</span><strong>${ls ? `x${ls.skillPowerMult.toFixed(2)}` : '-'}</strong></div>
@@ -3030,11 +3048,13 @@ export class AppUI {
     if (this.hpFill) this.hpFill.style.width = `${hpPct}%`;
     if (this.hpText) {
       this.hpText.textContent =
-        hud.shield > 0 ? `${hud.hp}+${hud.shield}/${hud.maxHp}` : `${hud.hp}/${hud.maxHp}`;
+        hud.shield > 0
+          ? `${formatNum(hud.hp)}+${formatNum(hud.shield)}/${formatNum(hud.maxHp)}`
+          : `${formatNum(hud.hp)}/${formatNum(hud.maxHp)}`;
     }
     if (this.shieldFill) this.shieldFill.style.width = `${shieldPct}%`;
     if (this.expFill) this.expFill.style.width = `${expPct}%`;
-    if (this.expText) this.expText.textContent = `LV ${hud.level} // EXP ${hud.exp}`;
+    if (this.expText) this.expText.textContent = `LV ${hud.level} // EXP ${formatNum(hud.exp)}`;
     if (this.depthVal) {
       this.depthVal.textContent = `${hud.depth}m`;
       this.depthVal.style.color = hud.biomeAccent;
@@ -3053,7 +3073,9 @@ export class AppUI {
     }
     if (this.bitVal) {
       this.bitVal.textContent =
-        hud.runCores > 0 ? `◆+${hud.runBits} ★+${hud.runCores}` : `◆ +${hud.runBits}`;
+        hud.runCores > 0
+          ? `◆+${formatNum(hud.runBits)} ★+${hud.runCores}`
+          : `◆ +${formatNum(hud.runBits)}`;
     }
 
     if (this.levelUpBtn) {
@@ -3066,7 +3088,9 @@ export class AppUI {
     }
     if (this.runTreeBtn) {
       const canUpgradeAny = hud.exp >= hud.expToNext;
-      this.runTreeBtn.textContent = canUpgradeAny ? `⚡ TREE! (${hud.exp})` : `⚡ TREE (${hud.exp})`;
+      this.runTreeBtn.textContent = canUpgradeAny
+        ? `⚡ TREE! (${formatNum(hud.exp)})`
+        : `⚡ TREE (${formatNum(hud.exp)})`;
       if (canUpgradeAny) {
         this.runTreeBtn.classList.add('levelup-ready');
       } else {
@@ -3112,7 +3136,7 @@ export class AppUI {
         this.bossName.textContent = hud.activeBoss.broken
           ? `${hud.activeBoss.name} [★ BREAK! 1.8x]`
           : hud.activeBoss.name;
-        this.bossHpText.textContent = `${hud.activeBoss.hp}/${hud.activeBoss.maxHp}`;
+        this.bossHpText.textContent = `${formatNum(hud.activeBoss.hp)}/${formatNum(hud.activeBoss.maxHp)}`;
         this.bossFill.style.width = `${(hud.activeBoss.hp / Math.max(1, hud.activeBoss.maxHp)) * 100}%`;
         if (this.bossBreakFill && hud.activeBoss.maxBreak) {
           const pct = hud.activeBoss.broken
