@@ -2794,9 +2794,9 @@ export class GameEngine {
     return Math.max(minCd, base * dedicatedCdrFactor * this.calcSkillCooldownFactor());
   }
 
-  private showBanner(text: string): void {
+  private showBanner(text: string, duration = 2.4): void {
     this.bannerText = text;
-    this.bannerTimer = 2.4;
+    this.bannerTimer = duration;
   }
 
   // === MAIN UPDATE LOOP ===
@@ -2949,17 +2949,26 @@ export class GameEngine {
     } else if (this.poise < this.maxPoise) {
       this.poise = Math.min(this.maxPoise, this.poise + 14 * dt);
     }
-    // First-time play (bestDepth < 1000m) non-blocking 1-line guide banners!
+    // First-time play (bestDepth < 1000m): 6-step non-blocking tutorial banners up to 1,000m Boss!
     if (this.save.bestDepth < 1000 && this.bannerTimer <= 0 && this.routeTransitionTimer <= 0) {
       if (this.depth >= 5 && this.tutStep < 1) {
         this.tutStep = 1;
-        this.showBanner('GUIDE // 赤予兆に合わせてスキル3（回避/パリィ/ガード）を狙おう！');
-      } else if (this.depth >= 150 && this.tutStep < 2) {
+        this.showBanner('GUIDE [1/6] // 赤・金の予兆に合わせて [スキル3: 回避/パリィ/ガード] を押そう！', 4.2);
+      } else if (this.depth >= 120 && this.tutStep < 2) {
         this.tutStep = 2;
-        this.showBanner('GUIDE // EXPが貯まったら ⚡TREE でリアルタイム強化しよう！');
-      } else if (this.depth >= 500 && this.tutStep < 3) {
+        this.showBanner('GUIDE [2/6] // 攻撃直前の [スキル3] は「ジャスト成功」！体幹回復＆大反撃！', 4.2);
+      } else if (this.depth >= 260 && this.tutStep < 3) {
         this.tutStep = 3;
-        this.showBanner('GUIDE // ⚠ エリート解禁！黄色ゲージを割って BREAK(1.8x) を狙え！');
+        this.showBanner('GUIDE [3/6] // [スキル1] で大ダメージ＆ブレイク削り！ [スキル2] で火力強化！', 4.2);
+      } else if (this.depth >= 420 && this.tutStep < 4) {
+        this.tutStep = 4;
+        this.showBanner('GUIDE [4/6] // EXPが貯まったら ⚡TREE で攻撃・HPを強化（10Lv毎に超強化！）', 4.2);
+      } else if (this.depth >= 550 && this.tutStep < 5) {
+        this.tutStep = 5;
+        this.showBanner('GUIDE [5/6] // ⚠ エリート登場！黄色ゲージを割って BREAK (1.8x) を狙え！', 4.2);
+      } else if (this.depth >= 850 && this.tutStep < 6) {
+        this.tutStep = 6;
+        this.showBanner('GUIDE [6/6] // まもなく1000mボス戦！大技を [スキル3] で捌きBREAK中に叩き込め！', 4.4);
       }
     }
     if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - rawDt * 28);
@@ -3457,13 +3466,18 @@ export class GameEngine {
     const routeHpMult = route.hpMult;
     const routeDmgMult = route.dmgMult;
 
-    // Synchronized Staircase Inflation: each 1,000m sector steps up sharply in HP/ATK/EXP/CREDIT
-    // so numbers inflate thrillingly into 万→億→兆 alongside 10Lv(×2)/100Lv(×10) player milestones,
-    // while keeping trading-blows combat ratios tightly balanced!
+    // Sector 0 (0〜1,000m) is tuned gently so fresh unupgraded players can reliably reach the 1,000m boss
+    // while learning Evade/Parry/Guard and Skills; Sector 1+ (1,000m+) ramps up with full staircase inflation!
     const sectorHpBase = Math.pow(2.35, sector);
     const sectorDmgBase = Math.pow(1.9, sector);
-    const hpScale = sectorHpBase * (1 + inSectorRatio * 0.48) * routeHpMult;
-    const dmgScale = sectorDmgBase * (1 + inSectorRatio * 0.32) * 0.82 * routeDmgMult;
+    const hpScale =
+      sector === 0
+        ? (0.78 + inSectorRatio * 0.42) * routeHpMult
+        : sectorHpBase * (1 + inSectorRatio * 0.48) * routeHpMult;
+    const dmgScale =
+      sector === 0
+        ? (0.62 + inSectorRatio * 0.25) * routeDmgMult
+        : sectorDmgBase * (1 + inSectorRatio * 0.32) * 0.82 * routeDmgMult;
     const layerExpScale = Math.pow(2.1, sector) * (1 + inSectorRatio * 0.65);
     const layerBitScale = Math.pow(1.85, sector) * (1 + inSectorRatio * 0.55);
 
@@ -3484,9 +3498,10 @@ export class GameEngine {
     let kind: EnemyKind = 'drone';
     const roll = Math.random();
     if (isFrontSlot) {
-      kind = d > 160 && roll < 0.45 ? 'shielder' : 'rusher';
+      // Close-range shockwave/explosive enemy (shielder) only appears from 1,000m+!
+      kind = d >= 1000 && roll < 0.45 ? 'shielder' : 'rusher';
     } else {
-      kind = d > 80 && roll < 0.52 ? 'turret' : 'drone';
+      kind = d > 180 && roll < 0.52 ? 'turret' : 'drone';
     }
 
     let y = this.groundY - 20;
